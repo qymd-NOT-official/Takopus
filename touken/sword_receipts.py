@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import defaultdict
 
 from .youzu_log import _event_epoch, _int, _sword_name
 
@@ -323,6 +324,48 @@ def _kiwame_departed(request):
     return None
 
 
+def _restore_daily_scopes(conn, existing, receipts):
+    """重复同步时补齐旧收据缺失的本丸标记。只认唯一、内容相符的原收据。"""
+    incoming = defaultdict(list)
+    for receipt in receipts:
+        p = receipt["payload"]
+        if p.get("daily_scope") and p.get("receipt_key"):
+            incoming[p["receipt_key"]].append(receipt)
+    if not incoming:
+        return 0
+    saved = defaultdict(list)
+    for row in existing:
+        key = row["payload"].get("receipt_key")
+        if key in incoming:
+            saved[key].append(row)
+
+    def agrees(row, receipt, scope):
+        old, new = row["payload"], receipt["payload"]
+        if (receipt["ts"] != row["ts"] or receipt["event_type"] != row["event_type"]
+                or new["daily_scope"] != scope or old.get("endpoint") != new.get("endpoint")):
+            return False
+        shared = (old.keys() & new.keys()) - {"daily_scope"}
+        return all(old[k] == new[k] for k in shared)
+
+    updated = 0
+    for key, candidates in saved.items():
+        if len(candidates) != 1:
+            continue
+        row = candidates[0]
+        old = row["payload"]
+        if row["script"] != "youzu_log" or old.get("daily_scope"):
+            continue
+        scope = incoming[key][0]["payload"]["daily_scope"]
+        # 去重键只含部分字段。保留旧记录独有的执行证据，有冲突则不认领。
+        if not all(agrees(row, r, scope) for r in incoming[key]):
+            continue
+        payload = {**old, "daily_scope": scope}
+        conn.execute("UPDATE events SET payload=? WHERE id=?",
+                     (json.dumps(payload, ensure_ascii=False), row["id"]))
+        updated += 1
+    return updated
+
+
 def write_receipts(store, receipts):
     """独立于资源余额水位去重；唯一对应时补全原 OCR 记录并保留证据。"""
     if not receipts:
@@ -342,6 +385,7 @@ def write_receipts(store, receipts):
                     for row in rows]
         for row in existing:
             row["payload"] = json.loads(row["payload"])
+        reconciled += _restore_daily_scopes(conn, existing, receipts)
         keys = {r["payload"].get("receipt_key") for r in existing}
         keys.update(_receipt_key(r["ts"], r["payload"].get("endpoint"), r["payload"],
                                  r["event_type"])

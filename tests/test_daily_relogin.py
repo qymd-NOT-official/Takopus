@@ -1,4 +1,6 @@
 import json
+import sqlite3
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -122,6 +124,63 @@ def test_old_ledger_cannot_extend_a_new_login(ledger, monkeypatch):
     assert daily_progress.preview(YOSARI, path=ledger.db_path, now=RESET+500)[0]["confirmed"] is None
     assert run(monkeypatch, [login(100)], "forge", {})[0] is None
     assert run(monkeypatch, [login(100)], "yosari", dict(map_no=4, runs=3))[0] is None
+
+
+def test_resync_restores_only_scope_and_keeps_progress(ledger, monkeypatch):
+    fresh = build_receipts([login(1), single(3), *rounds(10)])
+    old = deepcopy(fresh)
+    count = 0
+    for receipt in old:
+        if receipt["payload"].pop("daily_scope", None):
+            count += 1
+            receipt["payload"]["ocr_evidence"] = {"note": "keep"}
+    write_receipts(ledger, old)
+    write_receipts(ledger, build_receipts([login(100)]))
+    def snapshot():
+        return {row["id"]: json.loads(row["payload"]) for row in ledger._conn().execute(
+            "SELECT id,payload FROM events")}
+    before = snapshot()
+    assert write_receipts(ledger, fresh + fresh) == dict(written=0, reconciled=count)
+    assert write_receipts(ledger, fresh) == dict(written=0, reconciled=0)
+    after = snapshot()
+    for key, payload in before.items():
+        if "ocr_evidence" in payload:
+            assert after[key].pop("daily_scope") == day_key(login(1)["payload"], RESET)
+    assert before == after
+    assert daily_chores.recorded(path=ledger.db_path, now=RESET+500)["forge"] == 1
+    assert daily_progress.preview(YOSARI, path=ledger.db_path, now=RESET+500)[0]["confirmed"] == 1
+    assert run(monkeypatch, [login(100)], "yosari", dict(map_no=4, runs=3))[0]["runs"] == 2
+
+
+def test_conflicts_and_ambiguous_receipts_do_not_assign_scope(ledger):
+    a, b = (build_receipts([login(1, uid), single(3)]) for uid in [1, 2])
+    old = deepcopy(a)
+    for r in old:
+        r["payload"].pop("daily_scope")
+    write_receipts(ledger, old)
+    assert not write_receipts(ledger, a+b)["reconciled"]
+    changed = deepcopy(a)
+    for r in changed:
+        r["payload"]["endpoint"] = "/other"
+    assert not write_receipts(ledger, changed)["reconciled"]
+    assert write_receipts(ledger, a)["reconciled"] == 2
+    assert not write_receipts(ledger, b)["reconciled"]
+    assert all(json.loads(row[0])["daily_scope"] == day_key(login(1, 1)["payload"], RESET)
+               for row in ledger._conn().execute("SELECT payload FROM events"))
+
+
+def test_scope_backfill_rolls_back_together(ledger):
+    fresh = build_receipts([login(1), single(3)])
+    old = deepcopy(fresh)
+    for r in old:
+        r["payload"].pop("daily_scope")
+    write_receipts(ledger, old)
+    db = ledger._conn()
+    db.execute("""CREATE TRIGGER reject_second BEFORE UPDATE ON events WHEN OLD.id=2
+                  BEGIN SELECT RAISE(ABORT,'interrupted'); END""")
+    with pytest.raises(sqlite3.IntegrityError):
+        write_receipts(ledger, fresh)
+    assert all("daily_scope" not in json.loads(r[0]) for r in db.execute("SELECT payload FROM events"))
 
 
 def test_dismantle_and_compose_are_not_repeated_after_claim(ledger, monkeypatch):
