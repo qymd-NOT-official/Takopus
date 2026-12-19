@@ -21,9 +21,23 @@
 | [special-formations.md](special-formations.md) | 特殊编队 | 碰瓷队、园长幼儿园、低损周回等套路 |
 | [event-farming.md](event-farming.md) | 活动周回 | 连队战/千两箱/秘宝之里/战扩的稳定阵容、翻车条件、收益 |
 
+## 2026-12-20 参谋采用范围
+
+日服资料用于条件试算，国服实测优先。下表核对影响决策的关键条目，未逐项复测刀装属性、练度和历届收益。
+
+| 主题 | 核对依据 | 适用边界 |
+|---|---|---|
+| 控花 | [单战气力表](https://wikiwiki.jp/toulove/疲労度) | 按发动、队长、战果和誉分别算。整圈成本另计，誉的判定顺序仍待验证 |
+| 带老板 | [检非违使](https://wikiwiki.jp/toulove/検非違使)、[战斗规则](https://wikiwiki.jp/toulove/戦闘について) | 常规图按最高等级看检非，连队战队长保护不外推到普通图 |
+| 刀装 | [战场限制](https://wikiwiki.jp/toulove/戦闘について) | 能装备不一定能远战，替代品顺序只作建议 |
+| 机动 | [战扩样本](https://gametohkenranbu.com/article/189638348.html) | 83 级是特定配置实例，不作为大阪城准入线 |
+| 特殊刀 | [丙子](https://wikiwiki.jp/toulove/丙子椒林剣)、[七星剑](https://wikiwiki.jp/toulove/七星剣) | 只在假设触发时计算成本，三弓争誉是经验搭配 |
+| 特殊编队 | [伤势规则](https://wikiwiki.jp/toulove/戦闘について) | 碰瓷是主动选择的打法，不凭中伤推断玩家意图 |
+| 活动周回 | [日服秋季大阪城公告转载](https://wikiwiki.jp/toulove/期間限定イベント/イベント「地下に眠る千両箱」'26秋/公式運営より) | 博多倍率区分奖励来源，历届票数和小判预算不直接用于本期 |
+
 ## 主要出处
 
-- [wikiwiki.jp/toulove（日文 wiki，机制数值的一手来源）](https://wikiwiki.jp/toulove/)
+- [wikiwiki.jp/toulove（日文社区资料及公告转载）](https://wikiwiki.jp/toulove/)
 - [刀剣乱舞攻略速報](http://xn--dkqp0gri91r38rn1wmlurtz.com/)（活动速报与周回编成）
 - [gametohkenranbu.com](https://gametohkenranbu.com/)（高速枪对策、连队战周回等专题）
 - 各文档末尾有逐条出处链接。

@@ -10,6 +10,7 @@ from touken import event_briefing, sword_db, youzu_log
 from touken.battlefield import Battlefield
 from touken.client_equipment import EQUIPMENT_NAMES
 from touken.formation_plan import plan_moves
+from touken.flower_control import flower_forecast
 from touken.runtime_paths import LOG_DIR
 from touken.team_state import tactical_roles
 from .activity_automation import PROFILES, _number, troop_capacity
@@ -71,7 +72,12 @@ def flower_advice(params):
         facts.append(f"{unknown} 格未读清")
     if count > bows + empty + unknown:
         facts.append(f"{count - bows - empty - unknown} 格带了其他刀装")
-    return notes + [f"上次同步 · {name}" + "，".join(facts) + "。此建议不会改动队伍或装备。"]
+    notes.append(f"上次同步 · {name}" + "，".join(facts) + "。此建议不会改动队伍或装备。")
+    forecast = flower_forecast(name, fatigue, event_briefing.load_rules()["fatigue"],
+                               captain="1" in current)
+    if forecast:
+        notes.append(forecast)
+    return notes
 
 
 def recent_troops(since, path=None):

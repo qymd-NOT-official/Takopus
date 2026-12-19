@@ -2,6 +2,7 @@
   "_description": "活动开幕参谋的规则表：改规矩改这张表，不动代码。出处见 sources。",
   "_schema_version": 1,
   "sources": [
+    "https://wikiwiki.jp/toulove/疲労度 （单战气力和神技成本，回城另计）",
     "https://www.taptap.cn/moment/533675727535475531 （刀装决策树/编队模板/刀种梯度）",
     "https://www.taptap.cn/moment/573204975065238133 （疲劳数值/控花/刷花/阵型）",
     "https://shouyou.gamersky.com/gl/201703/883876.shtml （疲劳档位交叉验证）",
@@ -14,12 +15,15 @@
       {"min": 6, "label": "黄脸", "note": "打不动、脆、易受伤；除薙刀一带五外不建议出阵"},
       {"min": 0, "label": "红脸", "note": "重度疲劳，别出阵"}
     ],
-    "sortie_cost": -10,
+    "skill_cost": {
+      "丙子椒林剑": {"captain": 6, "member": 3},
+      "七星剑": {"captain": 5, "member": 2}
+    },
     "mvp_gain": 10,
     "captain_gain": 3,
-    "s_win_gain": 1,
-    "mvp_rule": "造成伤害最多者拿誉；伤害同量时最上面（编队列靠前）的拿誉",
-    "keep_rule": "拿一次誉即可维持樱吹雪",
+    "rank_gain": {"S": 1, "A": 0, "B": -1, "C": -2, "败北": -3},
+    "mvp_rule": "通常看总伤害，同伤害还可能看击破数和站位",
+    "keep_rule": "誉补 10 点，能否保花还看神技、战果和回城消耗",
     "reflower": {
       "solo_map": "1-1 单刷（能带远程带远程）",
       "a_win_gain": 16,

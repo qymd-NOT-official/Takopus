@@ -32,6 +32,7 @@ def test_full_flower_is_a_maintenance_goal_and_beats_generic_gun(monkeypatch):
     assert report["formation"]["candidates"][1]["name"] == "丙子椒林剑"
     assert report["troops"][1]["troop"] == "弓兵 × 3"
     assert "同伤害" in report["troops"][1]["why"]
+    assert "100→97" in "".join(report["flower"])
     assert "已有花" in "".join(report["flower"])
     assert "轮换" in "".join(report["flower"])
 
@@ -51,6 +52,7 @@ def test_no_archery_no_forced_mvp_and_low_fatigue_needs_recovery():
     entry["battlefield"]["no_ranged"] = True
     report = event_briefing.build_briefing(entry, roster())
     assert not report["troops"]
+    assert "神技发动后" not in "".join(report["flower"])
     assert "未采用" in "".join(report["warnings"])
 
 
@@ -66,7 +68,7 @@ def test_plan_reports_actual_slot_and_unknown_gear_without_changing_settings(mon
     original = deepcopy(state)
     plan, summary = delegation.build(dict(goals=["event"], floor=99))
     lines = "".join(summary["details"]["event"])
-    for token in ("第4位", "建议调到2号位", "气力 57", "弓兵 1/3", "1 格空着", "1 格未读清", "换队长"):
+    for token in ("第4位", "建议调到2号位", "气力 57", "57→54", "拿誉 64", "第 3 战", "弓兵 1/3", "1 格空着", "1 格未读清", "换队长"):
         assert token in lines
     assert state == original and saved["rotate_captain"]
     assert plan["nodes"][-2]["params"]["target_floor"] == 99

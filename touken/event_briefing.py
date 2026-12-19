@@ -13,6 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 from .battlefield import Battlefield, RANGED
+from .flower_control import flower_forecast
 
 _RULES_PATH = Path(__file__).resolve().parent / "data" / "event_briefing_rules.json"
 _GUIDE_PATH = Path(__file__).resolve().parent / "data" / "event_guide.json"
@@ -321,7 +322,7 @@ def _suggest_flower(event: dict, rules: dict) -> list[str]:
             tips.append(f"{rule['when']}：{rule['do']}")
     tips.append(ctrl["archer_rule"])
     reflower = fatigue["reflower"]
-    tips.append(f"花掉了去 {reflower['solo_map']} 刷：A 胜 +{reflower['a_win_gain']} / "
+    tips.append(f"花掉了去 {reflower['solo_map']} 刷，旧版国服两战都拿誉的参考值为 A 胜 +{reflower['a_win_gain']} / "
                 f"S 胜 +{reflower['s_win_gain']}；活动期 {'/'.join(reflower['event_spots'])} 可整队刷。")
     return tips
 
@@ -371,6 +372,12 @@ def build_briefing(event: dict, roster: list[dict], *,
         troops = _suggest_troops(formation["candidates"] or roster, rules, field=field,
                                  enemy_fast_spear=enemy_fast_spear)
         flower = profile.get("flower") or _suggest_flower(event, rules)
+    flower = list(flower)
+    for slot, member in enumerate(formation["candidates"], 1):
+        forecast = flower_forecast(member["name"], member["fatigue"], rules["fatigue"],
+                                   captain=slot == 1)
+        if forecast:
+            flower.append(forecast)
     disabled = [kind for kind in RANGED if field.ranged(kind) is False]
     if disabled:
         warnings.append("、".join(disabled) + "不能发动远战，刀装仍能提供防护。")
