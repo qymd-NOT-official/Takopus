@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .battlefield import Battlefield, RANGED
 from .flower_control import flower_forecast
+from .carry_advice import carry_advice
 
 _RULES_PATH = Path(__file__).resolve().parent / "data" / "event_briefing_rules.json"
 _GUIDE_PATH = Path(__file__).resolve().parent / "data" / "event_guide.json"
@@ -372,6 +373,10 @@ def build_briefing(event: dict, roster: list[dict], *,
         troops = _suggest_troops(formation["candidates"] or roster, rules, field=field,
                                  enemy_fast_spear=enemy_fast_spear)
         flower = profile.get("flower") or _suggest_flower(event, rules)
+        if raw.get("kind") == "map" or (raw.get("id") == "yosari" and field.difficulty):
+            formation["train_note"] = carry_advice(
+                field, formation["candidates"], fast_spear=enemy_fast_spear or raw.get("enemy_fast_spear"),
+                check_kebi=raw.get("kind") == "map" and raw.get("id") != "map-1-1") + "出阵前另核对伤势和刀装。"
     flower = list(flower)
     for slot, member in enumerate(formation["candidates"], 1):
         forecast = flower_forecast(member["name"], member["fatigue"], rules["fatigue"],

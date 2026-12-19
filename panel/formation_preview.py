@@ -8,6 +8,7 @@ import time
 
 from touken import event_briefing, sword_db, youzu_log
 from touken.battlefield import Battlefield
+from touken.carry_advice import carry_advice
 from touken.client_equipment import EQUIPMENT_NAMES
 from touken.formation_plan import plan_moves
 from touken.flower_control import flower_forecast
@@ -223,34 +224,47 @@ _EXPAND_AFTER = 5
 _MAX_LEARNERS = 3
 
 
+def _recent_loss(history, node, members, streak):
+    """同一批护卫换一人后有损，不换另一人绕过这次战损。"""
+    original = {c.serial for c in members}
+    seen = set()
+    for row in history:
+        key = row["receipt_key"]
+        if row["node"] != node or key in seen:
+            continue
+        if key == streak[_EXPAND_AFTER - 1]:
+            return False
+        seen.add(key)
+        if not row["clean"] and len(original.intersection(m["serial"] for m in row["members"])) >= 5:
+            return True
+    return False
+
+
 def _learned(history, node, pool, current, team, identities, swords, field):
     """Newest first. Rehearse exact parties only, then at most one new learner."""
     positions = {s: pos for pos, s in current.items()}
     groups = {}
-    failures = []
     seen = set()
-    for index, row in enumerate(history):
+    for row in history:
         if row["node"] != node or row["receipt_key"] in seen:
             continue
         seen.add(row["receipt_key"])
         key = tuple((m["serial"], m["sword_id"], tuple(m["gear"]), m["horse"])
                     for m in row["members"])
-        groups.setdefault(key, []).append((index, row))
-        if not row["clean"]:
-            failures.append((index, {m["serial"] for m in row["members"]}))
+        groups.setdefault(key, []).append(row)
 
     for key, records in groups.items():
         if len(key) != 6 or len({s for s, *_ in key}) != 6:
             continue
         streak = []
-        for _, r in records:
+        for r in records:
             if r["clean"] is not True:
                 break
             streak.append(r["receipt_key"])
         if not streak:
             continue
         members = []
-        for slot, m in enumerate(records[0][1]["members"], 1):
+        for slot, m in enumerate(records[0]["members"], 1):
             serial = m["serial"]
             c = pool.get(serial)
             if not c or c.kind != "短刀" or c.form != "kiwame" or c.level < m["level"]:
@@ -273,21 +287,24 @@ def _learned(history, node, pool, current, team, identities, swords, field):
         yield members, streak, False
         if len(streak) < _EXPAND_AFTER or count >= _MAX_LEARNERS:
             continue
-        # Changing a different escort does not erase a failed expansion.
-        original = {c.serial for c in members}
-        if any(i < records[_EXPAND_AFTER - 1][0] and len(original & failed) >= 5 for i, failed in failures):
+        if _recent_loss(history, node, members, streak):
             continue
         trial = _extra_learner(pool, positions, identities, members, field, history, node)
         if trial:
             yield trial, streak, True
 
 
-def _extra_learner(pool, positions, identities, members, field, history, node):
+def _training_candidates(pool, identities, members, field):
     names = {v.name for v in members}
+    return [c for c in pool.values() if c.name not in names
+            and c.kind == "短刀" and c.form == "kiwame" and c.level < 99
+            and field.meets_level(c.form, c.level) and identities[c.name, c.form, c.level] == 1]
+
+
+def _extra_learner(pool, positions, identities, members, field, history, node):
     known = {frozenset(m["serial"] for m in r["members"]) for r in history if r["node"] == node}
-    bench = sorted((c for c in pool.values() if c.serial not in positions and c.name not in names
-                    and c.kind == "短刀" and c.form == "kiwame" and c.level < 99
-                    and field.meets_level(c.form, c.level) and identities[c.name, c.form, c.level] == 1),
+    bench = sorted((c for c in _training_candidates(pool, identities, members, field)
+                    if c.serial not in positions),
                    key=lambda x: (x.level, -x.fatigue, x.serial))
     for index in range(5, 0, -1):
         # Keep the captain and all demonstrated learners. Only suggest a bench
@@ -302,6 +319,20 @@ def _extra_learner(pool, positions, identities, members, field, history, node):
             trial[index] = c
             if frozenset(v.serial for v in trial) not in known:
                 return trial
+
+
+def _expansion_note(pool, current, identities, members, field):
+    # 与试排沿用相同的等级、身份、刀装及占用条件。不得为了说明原因额外借人。
+    positions = {s: team for (team, _), s in current.items()}
+    gear = {m.gear for m in members[1:] if m.level == 99}
+    matches = [c for c in _training_candidates(pool, identities, members, field) if c.gear in gear]
+    if not matches:
+        return "增员还缺一振达到本图参考等级、刀装与可替换护卫相同的可练极短。"
+    if all(c.serial in positions for c in matches):
+        first = min(matches, key=lambda c: (c.level, c.serial))
+        return (f"增员人选都在其他队，{first.label} {first.level}级在部队{positions[first.serial]}，"
+                "不跨队调人。")
+    return "有可练替补，本次仍沿用原阵容。"
 
 
 def _cost(node):
@@ -442,6 +473,15 @@ def simulate(plan, state, troops, *, hyakki, blacklist=(), managed=(), history=(
                 result[-1] += "，样本少，先按原人数试练"
             if any(not field.meets_level(c.form, c.level) for c in members):
                 result[-1] += "，有成员低于参考等级"
+        if is_map:
+            rows = [dict(type=c.kind, level=c.level, form=c.form, fatigue=c.fatigue) for c in members]
+            result[-1] += "。" + carry_advice(field, rows, history=bool(evidence))
+        if (is_map and not trial and len(evidence) >= _EXPAND_AFTER
+                and len(learners) < _MAX_LEARNERS):
+            if _recent_loss(history, node_id, members, evidence):
+                result[-1] += "近期相近阵容有战损，先不增员。"
+            else:
+                result[-1] += _expansion_note(pool, current, identities, members, field)
         if decisions is not None:
             decisions.append(dict(step=i+1, mode=mode, node=node_id, team=team, requested=requested,
                                   before=[before[team, j] for j in range(1, 7)],

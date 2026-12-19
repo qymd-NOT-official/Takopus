@@ -221,6 +221,38 @@ def test_expand_by_one_without_changing_plan_and_back_off_on_damage(roster):
     history.insert(0, failed)
     # Other untested combinations must not bypass a failed attempt to expand.
     line, = sim.simulate(PLAN[:1], state, troops, hyakki=False, history=history)
-    assert "多带一振" not in line
+    assert "多带一振" not in line and "近期相近阵容有战损" in line
     history.insert(0, dict(history[1], clean=False, receipt_key="loss2"))
     assert "41级" not in sim.simulate(PLAN[:1], state, troops, hyakki=False, history=history)[0]
+
+
+def test_expansion_explains_occupied_candidate_without_poaching(roster):
+    state, troops = roster
+    history = learned_history(state, 5)
+    state["swords"]["1"]["level"] = 52
+    saved = deepcopy(state)
+    line, = sim.simulate(PLAN[:1], state, troops, hyakki=False, history=history)
+    assert "5振符合" in line and "刀1·极 52级在部队1" in line
+    assert "多带一振" not in line and state == saved
+    assert "带练试算" in line
+
+
+def test_two_learners_need_their_own_five_clean_runs_before_three(roster):
+    state, troops = roster
+    history = learned_history(state, 5)
+    for n in (16, 17):
+        state["swords"][str(n)] = dict(state["swords"]["15"], sword_id=n, level=55,
+                                      equip_serial_id1=n*10+1, equip_serial_id2=n*10+2)
+        troops.update({n*10+1: "铳兵·特上", n*10+2: "铳兵·特上"})
+    pair = deepcopy(history)
+    for row in pair:
+        row["receipt_key"] += "-pair"
+        row["members"][-1].update(serial="16", sword_id=16, level=55)
+    for records, expected, trial in [(history, 2, True), (pair[:1]+history, 2, False),
+                                      (pair+history, 3, True)]:
+        decisions = []
+        line, = sim.simulate(PLAN[:1], state, troops, hyakki=False, history=records,
+                             decisions=decisions)
+        assert decisions[0]["learners"] == expected
+        assert decisions[0]["trial"] is trial
+        assert ("新阵容尚未验证" in line) == trial
