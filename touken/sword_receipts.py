@@ -156,7 +156,15 @@ def build_receipts(events):
         endpoint = "/sally/parallelpastsally"
         detail.update(endpoint=endpoint, receipt_key=_receipt_key(ts, endpoint, detail, kind))
         receipts.append(dict(ts=ts, event_type=kind, payload=detail))
+    from .daily_scope import mark_receipts
+    mark_receipts(events, receipts)
     return receipts + build_inbox_receipts(events, swords) + build_expedition_receipts(events)
+
+
+def single_forge_slot(body):
+    """普通单炉点火，finish_count 为零也已经消耗委托符。"""
+    slot = _int(body.get("slot_no"))
+    return slot if slot > 0 and body.get("finished_at") else None
 
 
 def _daily_actions(events):
@@ -174,14 +182,18 @@ def _daily_actions(events):
             continue
         if event.get("direction") != "S->C" or ep not in (
                 *operations, "/battle/practicebattle", "/home", "/duty", "/duty/start", "/duty/complete",
-                "/sign", "/sign/info"):
+                "/sign", "/sign/info", "/forge/start"):
             continue
         requests = pending.pop(ep, [])
         body = successful_body(event)
         ts = _event_epoch(event)
         if not body or not ts:
             continue
-        if ep in ("/sign", "/sign/info"):
+        if ep == "/forge/start":
+            slot = single_forge_slot(body)
+            if slot:
+                yield ts, ep, dict(action="forge", slot_no=slot)
+        elif ep in ("/sign", "/sign/info"):
             last = _int(body.get("sign_lasttime" if ep == "/sign" else "last_time"))
             if 0 < last <= ts and (ep == "/sign" or str(body.get("is_sign_today")) == "1"):
                 yield last, "/sign", dict(action="signin")

@@ -9,6 +9,7 @@ import time
 from touken.advisor import _TZ, _next_game_day_reset
 from touken.event_points import _parse_server_time
 from touken.runtime_paths import LOG_DIR
+from .daily_history import in_preview, login_scope
 
 
 def forge_target(params):
@@ -21,6 +22,7 @@ def forge_target(params):
 
 def _rows(path, start, now):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.05)) as db:
+        login, scope = login_scope(db, start, now)
         rows = db.execute("""
             SELECT ts, event_type, payload FROM events WHERE ts BETWEEN ? AND ?
             AND event_type IN ('practice.result','forge.started','forge.collected',
@@ -32,7 +34,7 @@ def _rows(path, start, now):
                 p = json.loads(raw)
             except (TypeError, ValueError):
                 continue
-            if isinstance(p, dict):
+            if isinstance(p, dict) and in_preview(ts, p, login, scope):
                 yield ts, kind, p
 
 
@@ -53,6 +55,8 @@ def _facts(rows, start):
         seen.add(key)
         if kind == "daily.observed":
             action = p.get("action")
+            if action == "forge" and p.get("slot_no"):
+                synced["started"] += 1
             if action in ("practice", "synthesize", "dismantle", "signin"):
                 synced[action] += 1
         elif kind == "practice.result" and p.get("won") is True:

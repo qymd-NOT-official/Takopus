@@ -7,6 +7,7 @@ import time
 
 from touken.advisor import _next_game_day_reset, _TZ
 from touken.runtime_paths import LOG_DIR
+from .daily_history import in_preview, login_scope
 
 
 def _records(db, start, now):
@@ -60,12 +61,14 @@ def snapshot(nodes, *, now=None, path=None, target=None, event_key=None):
     if "hyakki" in selected:
         window = scheduled_gameplay.event_window("hyakki", *delegation._event_sources(), now)
     reason = "未见今日整圈结算"
-    login = None
+    login = scope = None
     try:
         path = path or LOG_DIR / "telemetry.db"
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.05)) as db:
             db.execute("BEGIN")
-            rows = list(_records(db, start - 90, now))
+            latest, scope = login_scope(db, start, now)
+            rows = [(ts, kind, p) for ts, kind, p in _records(db, start - 90, now)
+                    if in_preview(ts, p, latest, scope)]
             if target is not None and window and window.get("event_key") == event_key and window.get("end_at"):
                 login = db.execute("SELECT max(ts) FROM events WHERE event_type = "
                                    "'secretary.observed' AND ts <= ?", (now,)).fetchone()[0]
@@ -90,12 +93,13 @@ def snapshot(nodes, *, now=None, path=None, target=None, event_key=None):
     if "hyakki" in selected:
         synced, scripted = {}, {}
         if target is not None:
-            # 同一台机器可能切换本丸。只认最近一次登录内有完整关联的结算，
-            # 不用近侍名字判断身份，也不保存账号。普通预览仍可参考旧账。
+            # 能核对本丸时纳入当天之前登录的结算，否则只看本次登录。
             rows = [(ts, kind, p) for ts, kind, p in rows
-                    if login and kind == "hyakki.settled" and p.get("login_at") == login
-                    and isinstance(p.get("started"), (int, float)) and p["started"] >= login]
-            reason = "本次登录尚无可核对的整圈记录"
+                    if login and kind == "hyakki.settled"
+                    and isinstance(p.get("started"), (int, float))
+                    and ((scope and p.get("daily_scope") == scope)
+                         or (p.get("login_at") == login and p["started"] >= login))]
+            reason = "尚无可核对的整圈记录"
         else:
             target = 6
         if window:

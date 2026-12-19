@@ -19,7 +19,7 @@ def _session(events, start, now, kind):
     rows = []
     complete = True
     relevant = {
-        "forge": {"/forge/startmultiple", "/forge/fastmultiple"},
+        "forge": {"/forge/start", "/forge/startmultiple", "/forge/fastmultiple"},
         "synthesize": {"/composition/compose"},
         "dismantle": {"/sword/dismantle_many"},
         "hyakki": {"/sally/raid_sally"},
@@ -34,7 +34,7 @@ def _session(events, start, now, kind):
         if first is None:
             first = ts
         if event.get("endpoint") == "/login/start" and successful_body(event):
-            if any(_event_epoch(row) >= start and row.get("endpoint") in relevant for row in rows):
+            if ts > start:
                 complete = False
             rows = []
             login = ts
@@ -45,7 +45,7 @@ def _session(events, start, now, kind):
 
 
 def _spent(rows, kind, start):
-    from touken.sword_receipts import _daily_actions
+    from touken.sword_receipts import _daily_actions, single_forge_slot
     if kind != "forge":
         if any(ts >= start and p["action"] == kind for ts, _, p in _daily_actions(rows)):
             return 1
@@ -58,7 +58,7 @@ def _spent(rows, kind, start):
     pending = {}
     for event in rows:
         ep = event.get("endpoint")
-        if ep not in ("/forge/startmultiple", "/forge/fastmultiple"):
+        if ep not in ("/forge/start", "/forge/startmultiple", "/forge/fastmultiple"):
             continue
         if event.get("direction") == "C->S":
             if ep in pending:
@@ -72,7 +72,9 @@ def _spent(rows, kind, start):
             continue
         if not body:
             return None
-        if ep == "/forge/fastmultiple":
+        if ep == "/forge/start":
+            n = 1 if single_forge_slot(body) else None
+        elif ep == "/forge/fastmultiple":
             n = body.get("finish_count")
         else:
             slots = body.get("multiple")
@@ -82,6 +84,52 @@ def _spent(rows, kind, start):
         seen.add((ts, ep))
         count += int(n)
     return None if pending else count
+
+
+def _earlier(events, rows, start, login, approved):
+    """游戏可能保留前一次登录，也可能只剩本次。以收据键合并两种来源。"""
+    from touken.daily_scope import day_key
+    from touken.sword_receipts import build_receipts
+    from .daily_history import previous
+    if not login or login <= start or not rows:
+        return [], False
+    scope = day_key(successful_body(rows[0]), start)
+    if not scope:
+        return [], False
+    saved, same = previous(scope, start, login, approved)
+    unique = {p["receipt_key"]: (ts, k, p) for ts, k, p in saved}
+    prefix = events[:next(i for i, e in enumerate(events) if e is rows[0])]
+    if any(e.get("endpoint") == "/login/start" for e in prefix):
+        for r in build_receipts(prefix):
+            p, ts = r["payload"], r["ts"]
+            if p.get("daily_scope") == scope and start <= ts < login:
+                unique[p["receipt_key"]] = (ts, r["event_type"], p)
+                if ts == approved and r["event_type"] == "secretary.observed":
+                    same = True
+    return list(unique.values()), same
+
+
+def _mission_floor(rows, kind, start):
+    """国服日常单锻三档与刀解。只提高已完成下限，不凭缺行或零值批准消耗。"""
+    from touken.event_points import _parse_server_time
+    goals = {"forge": (("30201", 3), ("30200", 2), ("30199", 1)),
+             "dismantle": (("30202", 1),)}
+    for e in reversed(rows):
+        if e.get("endpoint") != "/mission/index" or _event_epoch(e) < start:
+            continue
+        missions = (successful_body(e) or {}).get("mission")
+        if not isinstance(missions, dict):
+            continue
+        for key, count in goals.get(kind, ()):
+            row = missions.get(key)
+            if not isinstance(row, dict) or str(row.get("mission_id")) != key:
+                continue
+            created = _parse_server_time(row.get("created_at"))
+            if (created and start <= created <= _event_epoch(e)
+                    and str(row.get("status")) in ("2", "3") and str(row.get("value")) == str(count)):
+                return count
+        break
+    return 0
 
 
 def _task_progress(agent, kind, day, login):
@@ -147,18 +195,25 @@ def adjust(agent, kind, params, limits, *, now=None):
         return None, f"⚠ {reason}，未追加消耗"
     if start != limits["day"]:
         return None, "⚠ 已过换日时间，未沿用昨天的目标"
-    rows, login, complete = _session(available_events(getattr(agent, "device", None)), start, now, kind)
+    events = available_events(getattr(agent, "device", None))
+    rows, login, complete = _session(events, start, now, kind)
     if not rows:
         return uncertain("暂时读不到游戏记录")
+    earlier, same = _earlier(events, rows, start, login, limits.get("login"))
     if kind in CONSUMING:
+        from .daily_chores import _facts
         target = forge_target(params) if kind == "forge" else 1
         done = _spent(rows, kind, start)
         if done is None or not target:
             return None, "⚠ 操作结果不明确，未追加消耗"
+        prior = _facts(earlier, start)[0]["started" if kind == "forge" else kind]
+        floor = _mission_floor(rows, kind, start)
+        needs_check = floor > done + prior
+        done = max(done + prior, floor)
         if done >= target:
             return None, f"✓ 今日已完成 {done}，跳过"
         recorded = limits.get("recorded", {}).get(kind, 0)
-        if not complete or done < recorded:
+        if needs_check or prior or not complete or done < recorded:
             # 任务只显示普通锻刀前三次，不能据此批准十连或扩大目标。
             if kind == "forge" and (target > 3 or params.get("forge_limited") == "true"):
                 return None, "⚠ 日常任务无法核对额外锻刀，未追加消耗"
@@ -180,19 +235,28 @@ def adjust(agent, kind, params, limits, *, now=None):
         from touken.training_history import observations
         target = 3
         node = "1-" + str(params.get("map_no", 1))
-        done = len({p["started"] for ts, p in observations(rows)
-                    if start <= ts and p["completed"] and p["node"] == node})
+        rounds = {p["started"] for ts, p in observations(rows)
+                  if start <= ts and p["completed"] and p["node"] == node}
+        rounds.update(p["started"] for _, k, p in earlier if k == "training.yosari"
+                      and p.get("completed") is True and p.get("node") == node
+                      and isinstance(p.get("started"), (int, float)))
+        done = len(rounds)
     else:
         from touken.sword_receipts import _hyakki_rounds
         target = limits["target"]
         window = scheduled_gameplay.event_window(kind, *delegation._event_sources(), now)
         if not window or window["event_key"] != event[1]:
             return None, "⚠ 活动期次未确认"
-        if limits.get("login") and limits["login"] != login:
+        if limits.get("login") and limits["login"] != login and not same:
             return None, "⚠ 登录记录已变化，未沿用之前的进度"
-        done = len({p["started"] for ts, p in _hyakki_rounds(rows)
-                    if ts >= start and p["period_start"] == window["start_at"]
-                    and p["period_end"] == window["end_at"]})
+        rounds = {p["started"] for ts, p in _hyakki_rounds(rows)
+                  if ts >= start and p["period_start"] == window["start_at"]
+                  and p["period_end"] == window["end_at"]}
+        rounds.update(p["started"] for _, k, p in earlier if k == "hyakki.settled"
+                      and p.get("period_start") == window["start_at"]
+                      and p.get("period_end") == window["end_at"]
+                      and isinstance(p.get("started"), (int, float)))
+        done = len(rounds)
     if done < limits.get("recorded", {}).get(kind, 0):
         return uncertain("无法复核预览中的圈数")
     if done >= target and not extra:

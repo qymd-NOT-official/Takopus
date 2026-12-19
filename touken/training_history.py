@@ -65,6 +65,9 @@ def observations(events):
     pending = run = None
     for event in events:
         ep = event.get("endpoint") or ""
+        if ep == "/login/start":
+            pending = run = None
+            continue
         try:
             if event.get("direction") == "C->S":
                 if ep == "/home" or (ep.startswith("/sally") and ep not in (_FORWARD, _STARTUP)):

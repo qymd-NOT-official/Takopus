@@ -60,14 +60,16 @@ def inspect_daily(agent):
             return {}
         agent._task_reward_click_tab(tab)
         confirmed = {}
-        for _ in range(3):
+        for page in range(4):
             frame = device.screenshot(force=True)
             if held() or not _daily_page(frame) or not device.template_match("ui任务.png", threshold=.85):
                 return {}
-            if not device.swipe(680, 617, 680, 200, 700):
-                return {}
-            time.sleep(1.1)
-            frame = device.screenshot(force=True)
+            # 已领奖的任务会消失，锻刀可能已经移到第一屏。
+            if page:
+                if not device.swipe(680, 617, 680, 200, 700):
+                    return {}
+                time.sleep(1.1)
+                frame = device.screenshot(force=True)
             found = pending(frame)
             if found:
                 time.sleep(.3)
