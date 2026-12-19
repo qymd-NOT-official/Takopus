@@ -202,7 +202,7 @@ def create_event_briefing_router():
         if not isinstance(body, dict):
             raise HTTPException(400, "参数得是一组活动设置。")
         # 平铺契约：event 各字段 + enemy_fast_spear，enemy_fast_spear 不算活动字段
-        event = {key: value for key, value in body.items() if key != "enemy_fast_spear"}
+        event = {key: value for key, value in body.items() if key not in ("enemy_fast_spear", "flower_plan")}
         enemy_fast_spear = bool(body.get("enemy_fast_spear"))
 
         # 延迟导入：测试可 patch touken.sword_archive.get_sword_archive，
@@ -216,13 +216,20 @@ def create_event_briefing_router():
 
         from touken.event_briefing import build_briefing, load_guide
         try:
-            # The existing map form sends a flattened guide entry. Respect manual edits.
-            if "battlefield" not in event and str(event.get("name")).startswith("合战场 "):
+            # 回填表单没有攻略编号。手动更改战场条件后不再套用原战术。
+            name = str(event.get("name"))
+            if name.startswith(("大阪城", "合战场 ")):
                 for entry in load_guide()["entries"]:
-                    if (entry["kind"] == "map" and event["name"] == f"合战场 {entry['name']}"
-                            and all(event.get(k) == entry[k] for k in ("damage", "battle", "recommended_level"))):
+                    if entry.get("flower_plan") and name == entry["name"]:
+                        fields = ("damage", "battle")
+                    elif ("battlefield" not in event and entry["kind"] == "map"
+                          and name == f"合战场 {entry['name']}"):
+                        fields = ("damage", "battle", "recommended_level")
+                    else:
+                        continue
+                    if all(event.get(k) == entry[k] for k in fields):
                         event = {**entry, **event}
-                        break
+                    break
             return build_briefing(event, roster, enemy_fast_spear=enemy_fast_spear)
         except ValueError as exc:
             raise HTTPException(400, str(exc))

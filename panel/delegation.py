@@ -154,6 +154,9 @@ def build(options, *, approved=None):
             estimate = max(progress[-1]["remainingMax"] if progress[-1]["remainingMax"] is not None else 6,
                            number("eventRuns", 6) if "event" in goals else 0)
         details["event"].append(f"{event_name} · {team} · 最多 {estimate} 次")
+        if kind == "osaka" and approved is None:
+            from .formation_preview import flower_advice
+            details["event"].extend(flower_advice(params))
     elif count:
         warnings.append("暂时无法确认唯一可跑的活动。" +
                         ("请先取消活动勾选。" if "event" in goals else "日课会略过活动。"))

@@ -15,6 +15,65 @@ from touken.team_state import tactical_roles
 from .activity_automation import PROFILES, _number, troop_capacity
 
 
+def flower_advice(params):
+    """按档案核对控花位。不给执行参数写入推测的成员或刀装。"""
+    from touken import game_sword_archive
+    plan = event_briefing.flower_plan("osaka", params.get("target_floor"))
+    if not plan:
+        return []
+    name, position = plan["keeper"], plan["slot"]
+    troop, count = plan["troop"], plan["count"]
+    notes = [f"控花建议 · 1号位留给老板，{position}号位{name}带{count}个{troop}争誉保花。"
+             + plan["reason"]]
+    if params.get("rotate_captain") in (True, "true", "1", "on"):
+        notes.append("自动换队长会打乱控花站位，本次仍沿用你的设置。")
+    team = str(params.get("team_no", 3))
+    if team.startswith("preset:"):
+        return notes + ["本次使用预设，换队后的站位与刀装待核对。"]
+    state = game_sword_archive.read_archive(None) or {}
+    teams = (state.get("formation") or {}).get("teams", {})
+    slots = teams.get(team, {}).get("slots", {})
+    swords = state.get("swords") or {}
+    if not slots:
+        return notes + ["暂无这支队的编队记录。"]
+    matches = {str(sid): row for sid, row in swords.items()
+               if youzu_log._sword_name(row.get("sword_id"), sword_db) == name}
+    current = {str(s): str(v) for s, v in slots.items() if str(v) in matches}
+    if len(current) == 1:
+        slot, serial = next(iter(current.items()))
+        where = f"部队{team}第{slot}位"
+    elif not current and len(matches) == 1:
+        serial = next(iter(matches))
+        where = f"不在部队{team}"
+    else:
+        return notes + [f"未能在部队{team}确认唯一的{name}，保留现有阵容。"]
+    row = matches[serial]
+    facts = [where]
+    if current and str(position) not in current:
+        facts.append(f"建议调到{position}号位")
+    fatigue = _number(row.get("fatigue"), -1)
+    if 0 <= fatigue <= 100:
+        facts.append(f"气力 {fatigue}" + ("，需先刷花" if fatigue < 50 else "，已有花"))
+    injury = youzu_log.injury_tier(row.get("hp"), row.get("hp_max"))
+    if injury:
+        facts.append(f"{injury}，真伤图先核对伤势")
+    gear = recent_troops(state.get("complete_at", 0))
+    equipped = []
+    for i in range(1, count + 1):
+        value = row.get(f"equip_serial_id{i}", "unknown")
+        equipped.append("" if value in (0, "0", None) else gear.get(_number(value)))
+    bows = sum(bool(item) and item.split("·")[0] == troop for item in equipped)
+    unknown, empty = equipped.count(None), equipped.count("")
+    facts.append(f"已确认{troop} {bows}/{count}")
+    if empty:
+        facts.append(f"{empty} 格空着")
+    if unknown:
+        facts.append(f"{unknown} 格未读清")
+    if count > bows + empty + unknown:
+        facts.append(f"{count - bows - empty - unknown} 格带了其他刀装")
+    return notes + [f"上次同步 · {name}" + "，".join(facts) + "。此建议不会改动队伍或装备。"]
+
+
 def recent_troops(since, path=None):
     """A party-only update can omit bench equipment. Match by instance, newest first."""
     path = path or LOG_DIR / "telemetry.db"

@@ -248,6 +248,63 @@ def _suggest_troops(roster: list[dict], rules: dict, *, field: Battlefield,
 # ── 控花建议 ──
 
 
+def flower_plan(mode, floor):
+    """只有攻略明确指定的玩法和楼层才采用固定站位。"""
+    for entry in load_guide()["entries"]:
+        plan = entry.get("flower_plan")
+        if plan and plan["mode"] == mode and plan["floor"] == floor:
+            return plan
+
+
+def _flower_lineup(plan, roster, field):
+    """先给老板留队长位，再安排需要持续争誉的成员，最后用极短补护卫。"""
+    name, slot = plan["keeper"], plan["slot"]
+    count, troop = plan["count"], plan["troop"]
+    eligible = [r for r in roster if INJURY_ORDER[r["injury"]] <= 1
+                and (r["fatigue"] is None or r["fatigue"] >= 20)]
+    keepers = [r for r in eligible if r["name"] == name and r["type"] in ("剑", "剣")
+               and (r["slots"] is None or r["slots"] >= count)]
+    escorts = {}
+    for row in sorted(eligible, key=lambda r: (-r["level"], -(r["fatigue"] or 0), r["name"])):
+        if row["type"] == "短刀" and row["form"] == "kiwame":
+            escorts.setdefault(row["name"], row)
+    picked = list(escorts.values())
+    notes = ["1号位留给要练的老板，名单首位暂由极短占位。套用前请核对队长，预设只存名单，刀装需另配。"]
+    warnings = ["99层有高速枪和真实战损，控花方案不能代替练度和伤势检查。"]
+    keeper = None
+    if field.ranged(troop) is False:
+        warnings.append(f"当前战场无法用{troop}争誉，未采用控花站位。")
+    elif not keepers:
+        warnings.append(f"未找到适合上阵的{name}，无法安排三弓控花。")
+    elif len(picked) < slot - 1:
+        warnings.append("缺少队长候选，保留老板位，不把控花刀放在队长位。")
+    else:
+        keeper = max(keepers, key=lambda r: (r["level"], r["fatigue"] or 0))
+        picked.insert(slot - 1, keeper)
+        notes.append(f"{slot}号位{name}带{count}个{troop}，连刷时不轮换队长。{plan['reason']}")
+        fatigue = keeper["fatigue"]
+        if fatigue is None:
+            notes.append("气力未知，出阵前先确认飘花状态。")
+        elif fatigue < 50:
+            notes.append(f"当前气力 {int(fatigue)}，先刷花再上场。")
+        else:
+            notes.append(f"当前气力 {int(fatigue)}，已有花也保留三弓，连刷时留意是否掉花。")
+    picked = picked[:6]
+    if len(picked) < 6:
+        warnings.append(f"只找到 {len(picked)} 振候选，未凑齐六振。")
+    formation = dict(template_note=notes[0], wanted_types=["短刀", "剑"],
+                     candidates=picked, train_note=None)
+    troops = []
+    for row in picked:
+        if row is keeper:
+            troops.append(dict(name=name, type=row["type"], troop=f"{troop} × {count}",
+                               why=plan["reason"]))
+        elif field.ranged("铳兵") is not False:
+            troops.append(dict(name=row["name"], type=row["type"], troop="铳兵",
+                               why="极短负责对付高速枪，出阵前核对机动。"))
+    return formation, troops, notes[1:], warnings
+
+
 def _suggest_flower(event: dict, rules: dict) -> list[str]:
     ctrl = rules["flower_control"]
     fatigue = rules["fatigue"]
@@ -304,18 +361,25 @@ def build_briefing(event: dict, roster: list[dict], *,
 
     bonus = [_judge_bonus_sword(name, by_name.get(name), event, field)
              for name in event["bonus_swords"]]
-    formation = _suggest_formation(event, roster, rules, profile, field)
-    troops = _suggest_troops(formation["candidates"] or roster, rules, field=field,
-                             enemy_fast_spear=enemy_fast_spear)
-    flower = profile.get("flower") or _suggest_flower(event, rules)
     warnings = _warnings(roster)
+    tactic = raw.get("flower_plan")
+    if tactic:
+        formation, troops, flower, issues = _flower_lineup(tactic, roster, field)
+        warnings.extend(issues)
+    else:
+        formation = _suggest_formation(event, roster, rules, profile, field)
+        troops = _suggest_troops(formation["candidates"] or roster, rules, field=field,
+                                 enemy_fast_spear=enemy_fast_spear)
+        flower = profile.get("flower") or _suggest_flower(event, rules)
     disabled = [kind for kind in RANGED if field.ranged(kind) is False]
     if disabled:
         warnings.append("、".join(disabled) + "不能发动远战，刀装仍能提供防护。")
 
     carry = sum(1 for b in bonus if b["verdict"] in ("carry", "free"))
     missing = sum(1 for b in bonus if b["verdict"] == "missing")
-    if profile and event["recommended_level"] is not None:
+    if tactic:
+        head = f"{event['name']}，1号位留给老板。当前按刀帐试排，未更换成员或刀装。"
+    elif profile and event["recommended_level"] is not None:
         picked = formation["candidates"]
         average = (f"，候选平均 {sum(r['level'] for r in picked) / len(picked):.1f} 级"
                    if picked else "")
