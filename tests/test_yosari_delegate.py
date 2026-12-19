@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import pytest
 from panel import yosari_delegate as auto
 from panel import activity_automation as aa
 from panel import delegation, workflow
@@ -110,8 +111,8 @@ def test_fallback_cannot_buy_rotate_or_repair(monkeypatch):
     assert settings["team_no"] == 2
 
 
-def test_failed_sortie_can_return_loan_without_touching_other_slots(monkeypatch, tmp_path):
-    import pytest
+@pytest.mark.parametrize("restart", [False, True])
+def test_failed_sortie_can_return_loan_without_touching_other_slots(monkeypatch, tmp_path, restart):
     from touken.flow_control import FlowAborted
     monkeypatch.setattr(aa, "_PENDING", tmp_path / "loan.json")
     state = body()
@@ -138,5 +139,21 @@ def test_failed_sortie_can_return_loan_without_touching_other_slots(monkeypatch,
     with pytest.raises(FlowAborted):
         list(aa.execute_lineup(agent, plan, dispatch, "yosari", {}, "unused"))
     assert aa._pending() and aa._lineup(state, 2) == plan["after"]
-    list(aa.recover_current(agent))
+    if not restart:
+        list(aa.recover_current(agent))
+        assert aa._pending() is None and aa._lineup(state, 2) == lineup
+        return
+    # 重启后只有落盘的原阵容，玩家已跑完异去，本次委托只需检查领奖。
+    fresh_agent = SimpleNamespace(current_location="本丸", navigate_to_stream=lambda _: iter(()))
+    monkeypatch.setattr(workflow, "STATUS_DIR", tmp_path)
+    monkeypatch.setattr(workflow, "_finale", lambda *a, **kw: iter(()))
+    monkeypatch.setattr("touken.player_control.held", lambda: False)
+    def rewards(*args):
+        assert aa._pending() is None and aa._lineup(state, 2) == lineup
+        yield "完成"
+    monkeypatch.setitem(workflow.NODE_REGISTRY, "task_rewards",
+                        dict(type="task_rewards", label="领奖", run=rewards))
+    messages = list(workflow.run_workflow("qa", [dict(type="task_rewards", params={})],
+                                          lambda _: fresh_agent, delegation_limits={}))
+    assert any("已还原部队2" in m for m in messages)
     assert not aa._pending() and aa._lineup(state, 2) == lineup

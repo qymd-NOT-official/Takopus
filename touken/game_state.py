@@ -233,6 +233,7 @@ def team_snapshot(events, team_no, *, max_age=FACT_MAX_AGE, now=None):
     """Adapt current client facts to the shared team contract, once per read."""
     from . import sword_db
     from .team_state import TeamMemberSnapshot, TeamSnapshot
+    from .client_equipment import troop_capacity
     state = sword_facts(events)
     now = time.time() if now is None else now
     slots = state["parties"].get(str(team_no))
@@ -276,7 +277,9 @@ def team_snapshot(events, team_no, *, max_age=FACT_MAX_AGE, now=None):
                 equipped = None
                 break
             equipped.append(value is not None and youzu_log._int(value, 0) > 0)
+        found = sword_db.find_game_sword(youzu_log._int(row.get("sword_id"))) if equipped else None
         members.append(TeamMemberSnapshot(
+            troop_slots=troop_capacity(found[1], found[2]) if found else None,
             slot=int(slot), serial_id=serial,
             name=youzu_log._sword_name(row.get("sword_id"), sword_db),
             hp=hp if hp_known else None, hp_max=maximum if hp_known else None,

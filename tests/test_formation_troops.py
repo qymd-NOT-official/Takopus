@@ -1,13 +1,53 @@
 """预设刀装按格选择的查找与失败保护。"""
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
+
+import pytest
+import numpy as np
 
 from touken.device_adapter import Point
 from touken.flows import formation_troops as ft
 
 
 NAME = "轻步兵·新春"
+
+
+def test_read_available_troops_by_exact_row():
+    spring = [(NAME, 1023, 146, .99), ("x3", 1223, 147, .99)]
+    assert ft.stock_choice(spring) == (NAME, Point(1023, 146))
+    assert ft.stock_choice(spring + [("枪兵·特上", 1011, 245, .99),
+                                     ("x12", 1218, 246, .99)])[0] == "枪兵·特上"
+    for count, y in [("x0", 147), ("3", 147), ("x12", 246)]:
+        assert ft.stock_choice([spring[0], (count, 1223, y, .99)]) is None
+
+
+def test_target_slot_requires_its_own_highlight():
+    frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+    frame[224:228, 340:518] = (67, 255, 145)
+    assert [ft._selected_slot(frame, i) for i in (1, 2, 3)] == [False, True, False]
+
+
+def test_fill_one_gap_keeps_equipped_instances():
+    member = SimpleNamespace(slot=1, serial_id="42", equipment=(False, True, True))
+    for after, success in [(("1", "2", "3"), True), (("1", "8", "3"), False), (None, False)]:
+        device = FakeMaa()
+        device.state = "equip"
+        with patch.object(ft, "_selected_slot", return_value=True), patch.object(
+                ft, "_gear", side_effect=[("0", "2", "3"), after]), patch(
+                "touken.game_state.available_events", return_value=[]), patch(
+                "touken.cn_ocr.read_region", return_value=[(NAME, 1023, 144, .99),
+                                                         ("×2", 1220, 144, .99)]), patch(
+                "touken.flows.formation_troops.time.sleep"):
+            stream = ft.fill_empty_slots(SimpleNamespace(device=device), 1, member, [1], "test")
+            message = next(stream)
+            assert ("已补入" in message) == success
+            with pytest.raises(StopIteration) as done:
+                next(stream)
+            assert done.value.value is success
+            assert device.clicks == [(350, 166), (1023, 144), (1051, 177)]
+            assert device.slot_name == NAME
 
 
 class FakeMaa:

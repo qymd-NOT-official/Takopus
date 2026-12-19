@@ -310,6 +310,13 @@ def simulate(plan, state, troops, *, hyakki, blacklist=(), managed=(), history=(
         for team in sorted(ready if is_map else ready & {1}):
             choices = []
             for rank, strategy in enumerate(strategies):
+                # 预留练级位可能挤掉合格的满级成员。借队时额外试排原班六振。
+                if params.get("delegate_fallback"):
+                    own = {s: pool[s] for (t, _), s in current.items() if t == team and s in pool}
+                    intact = _choose(own, current, team, identities, guide["recommended_level"],
+                                     strategy, profile, field)
+                    if intact:
+                        choices.append((rank, strategy, intact, [], False))
                 chosen = _choose(pool, current, team, identities, guide["recommended_level"],
                                  strategy, profile, field)
                 if chosen:

@@ -310,7 +310,7 @@ class BattleMixin:
 
     def _refill_equipment_from_warning_stream(self, cfg: dict, team_no: int,
                                               tag: str, record_no: int | None = 1):
-        """从整备提示返回部队选择页。record_no=None 时只补全空成员，不碰记录。
+        """从整备提示返回部队选择页。record_no=None 时全空成员自动装备，部分空缺逐格补，不碰记录。
         2026-12-18 百鬼实测：自动装备会先卸掉已有刀装，再为该成员重新配装。
 
         Yields 日志；返回 (结果, 记录是否已重存)：
@@ -334,12 +334,22 @@ class BattleMixin:
         # 「装备」按钮，点了装备页不会打开，逐行验证后跳过，不盲点。
         from ..team_state_reader import read_team_snapshot
         snapshot = read_team_snapshot(self, team_no, default_connection=True)
+        partial = {}
         if record_no is None:
             slots = self._empty_equipment_rows(snapshot)
+            for member in snapshot.members if snapshot else ():
+                capacity = getattr(member, "troop_slots", None)
+                if (member.slot in slots or not member.equipment or not capacity
+                        or not getattr(member, "serial_id", None)):
+                    continue
+                gaps = [i for i, used in enumerate(member.equipment[:capacity], 1) if not used]
+                if gaps:
+                    partial[member.slot] = (member, gaps)
+            slots = sorted(slots + list(partial))
             if not slots:
-                yield f"{tag} 未确认有刀装全空的成员，保留现有装备，停止出阵"
+                yield f"{tag} 未确认可补的刀装空位，保留现有装备，停止出阵"
                 return False, False
-            yield f"{tag} 只给刀装全空的成员补装，位置：{'、'.join(map(str, slots))}"
+            yield f"{tag} 只补刀装空位，位置：{'、'.join(map(str, slots))}"
         else:
             slots = sorted(m.slot for m in snapshot.members) if snapshot else []
             if not slots:
@@ -366,18 +376,24 @@ class BattleMixin:
                 continue
             if not (yield from self._sakura_clear_equipment_filters(tag=tag)):
                 return False, False
-            auto_pt = self.device.template_match("team/自动装备刀装.png",
-                                                 threshold=0.85)
-            if not auto_pt:
-                yield f"{tag} {slot}号位没找到自动装备刀装按钮，停止点击"
-                return False, False
-            self.device.click(auto_pt)
-            time.sleep(2.0)
-            self.device.screenshot(force=True)
-            confirm = self.device.template_match("通用_确定.png", threshold=0.7)
-            if confirm:
-                self.device.click(confirm)
-                time.sleep(1.0)
+            if slot in partial:
+                from .formation_troops import fill_empty_slots
+                member, gaps = partial[slot]
+                if not (yield from fill_empty_slots(self, team_no, member, gaps, tag)):
+                    return False, False
+            else:
+                auto_pt = self.device.template_match("team/自动装备刀装.png",
+                                                     threshold=0.85)
+                if not auto_pt:
+                    yield f"{tag} {slot}号位没找到自动装备刀装按钮，停止点击"
+                    return False, False
+                self.device.click(auto_pt)
+                time.sleep(2.0)
+                self.device.screenshot(force=True)
+                confirm = self.device.template_match("通用_确定.png", threshold=0.7)
+                if confirm:
+                    self.device.click(confirm)
+                    time.sleep(1.0)
             self._click_point((135, 25))
             time.sleep(1.5)
             if not self._wait_team_select_after_record(cfg, attempts=8):

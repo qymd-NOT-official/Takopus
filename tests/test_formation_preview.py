@@ -60,6 +60,19 @@ def test_automatic_restore_releases_bench_in_projection(roster):
     assert "用部队2" in second and second.count("号位换") == 3
 
 
+def test_borrow_intact_max_level_team_before_adding_learner(roster):
+    state, troops = roster
+    for n in (4, 5, 6):
+        for i in (1, 2):
+            state["swords"][str(n)][f"equip_serial_id{i}"] = 10*n+i
+            troops[10*n+i] = "投石兵·特上"
+    state["swords"]["13"]["level"] = 80
+    plan = deepcopy(PLAN[:1])
+    plan[0]["params"]["delegate_fallback"] = True
+    line, = sim.simulate(plan, state, troops, hyakki=False, managed={2})
+    assert "用部队1" in line and "无需换人" in line
+
+
 def test_training_keeps_matching_learner_and_does_not_lower_map_threshold(roster):
     state, troops = roster
     state["swords"]["7"]["level"] = 41

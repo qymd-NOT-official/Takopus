@@ -766,6 +766,7 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
         if not ok:
             raise WorkflowError("续跑前登录未确认，停止")
     agent._workflow_forge_ran = bool((resume or {}).get("forge_ran", False))
+    check_loan = delegation_limits is not None
     completed = True
     failed_breakpoint = None
 
@@ -798,6 +799,13 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
                 and getattr(agent, '_expedition_takeover_requested', lambda: False)() is True):
             pending = remaining if expedition_resume and i == start else None
             yield from _pause_for_expedition(agent, plan, i, report, pending)
+        # 即使玩家已经手动打够，跳过出阵前也要处理上次未归还的临时队。
+        if check_loan and node["type"] not in ("boot_emulator", "login"):
+            from . import activity_automation
+            check_loan = False
+            loan = activity_automation._pending()
+            if loan and not (yield from activity_automation.recover_pending(agent, loan)):
+                raise WorkflowError("上次借队尚未确认归还，暂停本次委托")
         yield f"【工作流】▶ 第 {i + 1} 块：{defn['label']}"
         try:
             if hasattr(agent, "set_progress"):

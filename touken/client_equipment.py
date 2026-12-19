@@ -13,6 +13,18 @@
 from copy import deepcopy
 
 
+def troop_capacity(info, form):
+    """国服刀帐的 slots 是初始形态，极化后部分刀种会多一格。"""
+    kind = info.get("type")
+    if form == "kiwame":
+        if kind == "短刀":
+            return 2
+        if kind in ("太刀", "大太刀", "薙刀", "槍", "枪"):
+            return 3
+    value = info.get("slots")
+    return int(value) if str(value) in ("1", "2", "3") else 0
+
+
 EQUIPMENT_NAMES = {
     3: ("troop", "投石兵·特上"),
     6: ("troop", "枪兵·特上"),

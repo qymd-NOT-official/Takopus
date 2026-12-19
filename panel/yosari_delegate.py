@@ -82,8 +82,7 @@ def run(agent, path, settings, dispatch):
     requested = int(settings.get("team_no", 3))
     pending = loan._pending()
     if pending and pending.get("mode") == "异去":
-        agent._activity_loan = pending["decision_id"]
-        if not (yield from loan.recover_current(agent)):
+        if not (yield from loan.recover_pending(agent, pending)):
             raise FlowAborted("未确认上次异去借队已归还")
     body = yield from fresh_body_stream(agent, requested)
     blacklist = agent.config.get("repair", {}).get("blacklist", ())

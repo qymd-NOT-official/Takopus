@@ -8,6 +8,7 @@ from uuid import uuid4
 from touken import advisor, custom_formations, event_briefing, sword_archive, sword_db
 from touken.expedition_sakura import fresh_body_stream
 from touken.flow_control import FlowAborted
+from touken.client_equipment import troop_capacity
 from touken.game_state import available_events, team_snapshot
 from touken.runtime_paths import STATE_DIR, STATUS_DIR
 
@@ -18,7 +19,7 @@ NODE = "auto_activity"
 # Keep the starter round, route and cost explicit for each supported activity.
 PROFILES = {
     "hyakki": ("hyakki-low-c", 1, {"route": "低", "enemy": "丙", "runs": 1,
-                                   "auto_refill": False, "stop_on_fatigue": True,
+                                   "auto_refill": False, "auto_equip": True, "stop_on_fatigue": True,
                                    "rotate_captain": False}),
     "edocastle": ("edocastle", None, {"runs": 1, "use_koban_refill": False}),
 }
@@ -116,13 +117,7 @@ def estimate_hyakki(swords, teams):
         serials.append(entry["serial_id"])
     missing = missing_troops(swords, serials)
     if missing:
-        return f"百鬼夜行预计编队中{'、'.join(missing)}刀装未满"
-
-
-def troop_capacity(info, form):
-    if form == "kiwame" and info.get("type") == "短刀":
-        return 2
-    return _number(info.get("slots"))
+        return f"百鬼夜行预计编队中{'、'.join(missing)}刀装未满，出阵前会用库存补空位"
 
 
 def missing_troops(swords, serials):
@@ -159,7 +154,10 @@ def _plan(body, team, event, archive, restore):
     minimum = event.get("recommended_level") or 1
     eligible = [{**entry, "level": _number(live[serial]["level"]), "fatigue": _number(live[serial]["fatigue"])}
                 for serial, entry in by_serial.items() if _eligible(entry, live, occupied, minimum)]
-    recommendations = _recommend(event, eligible)
+    own = [entry for entry in eligible if str(entry["serial_id"]) in current.values()]
+    recommendations = _recommend(event, own) if len(own) == 6 else []
+    if len(recommendations) != 6:
+        recommendations = _recommend(event, eligible)
     if len(recommendations) != 6:
         return None, "凑不齐符合当前活动条件的六振刀"
     chosen = {}
@@ -286,6 +284,19 @@ def recover_current(agent):
         return False
 
 
+def recover_pending(agent, pending):
+    """新一轮登录后按实际编队核对，不能依赖上次进程里的借队标记。"""
+    from touken.player_control import held
+    if held() or getattr(agent, "_preserve_game_scene", False) is True:
+        return False
+    if not pending.get("decision_id"):
+        pending["decision_id"] = uuid4().hex
+        _save_pending(pending)
+    agent._activity_loan = pending["decision_id"]
+    yield f"{_PREFIX} 核对上次借用的部队{pending['team']}"
+    return (yield from recover_current(agent))
+
+
 def run(agent, params, config_path, dispatch, load_calendar):
     agent._activity_loan = None
     restore = params.get("restore_formation", True) is True
@@ -294,14 +305,8 @@ def run(agent, params, config_path, dispatch, load_calendar):
         if not restore and pending.get("mode") != "异去":
             _save_pending({**pending, "status": "kept"})
             _decision(agent, pending, "kept", "已关闭还原，保留当前阵容")
-        else:
-            if not pending.get("decision_id"):
-                pending["decision_id"] = uuid4().hex
-                _save_pending(pending)
-            agent._activity_loan = pending["decision_id"]
-            if not (yield from _restore(agent, pending)):
-                raise FlowAborted("上次的活动编队还未确认还原")
-            agent._activity_loan = None
+        elif not (yield from recover_pending(agent, pending)):
+            raise FlowAborted("上次的活动编队还未确认还原")
     selected = _select_activity(load_calendar)
     if not selected:
         yield _SKIP + "没有唯一可确认的已适配活动"
@@ -345,9 +350,7 @@ def run(agent, params, config_path, dispatch, load_calendar):
     if script == "hyakki":
         missing = missing_troops(body.get("sword") or {}, plan["after"].values())
         if missing:
-            _decision(agent, plan, "skipped", "、".join(missing) + "刀装未满")
-            yield _SKIP + f"百鬼夜行推荐队伍中{'、'.join(missing)}刀装未满，未更改编队"
-            return
+            yield f"{_PREFIX} {'、'.join(missing)}刀装有空位，出阵前用库存补齐"
     yield f"{_PREFIX} {event['name']}使用部队{team}，只打一局"
     yield from execute_lineup(agent, plan, dispatch, script, {**activity_params, "team_no": team}, config_path)
 

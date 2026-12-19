@@ -325,7 +325,7 @@ class BattleComponentTests(unittest.TestCase):
                        {"team_no": 3, "record_no": 1,
                         "source": "equip_warning"}), flow.events)
 
-    def test_inventory_only_ignores_full_partial_and_unknown_rows(self):
+    def test_inventory_only_ignores_full_and_unknown_capacity_rows(self):
         empty = (False, False, False)
         occupied = (True, True, False)
         for facts, expected in [
@@ -342,6 +342,27 @@ class BattleComponentTests(unittest.TestCase):
                     self._REFILL_CFG, 1, "[测试]", record_no=None))
             self.assertEqual(result, (bool(expected), False))
             self.assertEqual([p.y for p in flow.device.clicked if p.x == 960], expected)
+
+    def test_partial_member_never_uses_automatic_replacement(self):
+        partial = SimpleNamespace(slot=2, serial_id="7", troop_slots=3,
+                                  equipment=(True, False, True))
+        full = SimpleNamespace(slot=3, serial_id="9", troop_slots=2,
+                               equipment=(True, True, False))
+        flow = self._refill_flow()
+        def fill(host, team, member, gaps, tag):
+            self.assertIs(member, partial)
+            self.assertEqual(gaps, [2])
+            yield "只补第二格"
+            return True
+        with patch("touken.flows.battle.time.sleep"), patch(
+                "touken.team_state_reader.read_team_snapshot",
+                return_value=SimpleNamespace(members=[partial, full])), patch(
+                "touken.flows.formation_troops.fill_empty_slots", fill):
+            logs, result = self._drain(flow._refill_equipment_from_warning_stream(
+                self._REFILL_CFG, 1, "[测试]", record_no=None))
+        self.assertIn("只补第二格", logs)
+        self.assertEqual(result, (True, False))
+        self.assertEqual([p.y for p in flow.device.clicked if p.x == 960], [266])
 
     def test_refill_only_walks_roster_rows_from_snapshot(self):
         """队伍数据在册时只刷在编成员的行，不碰空行。"""

@@ -70,6 +70,7 @@ class TeamMemberSnapshot:
     fatigue_observed_at: float | None = None
     equipment: tuple[bool, bool, bool] | None = None
     equipment_observed_at: float | None = None
+    troop_slots: int | None = None
 
     def __post_init__(self):
         if (type(self.slot) is not int or self.slot not in range(1, 7)

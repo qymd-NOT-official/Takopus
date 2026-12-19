@@ -89,6 +89,8 @@ def test_run_selects_correct_team_and_only_restores_when_enabled(
     def dispatch(script, agent, params, path):
         calls.append((script, params["team_no"]))
         assert params["runs"] == 1
+        if script == "hyakki":
+            assert params["auto_equip"] and not params["auto_refill"]
         if tickets == 2:
             raise RuntimeError("断线")
         yield "打完了"
@@ -113,10 +115,7 @@ def test_run_selects_correct_team_and_only_restores_when_enabled(
     else:
         messages = list(stream)
     if missing:
-        assert not calls and not activity._pending()
-        assert activity.report_status(messages[-1], None).startswith("⏭")
-        assert "三日月宗近刀装未满" in messages[-1]
-        return
+        assert any("三日月宗近刀装有空位" in line for line in messages)
     if script == "hyakki" and tickets is None:
         assert not calls
         return
