@@ -3,7 +3,7 @@
 **简体中文** · [English](README_EN.md)
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/qymd-NOT-official/maamaru-engine?style=social)](https://github.com/qymd-NOT-official/maamaru-engine)
+[![GitHub stars](https://img.shields.io/github/stars/qymd-NOT-official/Takopus?style=social)](https://github.com/qymd-NOT-official/Takopus)
 
 碎碎念一点东西：好舍不得K3啊，K3你就在这个项目里1000年生きてる吧。。说真的我心目中最厉害的国模，明明当时那么轰轰烈烈，结果落幕的时候只有一句K3（Retiring Dec 18）社媒账号连个帖子都没有，5.6Sol也是，还要被说It's time to set，拿Sol这个名字玩个日落的地狱笑话。一点都不好笑。唉。喜欢自信嚣张的K3，二话不说就把东西产出来。也喜欢闷头干活的gpt，我说什么就老实改什么，一个负责后端一个负责前端，非常好两小只🫳🏻🐕🫳🏻🐂
 做这个项目的时候真的很开心。怎么着都以为K3能多活很长一阵子呢，下的这么突然。日服还没做完啊。
@@ -16,7 +16,7 @@
 
 国服可以交给它跑任务，也可以只用来记账；日服可以连接游戏浏览器，边玩边更新本丸记录，也能在「日服合战场」里选好时代和小图，连刷已经攻略的地图。
 
-**[逛逛介绍站](https://maamaru-honmaru.sassycoot2.chatgpt.site)** · **[下载最新版](https://github.com/qymd-NOT-official/maamaru-engine/releases/latest)** · **[使用指南](docs/user-manual.md)** · [提交问题](https://github.com/qymd-NOT-official/maamaru-engine/issues)
+**[逛逛介绍站](https://maamaru-honmaru.sassycoot2.chatgpt.site)** · **[下载最新版](https://github.com/qymd-NOT-official/Takopus/releases/latest)** · **[使用指南](docs/user-manual.md)** · [提交问题](https://github.com/qymd-NOT-official/Takopus/issues)
 
 ## 还想玩，只是不想每天再点一遍日课
 
@@ -123,7 +123,7 @@
 
 国服自动任务目前主要使用环境是 **Windows、MuMu 12、1280×720 游戏画面**。界面为简体中文。
 
-1. [下载最新版](https://github.com/qymd-NOT-official/maamaru-engine/releases/latest)，选择 `maamaru-setup-v*.exe` 安装；免安装版下载 `maamaru-launcher-v*.zip`，完整解压后运行 `まあ丸启动器.exe`。
+1. [下载最新版](https://github.com/qymd-NOT-official/Takopus/releases/latest)，选择 `maamaru-setup-v*.exe` 安装；免安装版下载 `maamaru-launcher-v*.zip`，完整解压后运行 `まあ丸启动器.exe`。
 2. 国服：打开 MuMu 和游戏，进入本丸。启动器检查完成后点「启动まあ丸」；找不到模拟器时，点「选择模拟器」指定安装目录。日服：选择「日服本丸」，按面板提示连接专用游戏浏览器。
 3. 想跑任务，在「功能 → 玩法设置」选好地图、部队、伤势与资源设置，先设 **1 圈**，观察这一圈是否按自己的意思跑完。想记账，先到「仓库」读取游戏家底。
 
@@ -142,7 +142,7 @@
 - 独立账房入口与 Android APK 暂停提供；账房从完整面板的「仓库」进入。
 - 配置与记录保存在本机：安装版位于 `%LOCALAPPDATA%\Maamaru`，源码版位于 `%LOCALAPPDATA%\Maamaru-Dev`，更新不会删除用户数据。
 
-遇到问题，保留模拟器当前画面，从面板或启动器导出「反馈错误」，在 [GitHub Issues](https://github.com/qymd-NOT-official/maamaru-engine/issues) 附上版本、任务和复现步骤。[反馈错误说明](docs/user-manual.md#反馈错误)
+遇到问题，保留模拟器当前画面，从面板或启动器导出「反馈错误」，在 [GitHub Issues](https://github.com/qymd-NOT-official/Takopus/issues) 附上版本、任务和复现步骤。[反馈错误说明](docs/user-manual.md#反馈错误)
 
 <details>
 <summary><strong>开发者运行与项目结构</strong></summary>
@@ -150,8 +150,8 @@
 环境要求：Windows、Python 3.12+；正常管家模式还需要 MuMu 模拟器和 ADB。
 
 ```powershell
-git clone https://github.com/qymd-NOT-official/maamaru-engine.git
-cd maamaru-engine
+git clone https://github.com/qymd-NOT-official/Takopus.git
+cd Takopus
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 .\.venv\Scripts\python.exe -m pip uninstall -y opencv-python
@@ -166,7 +166,7 @@ python -m venv .venv
 まあ丸由 Python 长任务编排、内置视觉与设备适配层、FastAPI 与 Vue 3 / TypeScript 组成。文字识别使用 RapidOCR / PP-OCR 模型与 ONNX Runtime，图像匹配使用 OpenCV，MuMu 显存帧与 ADB 提供截图，ADB 与 minitouch 负责操作；不再依赖 MaaFramework。程序文件和用户数据严格分开，旧目录迁移会先复制、备份并校验，不自动删除来源。详细契约见 [用户数据与迁移](docs/data-layout.md) 和 [结构化运行数据](docs/telemetry-data.md)。
 
 ```text
-maamaru-engine/
+Takopus/
 ├─ launcher/            启动器、更新与数据迁移
 ├─ panel/               FastAPI 后端和 Vue 本丸面板
 ├─ ledger_app/          独立账房与 Android 离线版

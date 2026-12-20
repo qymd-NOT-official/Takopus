@@ -3,7 +3,7 @@
 [**简体中文**](README.md) · **English**
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/qymd-NOT-official/maamaru-engine?style=social)](https://github.com/qymd-NOT-official/maamaru-engine)
+[![GitHub stars](https://img.shields.io/github/stars/qymd-NOT-official/Takopus?style=social)](https://github.com/qymd-NOT-official/Takopus)
 
 I have played Touken Ranbu for nine years, and I still want to keep playing. I just no longer want to click through every repetitive task myself—or keep an Excel sheet by hand to track resources. That is why I built Maamaru: to look after my Honmaru when needed, and leave records I can read when I return.
 
@@ -13,7 +13,7 @@ I have played Touken Ranbu for nine years, and I still want to keep playing. I j
 
 On the China server, run tasks or simply keep a ledger. On the Japanese server, connect the dedicated game browser to update your Honmaru records while you play, or choose an era and map for repeated runs on cleared maps through 日服合战场. The app's interface is in Simplified Chinese.
 
-**[Visit the website (Chinese)](https://maamaru-honmaru.sassycoot2.chatgpt.site)** · **[Download](https://github.com/qymd-NOT-official/maamaru-engine/releases/latest)** · **[User guide (Chinese)](docs/user-manual.md)** · [Report an issue](https://github.com/qymd-NOT-official/maamaru-engine/issues)
+**[Visit the website (Chinese)](https://maamaru-honmaru.sassycoot2.chatgpt.site)** · **[Download](https://github.com/qymd-NOT-official/Takopus/releases/latest)** · **[User guide (Chinese)](docs/user-manual.md)** · [Report an issue](https://github.com/qymd-NOT-official/Takopus/issues)
 
 ## Keep playing, without clicking through the same dailies
 
@@ -120,7 +120,7 @@ Choose the corresponding Honmaru in the launcher. Settings, profiles, notes, and
 
 The primary environment for China-server automation is **Windows, MuMu Player 12, and a 1280×720 game screen**.
 
-1. [Download the latest release](https://github.com/qymd-NOT-official/maamaru-engine/releases/latest). Install `maamaru-setup-v*.exe`, or fully extract `maamaru-launcher-v*.zip` and run `まあ丸启动器.exe`.
+1. [Download the latest release](https://github.com/qymd-NOT-official/Takopus/releases/latest). Install `maamaru-setup-v*.exe`, or fully extract `maamaru-launcher-v*.zip` and run `まあ丸启动器.exe`.
 2. China server: open MuMu, enter the game's Honmaru, then choose Start Maamaru after the launcher finishes checking. Use Select Emulator if you need to locate the installation. Japanese server: choose 日服本丸 and follow the panel's instructions to connect the dedicated game browser.
 3. To run a task, open Functions → Gameplay Settings, check the map, team, injury rules, and spending settings, then try **one supervised run**. To start bookkeeping, open Warehouse and read game balances.
 
@@ -139,7 +139,7 @@ This independent fan project is not affiliated with the game's operators. It inc
 - The standalone ledger entry and Android APK are paused. Open Warehouse in the full panel for bookkeeping.
 - Configuration and records stay local: installed builds use `%LOCALAPPDATA%\Maamaru`; source builds use `%LOCALAPPDATA%\Maamaru-Dev`. Updates preserve user data.
 
-If something goes wrong, preserve the emulator screen and export feedback from the panel or launcher. Open a [GitHub Issue](https://github.com/qymd-NOT-official/maamaru-engine/issues) with the version, task, and reproduction steps. [Feedback guide](docs/user-manual.md#反馈错误)
+If something goes wrong, preserve the emulator screen and export feedback from the panel or launcher. Open a [GitHub Issue](https://github.com/qymd-NOT-official/Takopus/issues) with the version, task, and reproduction steps. [Feedback guide](docs/user-manual.md#反馈错误)
 
 <details>
 <summary><strong>Running from source and project structure</strong></summary>
@@ -147,8 +147,8 @@ If something goes wrong, preserve the emulator screen and export feedback from t
 Requirements: Windows and Python 3.12+. Normal steward mode also requires MuMu Player and ADB.
 
 ```powershell
-git clone https://github.com/qymd-NOT-official/maamaru-engine.git
-cd maamaru-engine
+git clone https://github.com/qymd-NOT-official/Takopus.git
+cd Takopus
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 .\.venv\Scripts\python.exe -m pip uninstall -y opencv-python
@@ -163,7 +163,7 @@ You can also double-click `启动源码版.cmd`. The panel opens at `http://127.
 Maamaru combines Python orchestration, built-in vision and device adapters, FastAPI, and Vue 3 with TypeScript. Text recognition uses RapidOCR / PP-OCR models and ONNX Runtime; image matching uses OpenCV. MuMu frames and ADB provide screenshots, while ADB and minitouch handle input. MaaFramework is no longer a dependency. Program files and user data are kept strictly separate. Migration from an old data directory copies, backs up, and verifies data before use; it never deletes the source automatically. See [User Data and Migration](docs/data-layout.md) and [Structured Runtime Data](docs/telemetry-data.md) for the detailed contracts (Chinese).
 
 ```text
-maamaru-engine/
+Takopus/
 ├─ launcher/            Launcher, updates, and data migration
 ├─ panel/               FastAPI backend and Vue Honmaru panel
 ├─ ledger_app/          Standalone ledger and Android offline edition

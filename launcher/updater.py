@@ -12,7 +12,7 @@ from pathlib import Path
 from touken.runtime_paths import UPDATES_DIR
 
 
-REPOSITORY = "qymd-NOT-official/maamaru-engine"
+REPOSITORY = "qymd-NOT-official/Takopus"
 _SHA256 = re.compile(r"sha256:([0-9a-fA-F]{64})\Z")
 
 
