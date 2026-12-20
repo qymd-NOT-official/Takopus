@@ -259,15 +259,24 @@ def _restore(agent, plan):
     if current is None or any(slots is None for slots in parties.values()):
         return False
     rebuild = plan.get("rebuild")
+    quick = plan.get("quick") or {}
+    midway = not plan.get("assembled") and current == quick.get("via")
     needed = {plan["before"][key] for key in plan["original"] if current[key] != plan["before"][key]}
     if (not _at_home(body, team) or needed & _other_members(parties, team)
             or (rebuild and plan.get("assembled") and current not in (plan["before"], plan["after"]))
-            or any(not (rebuild and value is None) and value not in (plan["before"][key], plan["after"][key])
-                   for key, value in current.items())):
+            or (not midway and any(not (rebuild and value is None)
+                                   and value not in (plan["before"][key], plan["after"][key])
+                                   for key, value in current.items()))):
         _save_pending({**plan, "status": "taken_over"})
         _decision(agent, plan, "taken_over", "部队已另有安排，保留现状")
         yield f"{_PREFIX} 部队已另有安排，保留游戏里的现状"
         return True
+    if quick.get("backup") and current != plan["before"]:
+        from . import training_records
+        if (yield from training_records.load(agent, plan, quick["backup"], plan["before"], body)):
+            current = plan["before"]
+        else:
+            yield "[带练] 备份或装备已变化，按原阵容逐位归还"
     if rebuild and current != plan["before"]:
         # 双人队可能把原队尾成员调到了队长位。仅在已核对的临时站位上清队。
         displaced = any(sid and sid != plan["before"][key] and sid in plan["before"].values()
@@ -411,7 +420,7 @@ def _clear_training_team(agent, team, expected):
             yield msg.replace("[刷花]", "[带练]")
 
 
-def execute_lineup(agent, plan, dispatch, script, settings, config_path):
+def execute_lineup(agent, plan, dispatch, script, settings, config_path, *, record_body=None):
     """Verify borrowed members before departure and restore after safe return."""
     team, restore = plan["team"], plan["restore"]
     changes = plan["changes"]
@@ -421,7 +430,15 @@ def execute_lineup(agent, plan, dispatch, script, settings, config_path):
         agent._activity_loan = plan["decision_id"]
     _decision(agent, plan, "planned", plan.get("reason") or "已确认活动开放，按推荐练度和在家成员编队")
     try:
-        if plan.get("rebuild") and not (yield from _clear_training_team(agent, team, plan["before"])):
+        quick = plan.get("quick") or {}
+        via = quick.get("via")
+        loaded = False
+        if changes and via and record_body:
+            from . import training_records
+            loaded = yield from training_records.load(agent, plan, quick["slot"], via, record_body)
+            if loaded:
+                changes = {k: row for k, row in changes.items() if via[k] != plan["after"][k]}
+        if not loaded and plan.get("rebuild") and not (yield from _clear_training_team(agent, team, plan["before"])):
             raise FlowAborted("未确认双人带练清队结果，暂不换入")
         if changes and not (yield from custom_formations.apply_formation_preset_stream(
                 agent, _record(team, plan["mode"] + "临时编队" if script in ("yosari", "sortie") else "自动活动编队", changes), preserve_unselected=True)):

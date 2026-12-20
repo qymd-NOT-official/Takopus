@@ -176,6 +176,15 @@ def build(options, *, approved=None):
                     targets, busy, auto_equip=params.get("auto_equip", True) in (True, "true", "1", "on", "yes"),
                     horses=options.get("trainHorses") is True, gear_details=details.setdefault("equipment", []),
                     release=release)
+                records = options.get("trainRecords", [])
+                if (not isinstance(records, list) or any(type(n) is not int or n not in range(2, 6) for n in records)):
+                    raise ValueError("练级记录只能选记录二至五")
+                if records:
+                    recommendation["training_party"]["records"] = sorted(set(records))
+                    notes = [s.replace("临时解散本队，重编两振", "优先用记录换队，无匹配时临时解散本队、重编两振")
+                             for s in notes]
+                    notes.append("允许使用部队记录 " + "、".join(map(str, sorted(set(records)))) +
+                                 "，已有玩家记录时跳过，按原流程换人。")
                 params.update(recommendation)
             except ValueError as exc:
                 blocked = True

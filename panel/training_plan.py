@@ -222,10 +222,16 @@ def run(agent, path, params, dispatch):
     if expected.get("release") and params.get("auto_equip", True) in (True, "true", "1", "yes", "on"):
         body = yield from bench_troops.recover(agent, body, parties, list(after.values()), expected, entry)
 
+    if expected.get("records"):
+        from . import training_records
+        yield from training_records.configure(agent, plan, expected["records"], body)
+
     def sortie(script, host, settings, config_path):
         if settings.get("auto_equip", True) in (True, "true", "1", "yes", "on"):
             yield from lineup_equipment.prepare(host, plan, body, entry, targets,
                                                 horses=expected.get("horses") is True)
+        if plan.get("quick"):
+            yield from training_records.save_training(host, plan)
         if not pair:
             return (yield from dispatch(host, config_path, settings))
         host._training_pair = active
@@ -233,4 +239,6 @@ def run(agent, path, params, dispatch):
             return (yield from dispatch(host, config_path, settings))
         finally:
             host._training_pair = None
+    if plan.get("quick"):
+        return (yield from loan.execute_lineup(agent, plan, sortie, "sortie", params, path, record_body=body))
     yield from loan.execute_lineup(agent, plan, sortie, "sortie", params, path)

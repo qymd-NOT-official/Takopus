@@ -188,6 +188,8 @@ class BattleMixin:
     def _confirm_team_record(self, record: dict, action: str,
                              record_no: int = 1) -> bool:
         """确认保存/使用记录；模板失败时只在验明弹窗正文后用固定按钮位。"""
+        if record_no != 1:
+            return self._confirm_training_record(record, action, record_no)
         self.device.screenshot(force=True)
         yes_cfg = record.get("yes_button", {})
         yes_roi_raw = yes_cfg.get("roi", [650, 430, 920, 590])
@@ -216,14 +218,51 @@ class BattleMixin:
         self.device.click(ocr_yes or Point(784, 510))
         return True
 
+    def _confirm_training_record(self, record, action, record_no):
+        # 国服 1280×720 实机。名称可改，编号看弹窗背后选中的灰签。
+        from ..player_control import held
+        if record_no not in (2, 3, 4, 5) or action not in ("save", "load"):
+            return False
+        for attempt in range(5):
+            if held():
+                return False
+            if attempt:
+                time.sleep(.35)
+            frame = self.device.screenshot(force=True)
+            if frame is None or frame.shape[:2] != (720, 1280):
+                return False
+            tabs_ok = True
+            for n in range(1, 6):
+                point = record.get("records", {}).get(str(n))
+                if not point:
+                    return False
+                x, y = point
+                b, g, r = frame[y-12:y+12, x-20:x-16, :3].mean(axis=(0, 1))
+                selected = min(b, g, r) > 55 and max(b, g, r) - min(b, g, r) < 15
+                if not (selected if n == record_no else r > g + 20 and g > b + 20):
+                    tabs_ok = False
+                    break
+            if not tabs_ok:
+                continue
+            tokens = self.device.ocr_all(roi_4to4(*record.get("confirm_ocr_roi", [330, 130, 950, 590])))
+            message = "".join(str(word) for word, _ in tokens).replace(" ", "")
+            verb = "记录到" if action == "save" else "编入到"
+            yes = [pt for word, pt in tokens if word == "是" and 675 < pt.x < 895 and 440 < pt.y < 580]
+            if ("部队记录" not in message or "是否" not in message or verb not in message
+                    or len(yes) != 1 or held()):
+                continue
+            self.device.click(yes[0])
+            return True
+        return False
+
     def _save_team_record(self, cfg: dict, record_no: int = 1) -> bool:
-        """把当前出阵部队保存到固定记录；目前产品只使用记录一。"""
+        """把当前出阵部队保存到固定记录；二至五仅供明确授权的练级委托使用。"""
         if self._pending_expedition_restore():
             return False
         record = self.config.get("team_select", {}).get("team_record", {})
-        if not self._open_team_record():
-            return False
         target = record.get("records", {}).get(str(record_no))
+        if (not target and record_no != 1) or not self._open_team_record():
+            return False
         if target:
             self._click_point(target)
             time.sleep(0.3)

@@ -10,7 +10,15 @@ const host = inject<{
 const names = { daily: '日课', event: '活动', training: '练级', expedition: '远征' }
 type Goal = keyof typeof names
 const focus = ref<Goal>('daily')
-const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, yosariTeam: null as number | null, team: 3, trainIds: [] as string[], trainHorses: false, releaseBench: '', chapter: 1, map: 4, floor: 1 })
+const recordKey = 'maamaru-cn-training-records'
+const recordNumbers = [2, 3, 4, 5]
+function readRecords(): number[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(recordKey) ?? '[]')
+    return recordNumbers.filter(n => Array.isArray(list) && list.includes(n))
+  } catch { return [] }
+}
+const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, yosariTeam: null as number | null, team: 3, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
 const busy = ref(false)
 const loading = ref(false)
@@ -49,6 +57,9 @@ async function refresh() {
 }
 watch([() => choices.trainIds.join(','), () => choices.goals.includes('training')], () => {
   choices.releaseBench = ''
+})
+watch(() => choices.trainRecords, rows => {
+  try { localStorage.setItem(recordKey, JSON.stringify(rows)) } catch { /* 仅本页有效 */ }
 })
 watch([choices, host.enabled], refresh, { immediate: true, deep: true })
 watch(host.running, running => { if (!running) refresh() })
@@ -151,6 +162,15 @@ async function start() {
         <label>章节 <select v-model="choices.chapter"><option v-for="n in 8" :key="n" :value="n">{{ n }}</option></select></label>
         <label>地图 <select v-model="choices.map"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select></label>
         </template>
+        <details v-if="choices.trainIds.length" class="record-settings">
+          <summary>游戏内部队记录 · {{ choices.trainRecords.length ? '允许使用 ' + choices.trainRecords.slice().sort().join('、') : '不使用' }}</summary>
+          <div>
+            <label v-for="n in recordNumbers" :key="n" class="horses">
+              <input v-model="choices.trainRecords" type="checkbox" :value="n" :disabled="busy || held" /> 记录{{ n }}
+            </label>
+          </div>
+          <small>只用空位或麻麻露保存的记录。选一个存练级队，选多个时最小编号备份原队。玩家改过的记录会跳过。使用记录可能换成同品级、兵力不同的刀装。取消勾选不清空游戏记录。</small>
+        </details>
         <div v-if="selected && plan?.releaseOption" class="note">
           <label class="horses">
             <input v-model="choices.releaseBench" type="checkbox" :true-value="plan.releaseOption.key"
@@ -219,6 +239,10 @@ async function start() {
 .main-plan input,.main-plan select { font:inherit; color:inherit; background:white; width:62px; padding:5px; border:1px solid #bdcdb8; border-radius:6px }
 .main-plan .note,.warn:not(:empty) { padding:12px; background:#f5f6ed; border-radius:9px; margin:12px 0 0; font-size:13px }
 .warn:not(:empty) { grid-column:1/-1; background:#fff2d9; color:#825126; margin:0 }
+.record-settings { flex: 1 0 100%; min-width: 0; font-size: .9em }
+.record-settings summary { cursor: pointer }
+.record-settings > div { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-block: 8px }
+.record-settings small { display: block; line-height: 1.6 }
 .main-plan select.team,.main-plan .horses input { width:auto }
 .gear { font-size:14px; line-height:1.6; overflow-wrap:anywhere }
 .gear summary { cursor:pointer; font-weight:700; padding:8px 0 }
