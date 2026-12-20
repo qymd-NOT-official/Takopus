@@ -31,3 +31,11 @@ def test_empty_inbox_visual_fallback_is_not_fail():
 
 def test_real_unconfirmed_claim_still_fails():
     assert _is_fail('收件箱：点击领取后未确认领到邮件，停止操作，不再反复往返')
+
+
+def test_verdict_contract():
+    from touken.flows.report_judge import Verdict
+    green = Verdict(True)
+    assert green.ok is True and green.status is None
+    red = Verdict(False, "✗ 一场没赢")
+    assert red.ok is False and red.status == "✗ 一场没赢"

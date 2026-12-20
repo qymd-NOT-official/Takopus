@@ -38,6 +38,7 @@ from . import naihanka_report
 # 判分词表抽到 report_judge 共用（工作流节点判分复用同一份，行为不变）；
 # 这里 re-export，老 import 路径（tests 等）不受影响。
 from .report_judge import (  # noqa: F401
+    Verdict,
     _FAIL_RE,
     _PASS_RE,
     _equip_warning_status,
@@ -218,8 +219,15 @@ class DailyMixin:
             self.set_progress("daily:" + name)
             ok = True
             detail_status = None
+            verdict = None
             try:
-                for msg in fn():
+                runner = fn()
+                while True:
+                    try:
+                        msg = next(runner)
+                    except StopIteration as stop:
+                        verdict = stop.value
+                        break
                     yield msg
                     # _is_fail 词表之外，「✗」开头的消息本身就是各流程约定的
                     # 红句，一并判红（工作流 _run_node 同款判定，日课不许假绿）
@@ -238,6 +246,12 @@ class DailyMixin:
             except Exception as exc:
                 ok = False
                 yield f"[日课] {name}翻车: {exc}"
+            if isinstance(verdict, Verdict):
+                if verdict.ok and not ok:
+                    yield (f"[判分·质检] {name}自报成功，但话术带翻车词"
+                           "——以自报为准，词表误伤或话术写歪")
+                ok = verdict.ok
+                detail_status = verdict.status or detail_status
             report.append((name, detail_status or ("✓" if ok else "✗")))
             self._flush_report(report, finished=False)
             time.sleep(1.0)
@@ -458,11 +472,11 @@ class DailyMixin:
     def _daily_practice_step(self, practice_plan):
         if not (yield from self._apply_daily_preset(practice_plan, "演练")):
             return
-        yield from self.practice_stream(
+        return (yield from self.practice_stream(  # Verdict 接力
             dry_run=False,
             team_no=practice_plan.get("team_no"),
             formation_mode=practice_plan.get("formation_mode"),
-            formation=practice_plan.get("formation"))
+            formation=practice_plan.get("formation")))
 
     def _sortie_step(self, plan, report):
         sortie_plan = plan.get("sortie", {"mode": "none"})

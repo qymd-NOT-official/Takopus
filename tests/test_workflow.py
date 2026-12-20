@@ -967,5 +967,75 @@ class _FakeClock:
         return time.strftime(*args, **kwargs)
 
 
+class RunNodeVerdictTests(unittest.TestCase):
+    """_run_node 的 Verdict 自报：治本后成绩单认自报，词表只兜老节点。"""
+
+    @staticmethod
+    def _collect(gen):
+        msgs = []
+        while True:
+            try:
+                msgs.append(next(gen))
+            except StopIteration as stop:
+                return stop.value, msgs
+
+    def _run(self, run_fn, label="测试节点"):
+        defn = {"label": label, "run": run_fn, "detail": []}
+        return self._collect(workflow._run_node(defn, _FakeAgent(), {}, "cfg"))
+
+    def test_verdict_ok_overrides_fail_smell_and_lints(self):
+        from touken.flows.report_judge import Verdict
+
+        def run(agent, params, config_path):
+            yield "[节点] 没看到领取按钮，但空箱本来就不用领"
+            return Verdict(True, "✓ 没有能领的杂物")
+
+        (ok, detail), msgs = self._run(run)
+        self.assertTrue(ok)
+        self.assertEqual(detail, "✓ 没有能领的杂物")
+        self.assertTrue(any("判分·质检" in m for m in msgs))
+
+    def test_verdict_fail_with_clean_messages(self):
+        from touken.flows.report_judge import Verdict
+
+        def run(agent, params, config_path):
+            yield "[演练] 收工：本次新赢 0 场，当前刷新场累计 0 场"
+            return Verdict(False, "✗ 一场没赢")
+
+        (ok, detail), msgs = self._run(run)
+        self.assertFalse(ok)
+        self.assertEqual(detail, "✗ 一场没赢")
+
+    def test_legacy_node_still_judged_by_wordlist(self):
+        def run(agent, params, config_path):
+            yield "[老节点] 没找到按钮"
+            return None
+
+        (ok, detail), _ = self._run(run)
+        self.assertFalse(ok)
+
+    def test_exception_fails_and_keeps_detail(self):
+        from touken.flow_control import FlowAborted
+
+        def run(agent, params, config_path):
+            yield "[节点] 干到一半"
+            raise FlowAborted("安全中止")
+
+        (ok, detail), msgs = self._run(run)
+        self.assertFalse(ok)
+        self.assertTrue(any("节点执行翻车" in m for m in msgs))
+
+    def test_verdict_none_status_falls_back_to_detail(self):
+        from touken.flows.report_judge import Verdict
+
+        def run(agent, params, config_path):
+            yield "[节点] 收工"
+            return Verdict(True)
+
+        (ok, detail), _ = self._run(run)
+        self.assertTrue(ok)
+        self.assertIsNone(detail)
+
+
 if __name__ == "__main__":
     unittest.main()

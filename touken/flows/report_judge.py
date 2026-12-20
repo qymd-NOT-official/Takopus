@@ -8,6 +8,25 @@
 
 import re
 
+
+class Verdict:
+    """节点/步骤跑完自报的结果（生成器 return 出来，逐层 yield from 接力）。
+
+    治本方向：成绩单认这个自报，不再从话术里猜红绿——词表只兜没自报的
+    老节点。ok 定红绿；status 是成绩单那行字（"✓ 本次新赢 3 场"），
+    不写则调用方按 ok 给默认（✓/✗）。自报成功但话术带翻车词时，跑圈
+    记一条「判分·质检」日志（词表误伤或话术写歪），不动成绩单。
+    """
+    __slots__ = ("ok", "status")
+
+    def __init__(self, ok: bool, status: str = None):
+        self.ok = bool(ok)
+        self.status = status
+
+    def __repr__(self):  # 调试友好
+        return f"Verdict(ok={self.ok}, status={self.status!r})"
+
+
 # 白名单：带着"失败/停/跳过"等字样、但其实没翻车的消息，先放行再判红。
 _PASS_RE = re.compile(
     r"已达到停止条件|"                      # 挖地/出阵按约定主动收工

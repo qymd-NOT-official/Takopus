@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+from .report_judge import Verdict
+
 _HEISHI_ID = "touken_208_heishi_shourinken"  # 丙子椒林剑
 
 
@@ -42,7 +44,7 @@ class PracticeLoopMixin:
         reached = yield from self._practice_goto()
         if not reached:
             yield "[演练] 到达演练失败"
-            return
+            return Verdict(False, "✗ 到达演练失败")
 
         # 游戏会把本轮已经打过的结果章一直留在五名对手的行末。它比本地
         # 时间/进程记录更可靠：换一批对手时，章也会自然清空。
@@ -56,7 +58,7 @@ class PracticeLoopMixin:
                    f"其中胜利 {existing_wins} 场")
         if not dry_run and existing_wins >= max_wins:
             yield f"[演练] 已有胜场 {existing_wins}/{max_wins}，无需重复挑战，收工"
-            return
+            return Verdict(True, "✓ 已有胜场够数")
 
         # ========== 2. 列表扫描 ==========
         order = self._scan_list_order()
@@ -97,7 +99,7 @@ class PracticeLoopMixin:
 
         if dry_run:
             yield f"[演练] 收工：候选 {len(candidates)} 队（演习模式，未真打）"
-            return
+            return Verdict(True, f"✓ 认人演习收工：候选 {len(candidates)} 队")
 
         wins = existing_wins
         new_wins = 0
@@ -132,6 +134,9 @@ class PracticeLoopMixin:
 
         yield (f"[演练] 收工：本次新赢 {new_wins} 场，当前刷新场累计 {wins} 场"
                + ("（演习模式，未真打）" if dry_run else ""))
+        if new_wins > 0:
+            return Verdict(True, f"✓ 本次新赢 {new_wins} 场")
+        return Verdict(False, "✗ 一场没赢")
 
     # ========== 决策 ==========
 

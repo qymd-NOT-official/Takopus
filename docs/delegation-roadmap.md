@@ -118,6 +118,7 @@ P4 国服规划页[委托执行](../panel/delegation_limits.py)已接入逐项�
 | **K2 · 换日对照题** | 新增 `tests/fixtures/cn_game_days.json`、`tests/test_cn_game_days.py`、`panel/frontend/src/components/report/cnGameDays.test.ts`。只写测试 | 一套固定北京时间样例同时喂给 `touken.advisor.game_days_remaining` 和 `eventTimelineModel.ts` 的 `gameDaysRemaining`。覆盖月底、跨年、闰日、恰好换日、收摊前不足整天。预期值手算，注意秒与毫秒。若结果不一致，交最小复现，不自行改算法 |
 | **K3 · 委托验收清单** | 只新增 `docs/delegation-acceptance.md` | 从 M1 表格和 M2、M3 各挑至少两例，写成「前置状态、操作、预期画面、预期消耗、如何确认、实际结果」的可勾选清单。含仅活动、借队中断、玩家手动收远征。分出离线可验与需活动开放两组，未跑的保持未验 |
 | **K4 · 一次委托的结果样稿** | 仅新增 `panel/frontend/src/components/report/DelegationReceipt.vue` 和 `DelegationReceipt.examples.ts`。先交独立预览，主线后续接数据 | 用合成数据展示全完成、部分完成、交接等待、归还未确认。费用未知与确认零消耗要能区分。只读，无请求和操作按钮，不改正式页面。待 M1 的结果字段稳定后再领 |
+| **K5 · 节点自报结果（分批）** | `touken/flows/` 各玩法流 + `panel/` 节点接线。每批挑 2~4 个节点，别一次全改 | 让节点生成器 `return Verdict(ok, status)`（`touken/flows/report_judge.py`），逐层 `return (yield from ...)` 接力到跑圈。规矩：①消息文案一字不改（写给人看的）；②红绿口径不变——现在词表判什么色，Verdict 就报什么色，想改口径单独提；③每个真实失败出口要么抛异常要么报 `Verdict(False, "✗ …")`，不许默默 None；④每批配测试（出口逐条断言 Verdict）。跑圈（`_run_node`/`_run_step`/日课循环）已认 Verdict：自报成功但话术带翻车词只记「判分·质检」日志，不动成绩单。已完成：演练、收杂物箱（机制+首批，`24539d7` 之后）。待迁：签到/万屋/内番/刀解/合成/炼糖/任务奖励/库存快照/登录/下班/出阵各玩法/flow_engine 内置积木 |
 
 **完成记录**
 

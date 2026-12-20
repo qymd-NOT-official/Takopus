@@ -122,3 +122,19 @@ def test_inbox_receipts_use_fresh_requests_and_actual_received_ids():
     for ids, expected in [([], False), (["mail"], True), (None, None)]:
         receipt = event("S->C", "/receive/get", {"status": 0, "serial_ids": ids}, response["ts"])
         assert game_state.operation_result([request, receipt], boundary, "inbox_claim") is expected
+
+
+def test_inbox_supplies_stream_reports_verdict(setup):
+    # 节点级 Verdict 自报：空箱 ✓、Navigation 失败 ✗，成绩单认自报不认话术
+    from touken.flows.report_judge import Verdict
+    flow = setup([], selected="0")  # 杂物筛选（不含全刀剑"2"）证明空箱
+    verdict, _ = collect(flow.inbox_supplies_stream(False))
+    assert isinstance(verdict, Verdict)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 没有能领的杂物"
+
+    flow = setup([])
+    flow.current_location = "本丸"  # 导航没到收件箱
+    verdict, _ = collect(flow.inbox_supplies_stream(False))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没到收件箱"

@@ -217,3 +217,54 @@ def test_score_text_readable():
     assert host._score_text((6, 0, 0, 0, 50.0)) == "6人，无极短，平均Lv.50"
     assert "极短2把" in host._score_text((6, 2, 120, 80, 50.0))
     assert "等级读取不足" in host._score_text((1, 0, 0, 0, 999.0))
+
+
+# ========== Verdict 自报（成绩单治本：认自报不认话术）==========
+
+def run_verdict(host, **kwargs):
+    from touken.flows.report_judge import Verdict
+    gen = host.practice_stream(**kwargs)
+    with patch("time.sleep"):
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                verdict = stop.value
+                break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def test_verdict_goto_failure_is_fail():
+    verdict = run_verdict(PracticeHost(goto_ok=False))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 到达演练失败"
+
+
+def test_verdict_existing_wins_enough_is_green():
+    host = PracticeHost(existing={0: "win", 1: "win", 2: "win"})
+    verdict = run_verdict(host, dry_run=False, max_wins=3)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 已有胜场够数"
+
+
+def test_verdict_dry_run_is_green():
+    host = PracticeHost(opponents={0: _opponent([_member()])})
+    verdict = run_verdict(host, dry_run=True)
+    assert verdict.ok is True
+    assert "认人演习" in verdict.status
+
+
+def test_verdict_zero_new_wins_is_fail():
+    host = PracticeHost(opponents={0: _opponent([_member(id=_HEISHI_ID)])})
+    verdict = run_verdict(host, dry_run=False, max_wins=3)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 一场没赢"
+
+
+def test_verdict_new_wins_is_green():
+    host = PracticeHost(opponents={0: _opponent([_member()])},
+                        fight_results=["win"])
+    verdict = run_verdict(host, dry_run=False, max_wins=1)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 本次新赢 1 场"

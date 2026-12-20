@@ -401,8 +401,9 @@ def _wrap_inventory(tag: str, runner, inventory=False, scheduled_startup=False):
                 yield from agent.status_snapshot_stream(phase="before")
             except Exception as exc:
                 yield f"[{tag}] ⚠️ 开工盘点失败，继续干活：{exc}"
+        verdict = None
         try:
-            yield from runner(agent, config_path, params)
+            verdict = yield from runner(agent, config_path, params)
         finally:
             if getattr(agent, '_preserve_game_scene', False) is True:
                 yield f"[{tag}] 保留当前游戏现场，跳过收尾操作"
@@ -448,6 +449,7 @@ def _wrap_inventory(tag: str, runner, inventory=False, scheduled_startup=False):
                 raise _workflow.WorkflowPaused(time.time() + 5, {
                     "standalone": script, "remaining_runs": remaining, "reason": "expedition",
                     "player_hold": held()})
+        return verdict  # Verdict 接力（收尾不影响任务自身结论）
     return _fn
 
 
@@ -1101,7 +1103,7 @@ def _build_simple(stream_method_name):
         method = getattr(agent, stream_method_name, None)
         if method is None:
             raise RuntimeError(f"Agent 没有 {stream_method_name} 方法")
-        yield from method()
+        return (yield from method())  # Verdict 接力
     return _run
 
 
@@ -1458,11 +1460,11 @@ def _build_practice(agent, config_path, params):
     team_no = yield from _team_with_preset_stream(agent, params, default=2)
     if team_no is None:
         return
-    yield from agent.practice_stream(
+    return (yield from agent.practice_stream(  # Verdict 接力
         dry_run=False,
         team_no=team_no,
         formation_mode=params.get("formation_mode") or "manual",
-        formation=params.get("formation") or "逆行阵")
+        formation=params.get("formation") or "逆行阵"))
 
 
 register_script("practice", "演练", "",
@@ -2165,7 +2167,7 @@ def _wf_node(script, builder, category, snapshot_saved=False, detail=None):
             from .task_parameters import forge_params
             params = forge_params(params)
         merged = {**field_defaults(info["params"]), **(params or {})}
-        yield from builder(agent, config_path, merged)
+        return (yield from builder(agent, config_path, merged))  # Verdict 接力
 
     node = {"type": script, "label": info["label"], "desc": info["desc"],
             "category": category, "params": info["params"], "run": _run, "snapshot_saved": snapshot_saved}

@@ -100,8 +100,8 @@ def install_daily_template(workflow, scripts, *, _load_settings, config, daily_s
     def daily_practice(agent, params, config_path):
         # 复用普通演练积木的部队解析：普通队号与 preset:<id> 都走同一条
         # 开工前检查/套队逻辑，避免一键日课另造半套实现。
-        yield from workflow.NODE_REGISTRY["practice"]["run"](
-            agent, params, config_path)
+        return (yield from workflow.NODE_REGISTRY["practice"]["run"](  # Verdict 接力
+            agent, params, config_path))
 
     def daily_expedition(agent, params, config_path):
         routes = plan_inputs({"expedition": params})[4]

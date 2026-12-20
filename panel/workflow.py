@@ -30,6 +30,7 @@ from pathlib import Path
 from .formation_workflow import CROSS_TEAM, reservations
 
 from touken.flows.report_judge import (
+    Verdict,
     _equip_warning_status,
     _is_fail,
     _practice_report_status,
@@ -78,7 +79,7 @@ def _node(type_, label, desc, category, run, params=None, detail=None,
 def _stream_node(type_, label, desc, category, method, detail=None):
     """裸调 agent 上某个无参 *_stream() 的积木。"""
     def run(agent, params, config_path):
-        yield from getattr(agent, method)()
+        return (yield from getattr(agent, method)())  # Verdict 接力给 _run_node
     _node(type_, label, desc, category, run, detail=detail)
 
 
@@ -570,23 +571,40 @@ def _skipped_entries(rest: list[dict]) -> list[tuple]:
 # ── 运行 ──
 
 def _run_node(defn: dict, agent, params: dict, config_path: str):
-    """执行一块积木：yield 消息，返回 (ok, detail_status)。"""
-    ok = True
+    """执行一块积木：yield 消息，返回 (ok, detail_status)。
+
+    积木 return 了 Verdict 就以自报为准（治本：结果不再从话术猜）；
+    没自报的老积木照旧走翻车词表。自报成功但话术带翻车词 → 记一条
+    「判分·质检」日志提示词表/话术该修，不动成绩单。
+    """
     detail = None
+    verdict = None
+    fail_smell = None
     try:
-        for msg in defn["run"](agent, params or {}, config_path):
+        runner = defn["run"](agent, params or {}, config_path)
+        while True:
+            try:
+                msg = next(runner)
+            except StopIteration as stop:
+                verdict = stop.value
+                break
             yield msg
             text = str(msg)
             if '远征排班请求接管' in text and ('🚩' in text or text.strip() == '远征排班请求接管'):
                 agent._workflow_takeover_requested = True
-            if _is_fail(text) or text.lstrip().startswith("✗"):
-                ok = False
+            if fail_smell is None and (_is_fail(text) or text.lstrip().startswith("✗")):
+                fail_smell = text
             for detail_fn in defn.get("detail") or []:
                 detail = detail_fn(text, detail)
     except Exception as exc:  # 含 FlowAborted：玩法安全中止 = 这块没跑成
-        ok = False
         yield f"[工作流] 节点执行翻车: {exc}"
-    return ok, detail
+        return False, detail
+    if isinstance(verdict, Verdict):
+        if verdict.ok and fail_smell is not None:
+            yield (f"[判分·质检] {defn['label']}自报成功，但话术带翻车词"
+                   f"（{fail_smell[:50]}）——以自报为准，词表误伤或话术写歪")
+        return verdict.ok, verdict.status or detail
+    return fail_smell is None, detail
 
 
 def _finale(report, payload, *, notify_report=True):

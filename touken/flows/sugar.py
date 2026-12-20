@@ -30,6 +30,7 @@ import time
 
 from ..device_adapter import roi_4to4, Point
 from ..flow_control import FlowAborted
+from .report_judge import Verdict
 
 _MAX_NO_PROGRESS = 3  # 连续三次未完成习合才停止；成功一次即清零
 
@@ -211,15 +212,18 @@ class SugarMixin:
                                                      filter_mode="supplies")
         if result == "claimed":
             yield "[收杂物] 杂物领完收工"
-        elif result == "blocked":
+            return Verdict(True, "✓ 杂物领完收工")
+        if result == "blocked":
             yield "[收杂物] 有东西领不动（上限满了），收工"
-        elif result == "empty":
+            return Verdict(True, "✓ 有东西领不动（上限满了），收工")
+        if result == "empty":
             yield "[收杂物] 没有能领的杂物，收工"
-        elif result == "dry":
+            return Verdict(True, "✓ 没有能领的杂物")
+        if result == "dry":
             yield "[收杂物] 演习完毕（没真点领取）"
-        else:
-            yield "[收杂物] 没到收件箱，收工"
-        return result
+            return Verdict(True, "✓ 演习完毕（没真点领取）")
+        yield "[收杂物] 没到收件箱，收工"
+        return Verdict(False, "✗ 没到收件箱")
 
     # ==================== 习合 ====================
 

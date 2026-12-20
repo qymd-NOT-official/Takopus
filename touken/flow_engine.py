@@ -28,7 +28,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .flows.report_judge import _is_fail
+from .flows.report_judge import Verdict, _is_fail
 from .device_adapter import Point, Region, roi_4to4
 from .runtime_paths import RESOURCE_DIR, STATUS_DIR
 from .server_pack import load_server_pack
@@ -1269,25 +1269,34 @@ def _unrecoverable_step(step: dict) -> bool:
 
 
 def _run_step(defn: dict, agent, step: dict, ctx: dict):
-    """执行一步：透传消息并判红，返回 (ok, info)。异常 = 翻车。"""
-    failed_by_msg = False
+    """执行一步：透传消息并判红，返回 (ok, info)。异常 = 翻车。
+
+    步骤 return 了 Verdict 就以自报为准（老步骤照旧：词表扫描 + (ok, info)
+    返回约定）。自报成功但话术带翻车词 → 记质检日志，不动判分。
+    """
+    failed_by_msg = None
     try:
         runner = defn["run"](agent, step["params"], ctx)
         while True:
             try:
                 msg = next(runner)
             except StopIteration as stop:
-                result = stop.value or (True, None)
+                result = stop.value
                 break
             yield msg
             text = str(msg)
-            if _is_fail(text) or text.lstrip().startswith("✗"):
-                failed_by_msg = True
-        ok, info = result
+            if failed_by_msg is None and (_is_fail(text) or text.lstrip().startswith("✗")):
+                failed_by_msg = text
     except Exception as exc:  # 步骤执行炸了就翻车，不许带病继续
         yield f"✗ 步骤执行异常: {exc}"
         return False, None
-    return bool(ok) and not failed_by_msg, info
+    if isinstance(result, Verdict):
+        if result.ok and failed_by_msg is not None:
+            yield (f"[判分·质检] 步骤自报成功，但话术带翻车词"
+                   f"（{failed_by_msg[:50]}）——以自报为准，词表误伤或话术写歪")
+        return result.ok, None
+    ok, info = result or (True, None)
+    return bool(ok) and failed_by_msg is None, info
 
 
 def run_flow(agent, flow, server: str = "cn"):
