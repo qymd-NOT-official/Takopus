@@ -668,6 +668,7 @@ class DailyMixin:
 
     def _wait_for_game_entry(self):
         """等待登录页或本丸出现，返回是否确认游戏已进入可接管状态。"""
+        unknown = 0  # 连续多少轮一个已知界面都没认出来
         for i in range(75):  # 最多等 150s
             time.sleep(2.0)
             self.device.screenshot(force=True)
@@ -683,6 +684,8 @@ class DailyMixin:
                 if upd:
                     yield "[日课] 检测到游戏更新，选线路一更新..."
                     self.device.click(upd)
+                    unknown = 0
+                    continue
             # 游戏其实已经在跑、只是停在签到/公告等中间界面时，
             # 死等本丸/登录页只会白等——认出来就交给登录流程接管
             if i % 4 == 2:
@@ -690,6 +693,15 @@ class DailyMixin:
                 if hint:
                     yield f"[日课] 游戏已在运行（{hint}，{i * 2 + 2}s），交给登录流程接管"
                     return True
+            # 启动问候屏（近侍开场台词，点任意处继续）等点按推进型界面
+            # 不属于任何已知界面，死等只会超时（2026-12-20 B1 首跑翻车现场）。
+            # 连续几轮认不出来后轻点左上角：问候屏点哪都过；更新框按钮在
+            # 屏幕中部、登录页/本丸已在上面拦走，左上角不误触。
+            unknown += 1
+            if unknown >= 5:
+                yield "[日课] 卡在不知名的启动屏（可能是启动问候），轻点一下让它继续..."
+                self.device.click(Point(60, 80))
+                unknown = 0
         yield "[日课] 等待游戏登录页超时；没有继续盲点"
         return False
 

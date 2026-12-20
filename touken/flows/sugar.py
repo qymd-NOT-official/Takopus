@@ -111,6 +111,11 @@ class SugarMixin:
         self.device.click(Point(*self._FILTER_OK))
         time.sleep(1.5)
 
+    def _inbox_list_visually_empty(self) -> bool:
+        """收件列表区（灰色大框）一行字都 OCR 不出来，就是当前筛选下真空。"""
+        self.device.screenshot(force=True)
+        return not self.device.ocr_all(roi_4to4(120, 170, 1060, 670))
+
     def _inbox_claim_stream(self, dry_run: bool, filter_mode: str = "swords"):
         """
         收件箱清一波。
@@ -139,6 +144,13 @@ class SugarMixin:
         entries = boundary.get("result_body", {}).get("receive") if listed is True and matching_filter else None
         if entries is not None and not entries:
             yield "[炼糖·收件箱] 当前筛选下没有待领邮件，收工"
+            self.device.click(Point(1248, 32))
+            time.sleep(1.0)
+            return "empty"
+        # 日志口径证明不了空箱时，用眼睛兜底：列表区一行字都没有就是真空，
+        # 空箱点「一键领取」什么都不会发生，走下去只会误判成「未确认领到」。
+        if entries is None and self._inbox_list_visually_empty():
+            yield "[炼糖·收件箱] 当前筛选下看不到待领邮件，收工"
             self.device.click(Point(1248, 32))
             time.sleep(1.0)
             return "empty"

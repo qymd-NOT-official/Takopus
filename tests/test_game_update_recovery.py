@@ -63,9 +63,10 @@ class DailyUpdateFlow(DailyMixin, LoginMixin):
 
 
 class GameLaunchMaa:
-    def __init__(self, adb_ok=True, safe_icon=False):
+    def __init__(self, adb_ok=True, safe_icon=False, greeting=False):
         self.adb_ok = adb_ok
         self.safe_icon = safe_icon
+        self.greeting = greeting
         self.stage = "desktop"
         self.adb_calls = []
         self.clicks = []
@@ -101,7 +102,7 @@ class GameLaunchMaa:
         if "resolve-activity" in args:
             return b"com.youzu.djlw/org.cocos2dx.lua.AppActivity\n"
         if "start" in args:
-            self.stage = "login"
+            self.stage = "quote" if self.greeting else "login"
             return b"Status: ok\n"
         return b""
 
@@ -216,6 +217,24 @@ class GameUpdateRecoveryTests(unittest.TestCase):
         messages = list(flow._ensure_game_started())
         self.assertFalse(device.clicks)
         self.assertTrue(any("没有在当前画面盲点" in msg for msg in messages))
+
+    def test_game_launch_taps_through_startup_greeting_screen(self):
+        # 启动问候屏（近侍台词，点按继续）不是任何已知界面，死等会超时；
+        # 连续认不出来后应轻点左上角把它推过去，然后正常等到登录页。
+        device = GameLaunchMaa(adb_ok=True, greeting=True)
+        flow = GameLaunchFlow(device)
+        with patch("touken.flows.daily.time.sleep"):
+            messages = []
+            generator = flow._ensure_game_started()
+            while True:
+                try:
+                    messages.append(next(generator))
+                except StopIteration as stop:
+                    result = stop.value
+                    break
+        self.assertTrue(result)
+        self.assertEqual(device.clicks, [Point(60, 80)])
+        self.assertTrue(any("不知名的启动屏" in msg for msg in messages))
 
     def test_daily_stops_before_login_when_game_did_not_start(self):
         flow = DailyLaunchFailureFlow()

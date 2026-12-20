@@ -87,6 +87,17 @@ def test_receipt_or_reward_window_confirms_claim(setup):
     assert collect(flow._inbox_claim_stream(False))[0] == "claimed"
 
 
+def test_unconfirmed_but_visually_empty_inbox_is_graceful_empty(setup):
+    # 日志口径对不上（entries=None）但画面列表区一行字都没有：真空箱，
+    # 点「一键领取」不会有任何反应，应按空箱收工而不是误判未确认领到。
+    flow = setup([], selected="4")
+    flow.device.ocr_all.return_value = []
+    result, _ = collect(flow._inbox_claim_stream(False))
+    assert result == "empty"
+    flow.device.template_match.assert_not_called()
+    assert [call.args[0] for call in flow.device.click.call_args_list] == [Point(1248, 32)]
+
+
 def test_wrong_filter_cannot_prove_sword_mailbox_empty(setup):
     flow = setup([], selected="4")
     flow.device.template_match.return_value = None
