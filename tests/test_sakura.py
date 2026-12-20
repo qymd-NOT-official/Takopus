@@ -243,15 +243,27 @@ class SortieRotateHookTests(unittest.TestCase):
         self.assertEqual(host.rotations, [])
 
     def test_auto_equip_stays_active_when_injury_action_will_stop(self):
+        # 自动补装仍然开启：只补库存空格（inventory_only），不碰玩家的记录一
         host = self._host()
         from unittest.mock import patch
+        depart_calls = []
+        real_depart = host._safe_depart_stream
+
+        def spy_depart(cfg, team_no, tag, **kwargs):
+            depart_calls.append(kwargs)
+            return real_depart(cfg, team_no, tag, **kwargs)
+
+        host._safe_depart_stream = spy_depart
         with patch("touken.flows.sortie.time.sleep"):
             list(host.sortie_stream(
                 chapter=1, map_no=1, team_no=3,
                 auto_equip=True, auto_march=False,
                 injury_action="repair_stop"))
 
-        self.assertEqual(host.saved_records, [1])
+        self.assertTrue(depart_calls)
+        self.assertTrue(all(call.get("auto_equip") for call in depart_calls))
+        self.assertTrue(all(call.get("inventory_only") for call in depart_calls))
+        self.assertEqual(host.saved_records, [])
 
 
 class SortieBuilderTests(unittest.TestCase):
