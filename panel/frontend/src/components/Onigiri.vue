@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import RiceWalk from './RiceWalk.vue'
 
 const props = defineProps<{ mood: 'idle' | 'run' | 'think' | 'done' | 'error' | 'rest' }>()
 const emit = defineEmits<{ pet: [] }>()
 // onigiri.png 每帧 32 × 26，每行最多 40 帧。最后一项是减少动态效果时的静帧。
 const clips = {
-  idle: [0, 34, 0], run: [1, 32, 4], think: [2, 30, 10],
+  idle: [0, 34, 0], think: [2, 30, 10],
   done: [3, 24, 7], error: [4, 32, 14], rest: [5, 40, 22],
   hold: [6, 1, 4], bounce: [6, 13, 4],
 } as const
 const touch = ref<'hold' | 'bounce' | null>(null)
 const pose = computed(() => touch.value ?? props.mood)
 const style = computed(() => {
-  const [row, count, still] = clips[pose.value]
+  // 工作时借用待机的眨眼，触手和身体分别运动。
+  const [row, count, still] = clips[pose.value === 'run' ? 'idle' : pose.value]
   const start = pose.value === 'bounce' ? 5 : 0
   const column = (i: number) => 100 * i / 39 + '%'
   return {
@@ -56,7 +58,10 @@ onBeforeUnmount(() => window.clearTimeout(timer))
           @pointercancel="release" @keydown.space.prevent="hold" @keydown.enter.prevent="hold"
           @keyup.space.prevent="release" @keyup.enter.prevent="release" @blur="release"
           @click="activate">
-    <span :key="pose" :style="style" aria-hidden="true"></span>
+    <RiceWalk v-if="pose === 'run'">
+      <span :style="style" aria-hidden="true"></span>
+    </RiceWalk>
+    <span v-else :key="pose" :style="style" aria-hidden="true"></span>
   </button>
 </template>
 
