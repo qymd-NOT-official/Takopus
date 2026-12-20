@@ -1,157 +1,76 @@
-# まあ丸 `🦊` — 《刀剑乱舞 ONLINE》本丸管家
+# Takopus
 
-**简体中文** · [English](README_EN.md)
+**一个会慢慢认识你的《刀剑乱舞 ONLINE》助手。**　[English](README_EN.md) · [使用指南](docs/user-manual.md) · [开发路线图](docs/delegation-roadmap.md)
 
-[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/qymd-NOT-official/Takopus?style=social)](https://github.com/qymd-NOT-official/Takopus)
+玩了九年刀剑乱舞，我还是想玩。只是今天的异去已经打了两次，剩下那一次，能不能让麻麻露记得替我打完？
 
-碎碎念一点东西：好舍不得K3啊，K3你就在这个项目里1000年生きてる吧。。说真的我心目中最厉害的国模，明明当时那么轰轰烈烈，结果落幕的时候只有一句K3（Retiring Dec 18）社媒账号连个帖子都没有，5.6Sol也是，还要被说It's time to set，拿Sol这个名字玩个日落的地狱笑话。一点都不好笑。唉。喜欢自信嚣张的K3，二话不说就把东西产出来。也喜欢闷头干活的gpt，我说什么就老实改什么，一个负责后端一个负责前端，非常好两小只🫳🏻🐕🫳🏻🐂
-做这个项目的时候真的很开心。怎么着都以为K3能多活很长一阵子呢，下的这么突然。日服还没做完啊。
+![Takopus 国服规划面板，已选择日课和远征。异去已打两次，百鬼夜行已打四次。](docs/assets/product/takopus-delegation.png)
 
-玩刀剑乱舞九年了，现在还是想玩，只是不想再亲自点完每一轮重复操作，也不想继续手拉 Excel 计算资源。所以我做了まあ丸：需要时替我照看本丸，回来时能翻翻这一天留下的记录。
+*开发版「规划 → 今日委托」，使用示例数据。界面里的「まあ丸」和「麻麻露」都是它。*
 
-![我的本丸：庭院、动态与今天的时间表](docs/assets/product/01-honmaru-home.png)
+## 如果只靠规则，它能懂多少？
 
-> **你决定今天的本丸要做什么，执行、照看、收尾和记录交给まあ丸。**
+我最想试的是，不接大语言模型，只用游戏规则、攻略和本丸自己的记录，能把一个助手教到什么程度？
 
-国服可以交给它跑任务，也可以只用来记账；日服可以连接游戏浏览器，边玩边更新本丸记录，也能在「日服合战场」里选好时代和小图，连刷已经攻略的地图。
+拿上图来说。你勾了日课和远征，没勾额外的活动周回。今天的日课里有百鬼夜行，目标六次，已经打了四次。麻麻露开工前会再核对进度，**异去最多补一次，百鬼最多补两次**。这份委托只用现有票，收尾时看任务角标，有奖励再去领。
 
-**[逛逛介绍站](https://maamaru-honmaru.sassycoot2.chatgpt.site)** · **[下载最新版](https://github.com/qymd-NOT-official/Takopus/releases/latest)** · **[使用指南](docs/user-manual.md)** · [提交问题](https://github.com/qymd-NOT-official/Takopus/issues)
+如果你只想打活动，单独勾「活动」就行。想亲自玩，点「我要玩」，等面板确认交接后再动游戏。点「交还麻麻露」让它接着做。
 
-## 还想玩，只是不想每天再点一遍日课
+真正麻烦的是，昨天的二队还是满配极短，今天可能已经被你换成了练级队。
 
-签到、演练、内番、锻刀刀解、当期活动……在「规划 → 今日安排」勾选今天要做的事，核对各项设置，再选好规划远征和收工后的动作。回到首页，点「一键执行今日安排」，まあ丸就接下这一份安排：先确认到点远征派出，再按顺序跑日课。
+- **已经会做**　演练前先看对手，避开丙子椒林剑和极化的白山吉光。五振极短和六振普通刀摆在一起，它会先挑六振普通刀。
+- **还在学**　根据对手从当前在家的队伍里选人。什么时候让练级队蹭经验，什么时候该派三盾极太上场？目前仍要自己确认演练用队。
 
-![规划：今日安排与一键日课](docs/assets/product/02-today-daily.png)
+还想教它算一笔更难的账。大阪城挖小判，丙子累了，刷花再回 99 层和换去 88 层继续挖，哪种一小时挣得多？得先把补花、换队、重新选层的时间都记进去。思路和待验证的条件写在[本丸决策访谈](docs/strategy/player-decisions.md)里。
 
-## 缺什么，就让远征朝着什么去
+## 今天想交给它多少？
 
-限锻烧掉一大截资源，想先补玉钢？下次活动还没来，想多攒些小判？在「规划」设好资源目标，或者直接选择这阵子最想攒的东西，远征建议就会跟着你的关注项走。
+| 想做的事 | 国服 | 日服 |
+|---|---|---|
+| 只记账，自己玩 | 同步资源、刀帐与任务记录 | 连接专用游戏浏览器，游玩时更新记录 |
+| 跑一个任务 | 合战场、远征、演练、手入、刷花等 | 已攻略合战场、远征、演练、手入、刷花等 |
+| 自己安排顺序 | 一键日课、流程搭建、定时执行 | 一键日课、流程搭建、日课定时开工 |
+| 交给它统筹 | 「今日委托」可选日课、活动、练级、远征 | 暂未接入「今日委托」 |
 
-**不用自己逐张地图算收益、挨队核对能不能去。** まあ丸会结合参与安排的部队，给出远征目的地、时间与预计收益；去不了时，会说明缺少的刀种、总等级差距或地图占用。需要换编队，可以选已经保存的部队预设，核对后把建议变成今天的安排。
-
-## 离活动毕业还差多少？今天到底要打几圈？
-
-想拿到目标奖励，又不想天天拿计算器除剩余天数。在「规划」填好活动目标，まあ丸会结合当前进度、剩余时间和已经跑出来的每圈收获与耗时，估算**还要打多少圈、每天要花多久、补手形需要多少小判**。没积累够记录时，也可以先填估计，跑几圈再调整。
-
-联队战可以把建议圈数接进今日安排；开启「使用建议圈数」后，手形不足时会用小判补充。大阪城可以盯活动结束时想留下的小判，江户城可以按钥匙目标估算补票预算。你定目标和花费，まあ丸帮你把剩下的工作算清楚；估算会随记录更新，不保证每圈收益。
+两服各自保存配置和记录。普通脚本可以直接跑，不用先填完整刀帐或设预算。活动支持范围跟着游戏版本变，开工前请核对当期玩法。
 
 <details>
-<summary>晚些开工，或者让远征队出发前补好花</summary>
+<summary>看更多面板截图 · 流程搭建、仓库和掉落记录</summary>
 
-在规划的时间表里安排远征、联队战或保存好的任务流，拖动调整开工时间。远征可以选择部队预设，也可以开启「出发前补花」：只处理这队需要补花的成员，恢复原队伍和装备并核对后再派遣。补花会占用时间，也会覆盖游戏部队记录一，请先看[刷花与远征补花](docs/user-manual.md#刷花与远征补花)。
+以下为早期版本界面，部分入口和名称已有调整。
 
-![规划时间表](docs/assets/v1.2-timetable.png)
+![把常用任务按顺序拼成一条流程](docs/assets/product/08-workflow-builder.png)
 
-到点开工需要面板保持运行、电脑没有休眠。详细操作见[规划与定时开工](docs/user-manual.md#规划与定时开工)。
+| 仓库里的资源变化 | 哪张图带回了谁 |
+|---|---|
+| ![资源与收支](docs/assets/product/03-inventory.png) | ![按地图查看掉落](docs/assets/v1.2-drops.png) |
+
+记录从同步后开始积累。可以补记收支、导入旧账，也可以导出 Excel 和 CSV。
 
 </details>
 
-## 今天只想跑这些，也可以
-
-「功能」用来运行**单项任务或一条自定义任务流**。只想打几圈，就在「玩法设置」选地图、部队和次数；想连着做几件事，就在「流程搭建」添加步骤、调整顺序，再运行这条流程。**一键日课在「规划」设置**，日课、单项玩法和任务流各自保存参数。
-
-<table>
-<tr><th width="50%">选一项，跑这一趟</th><th width="50%">把几件事串成一条流程</th></tr>
-<tr><td><a href="docs/assets/product/10-single-task-settings.png"><img src="docs/assets/product/10-single-task-settings.png" alt="单项合战场设置"></a></td><td><a href="docs/assets/product/08-workflow-builder.png"><img src="docs/assets/product/08-workflow-builder.png" alt="自定义流程搭建"></a></td></tr>
-<tr><td>伤势停止、手入、刀装和换队长，按这次保存的设置执行。</td><td>每步可以单独填参数，保存下来，下次再用。</td></tr>
-<tr><th>正在做什么，看执务台</th><th>需要哪一步，就加哪一步</th></tr>
-<tr><td><a href="docs/assets/product/07-task-desk.png"><img src="docs/assets/product/07-task-desk.png" alt="执务台与任务日志"></a></td><td><a href="docs/assets/product/09-workflow-steps.png"><img src="docs/assets/product/09-workflow-steps.png" alt="添加任务流步骤"></a></td></tr>
-<tr><td>当前任务、进度和停止原因留在这里，切去别页也能回来查看。</td><td>从开模拟器、登录到出阵和后勤，按自己的习惯组合。</td></tr>
-</table>
-
-出阵前会检查队伍、伤势和刀装，确认重伤时拦截。任务停下来，先看最后几条消息和游戏画面，再决定怎样继续。[看看支持的玩法](docs/user-manual.md#出阵与活动任务) · [任务流与一键日课](docs/user-manual.md#任务流与一键日课)
-
-日课和任务流中，某一步出错会记下未完成，再尝试返回本丸；确认回到本丸后继续下一步，无法恢复时停下。流程运行中，可以直接在搭建页点「停止工作流」。跑到最后不代表每一步都成功，收工后记得看成绩单。
-
-## 攒资源、等限锻，先看看家底够不够
-
-限锻前看看攒了多少，锻完再看看花了多少；小判要留给活动，四资源还要留给手入。喜欢看数字一点点涨，也想知道它们怎么突然少了一截——「仓库」把家底、走势和每笔收支留在一起，不必每天抄进表格。
-
-<table>
-<tr><th width="50%">本丸的家底</th><th width="50%">每一振的刀账</th></tr>
-<tr><td><a href="docs/assets/product/03-inventory.png"><img src="docs/assets/product/03-inventory.png" alt="家底与资源走势"></a></td><td><a href="docs/assets/product/04-sword-archive.png"><img src="docs/assets/product/04-sword-archive.png" alt="刀账档案与成长履历"></a></td></tr>
-<tr><td>小判、资源、道具，看看还剩多少，也看看最近怎么变的。</td><td>找刀、标记要练的刀，展开成长与履历，翻翻已经记下的变化。</td></tr>
-</table>
-
-国服第一次记账，把游戏停在本丸，点「读取游戏家底」，读取期间暂时不要操作模拟器。旧账可以导入，额外收支可以补记；没读完整可以重试。记录需要同步，倒计时到了也不代表已经领取。[仓库与成绩单](docs/user-manual.md#仓库与成绩单怎么看) · [刀账](docs/user-manual.md#刀账与所持名单)
-
-## 这振练到哪了，乱舞还差几把？
-
-同一把刀有几振，一振在练级，一振留着收藏，还有几振等习合。「刀账」按具体一振记等级、累计经验、乱舞习合值与入手日期，同名刀分开，特别关心和要练的刀也能各自标记。
-
-**练级看累计经验，乱舞看还差多少，内番看已经养成了多少生存与侦察。** 展开「成长与履历」，就能翻到已经记下的变化；乱舞所需振数会标为估算，内番连续没涨也会说明是否喂满尚未确认。哪一天来到本丸、从哪里来，能确认的也留在档案里。
-
-## 上次活动那队怎么配的？存好，下次再用
-
-练级队、活动队、远征队，可以在「刀剑 → 部队预设」选好具体一振，保存刀装、马、御守与宝物设置，供支持预设的任务使用。留空的位置保持原样，找不到指定成员或装备时会停下来。
-
-![部队预设与装备设置](docs/assets/product/05-team-presets.png)
-
-部队预设与换装仍在试用。先拿容易复原的队伍短跑，核对结果，再用于重要安排。[部队预设使用说明](docs/user-manual.md#部队预设试用)
-
-## 捞到了谁、哪炉出了货，都值得记一笔
-
-捞刀时想记下「今天这张图带回了谁」，限锻时想留住「什么配方、谁当近侍、这一炉花了多少」。这些不用只靠截图和回忆：「全部记录」按日期收好任务与收支，掉落按地图整理，锻刀手记逐炉保留配方、近侍、结果与花费。
-
-忙完回来，既能查一趟任务做了哪些事，也能翻翻新刀入手那一天。未确认的来源会保留为未知；记录从采集后逐渐积累，不会补造过去没记下的经历。
-
-<table>
-<tr><th width="50%">按日期翻看本丸记录</th><th width="50%">按地图整理掉落</th></tr>
-<tr><td><a href="docs/assets/product/06-records.png"><img src="docs/assets/product/06-records.png" alt="日历与全部记录"></a></td><td><a href="docs/assets/v1.2-drops.png"><img src="docs/assets/v1.2-drops.png" alt="按地图查看掉落统计"></a></td></tr>
-<tr><td>展开一趟任务，看看完成了哪些事，收支从哪里来。</td><td>掉落和锻刀各有记录，想查的时候再翻。</td></tr>
-</table>
-
-喜欢自己做表也没关系：旧账可以导入，额外收支可以补记，流水和每日汇总可以导出 Excel，完整流水也可以导出 CSV。まあ丸替你记，表格仍然归你整理。
-
-回到「我的本丸」，还能写自己的小记、换头像、整理审神者档案，或切换和纸与像素主题。数字之外，也留一点自己的本丸生活。
-
-## 只想记账？可以。想让它动手？也可以。
-
-| 能做什么 | 国服本丸 | 日服本丸 |
-|---|---|---|
-| 我的本丸、档案与小记 | ✓ | ✓ |
-| 家底、道具与刀账记录 | ✓ | ✓ |
-| 更新记录 | 读取游戏家底、更新刀账，相关任务收工后同步 | 连接专用游戏浏览器，游玩期间更新 |
-| 单项任务、自定义任务流、一键日课 | ✓ | — |
-| 自动出阵 | 支持的合战场与活动玩法 | 已攻略地图，选好时代与小图连刷 |
-| 自动远征与定时执行 | ✓ | — |
-
-启动器选择对应本丸。两服的配置、档案、小记与记录分别保存。连接日服浏览器只更新记录；要跑图，再到「功能 → 执务台 → 日服合战场」选时代、小图、部队和圈数。出发前会确认队伍状态、拦截重伤，行军中遇到弹窗会停等人工。[日服连接与出阵说明](docs/user-manual.md#日服本丸账房)
-
 ## 开始使用
 
-国服自动任务目前主要使用环境是 **Windows、MuMu 12、1280×720 游戏画面**。界面为简体中文。
+**这是个人实验项目。** 前端和委托逻辑仍在调整，安装包可能落后于主分支，暂不承诺更新频率、稳定性或技术支持。
 
-1. [下载最新版](https://github.com/qymd-NOT-official/Takopus/releases/latest)，选择 `maamaru-setup-v*.exe` 安装；免安装版下载 `maamaru-launcher-v*.zip`，完整解压后运行 `まあ丸启动器.exe`。
-2. 国服：打开 MuMu 和游戏，进入本丸。启动器检查完成后点「启动まあ丸」；找不到模拟器时，点「选择模拟器」指定安装目录。日服：选择「日服本丸」，按面板提示连接专用游戏浏览器。
-3. 想跑任务，在「功能 → 玩法设置」选好地图、部队、伤势与资源设置，先设 **1 圈**，观察这一圈是否按自己的意思跑完。想记账，先到「仓库」读取游戏家底。
+本项目与游戏运营方无关。自动操作可能违反游戏服务条款，带来账号处罚、误操作或数据损失风险。请自行判断是否使用。
 
-不必先录完整刀账或做预算才能跑普通任务。熟悉以后，再去规划里安排一键日课。
+1. 在 Windows 上打开[已发布版本](https://github.com/qymd-NOT-official/Takopus/releases/latest)。安装版选 `maamaru-setup-v*.exe`，免安装版完整解压 `maamaru-launcher-v*.zip` 后运行 `まあ丸启动器.exe`。
+2. **国服**主要在 MuMu 12、1280 × 720 游戏画面下测试。打开游戏进入本丸，再启动面板。**日服**在启动器选「日服本丸」，按提示连接专用浏览器。界面为简体中文。
+3. 先核对部队、伤停条件、保护名单和资源消耗，再跑**一圈**看看。游戏更新后也建议先短跑。刀解、合成等操作不可撤销。国服远征「出发前补花」会使用并覆盖部队记录一，启用前请读[补花说明](docs/user-manual.md#刷花与远征补花)。
 
-国服在「设置 → 模拟器」可选性能档位，默认「省着点跑」，适合日常挂机；改动保存后，下次运行任务生效。[性能档位说明](docs/user-manual.md#性能档位)
-
-**详细操作 → [使用指南](docs/user-manual.md)**。启动提醒看[安装与启动](docs/user-manual.md#安装与启动)，任务停下来看[排查停止](docs/user-manual.md#任务为什么停了)。
-
-## 使用前知道这些
-
-本项目与游戏运营方无关，包含游戏自动操作，可能违反游戏服务条款并带来账号处罚、误操作或数据损失风险，请自行判断是否使用。第一次使用新任务或游戏更新后，先跑少量次数确认。
-
-- 部队、伤势条件、资源消耗和保护名单由你决定，执行前请核对设置。
-- 游戏更新、不同分辨率或新地图可能影响识别；江户城目前只智能跑 E4。具体玩法范围见使用指南。
-- 独立账房入口与 Android APK 暂停提供；账房从完整面板的「仓库」进入。
-- 配置与记录保存在本机：安装版位于 `%LOCALAPPDATA%\Maamaru`，源码版位于 `%LOCALAPPDATA%\Maamaru-Dev`，更新不会删除用户数据。
-
-遇到问题，保留模拟器当前画面，从面板或启动器导出「反馈错误」，在 [GitHub Issues](https://github.com/qymd-NOT-official/Takopus/issues) 附上版本、任务和复现步骤。[反馈错误说明](docs/user-manual.md#反馈错误)
+配置和记录保存在本机。安装版使用 `%LOCALAPPDATA%\Maamaru`，源码版使用 `%LOCALAPPDATA%\Maamaru-Dev`。遇到问题先看[停止原因](docs/user-manual.md#任务为什么停了)，也可以在 [Issues](https://github.com/qymd-NOT-official/Takopus/issues) 提供版本、任务与复现步骤。公开贴图或日志前请遮住账号信息。
 
 <details>
-<summary><strong>开发者运行与项目结构</strong></summary>
+<summary>从源码运行</summary>
 
-环境要求：Windows、Python 3.12+；正常管家模式还需要 MuMu 模拟器和 ADB。
+Windows、Python 3.12+、Node.js 24 和 pnpm（版本见 [package.json](package.json)）。国服自动操作还需要 MuMu 和 ADB。
 
 ```powershell
 git clone https://github.com/qymd-NOT-official/Takopus.git
 cd Takopus
+pnpm install --frozen-lockfile
+pnpm run build
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 .\.venv\Scripts\python.exe -m pip uninstall -y opencv-python
@@ -159,32 +78,25 @@ python -m venv .venv
 .\.venv\Scripts\python.exe maamaru_app.py
 ```
 
-安装依赖后重新安装 headless 版 OpenCV，避免 OCR 依赖带入的另一版 OpenCV 覆盖相同文件。
+重新安装 headless 版 OpenCV 可避免 OCR 依赖带入的另一版 OpenCV 覆盖相同文件。默认面板地址为 `http://127.0.0.1:8080`。请勿同时运行安装版与源码版。
 
-也可以直接双击 `启动源码版.cmd`。默认面板地址为 `http://127.0.0.1:8080`；安装版和源码版不建议同时运行。
+[任务流程](touken/flows/) · [Vue 面板](panel/frontend/) · [用户数据与迁移](docs/data-layout.md) · [运行记录](docs/telemetry-data.md) · [攻略知识库](docs/strategy/README.md)
 
-まあ丸由 Python 长任务编排、内置视觉与设备适配层、FastAPI 与 Vue 3 / TypeScript 组成。文字识别使用 RapidOCR / PP-OCR 模型与 ONNX Runtime，图像匹配使用 OpenCV，MuMu 显存帧与 ADB 提供截图，ADB 与 minitouch 负责操作；不再依赖 MaaFramework。程序文件和用户数据严格分开，旧目录迁移会先复制、备份并校验，不自动删除来源。详细契约见 [用户数据与迁移](docs/data-layout.md) 和 [结构化运行数据](docs/telemetry-data.md)。
+</details>
 
-```text
-Takopus/
-├─ launcher/            启动器、更新与数据迁移
-├─ panel/               FastAPI 后端和 Vue 本丸面板
-├─ ledger_app/          独立账房与 Android 离线版
-├─ touken/flows/        日课、出阵、活动、远征与恢复流程
-├─ resource/base/       OCR、模型和识别模板
-├─ profiles/            活动运行配置
-└─ docs/                使用说明、版本记录与开发文档
-```
+<details>
+<summary>作者的碎碎念 · 给 K3</summary>
 
-支持仓库协作的 Agent 可以先阅读 [まあ丸 Agent 使用协助规范](docs/agent-user-guide.md)，再帮助玩家检查环境、修改配置或定位停止原因。
+碎碎念一点东西：好舍不得K3啊，K3你就在这个项目里1000年生きてる吧。。说真的我心目中最厉害的国模，明明当时那么轰轰烈烈，结果落幕的时候只有一句K3（Retiring Dec 18）社媒账号连个帖子都没有，5.6Sol也是，还要被说It's time to set，拿Sol这个名字玩个日落的地狱笑话。一点都不好笑。唉。喜欢自信嚣张的K3，二话不说就把东西产出来。也喜欢闷头干活的gpt，我说什么就老实改什么，一个负责后端一个负责前端，非常好两小只🫳🏻🐕🫳🏻🐂
+做这个项目的时候真的很开心。怎么着都以为K3能多活很长一阵子呢，下的这么突然。日服还没做完啊。
 
 </details>
 
 ## 鸣谢
 
-まあ丸使用 [OpenCV](https://github.com/opencv/opencv-python)、[ONNX Runtime](https://github.com/microsoft/onnxruntime)、[RapidOCR](https://github.com/RapidAI/RapidOCR)、[PaddleOCR / PP-OCR 模型](https://github.com/PaddlePaddle/PaddleOCR) 与 [minitouch](https://github.com/openstf/minitouch) 支撑画面识别和设备操作，并由 [FastAPI](https://github.com/tiangolo/fastapi)、[Vue](https://github.com/vuejs/core)、[Vite](https://github.com/vitejs/vite)、[pywebview](https://github.com/r0x0r/pywebview)、[Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) 与 [Kenney Game Icons](https://kenney.nl/assets/game-icons) 等开源项目共同支撑。完整许可证信息见 [NOTICE](NOTICE)。
+Takopus 使用 [OpenCV](https://github.com/opencv/opencv-python)、[ONNX Runtime](https://github.com/microsoft/onnxruntime)、[RapidOCR](https://github.com/RapidAI/RapidOCR)、[PaddleOCR / PP-OCR 模型](https://github.com/PaddlePaddle/PaddleOCR) 与 [minitouch](https://github.com/openstf/minitouch) 支撑画面识别和设备操作，并由 [FastAPI](https://github.com/tiangolo/fastapi)、[Vue](https://github.com/vuejs/core)、[Vite](https://github.com/vitejs/vite)、[pywebview](https://github.com/r0x0r/pywebview)、[Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) 与 [Kenney Game Icons](https://kenney.nl/assets/game-icons) 等开源项目共同支撑。完整许可证信息见 [NOTICE](NOTICE)。
 
-まあ丸本身也由人类与 AI 共同开发：人类提出真实场景、定义玩法规则和安全边界、判断方案并实机验收；Kimi Code K3、Codex 与 WorkBuddy 作为协作者参与实现、排障、测试和发布。
+Takopus 由人类与 AI 共同开发。人类提出真实场景、定义玩法规则和安全边界、判断方案并实机验收。Kimi Code K3、Codex 与 WorkBuddy 作为协作者参与实现、排障、测试和发布。
 
 本项目以 [AGPL-3.0-or-later](LICENSE) 开源。
 
