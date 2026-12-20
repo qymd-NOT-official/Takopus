@@ -161,13 +161,16 @@ def test_partial_reuse_only_selects_new_captain(sample, monkeypatch, tmp_path):
     assert calls == [["1"]]
 
 
-def test_same_grade_different_soldiers_is_visible(sample):
+def test_same_grade_ignores_in_battle_counts(sample):
     body, _ = sample
     body["sword"]["7"].update(equip_serial_id1="91", equip_serial_id2="92")
     body["equip"] = {"91": dict(equip_id=15, soldier=15), "92": dict(equip_id=15, soldier=15),
                      "93": dict(equip_id=15, soldier=9), "94": dict(equip_id=15, soldier=10)}
     after = deepcopy(body)
     after["sword"]["7"].update(equip_serial_id1="93", equip_serial_id2="94")
-    assert tr._soldiers(body, "7") == ["15", "15"]
-    assert tr._soldiers(after, "7") == ["9", "10"]
+    snapshot = tr._snapshot(body, order("7"))
+    rec = dict(preset_no=5, preset_name="记录五", party=snapshot)
+    tr.remember("a", 5, rec, snapshot)
+    after["preset"]["5"] = rec
+    assert tr._compatible(after, 5, "a", 4, order("7"))
     assert tr._snapshot(body, order("7")) == tr._snapshot(after, order("7"))

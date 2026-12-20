@@ -260,3 +260,15 @@ def test_injury_icon_boundary(hp, maximum, expected):
 def test_full_health_detail():
     report = game_state.injury_report(team_events(), 1, now=1001)
     assert team_state.injury_detail(report) == "全员满血"
+
+
+@pytest.mark.parametrize("returned_hp,gear", [(45, "777"), (1, None)])
+def test_returned_roster_supersedes_battle_damage_but_keeps_real_heavy_injury(returned_hp, gear):
+    events = team_events() + [battle_result(hp=1, maximum=45, status=3)]
+    assert game_state.injury_report(events, 1, now=1001)["max_injury"] == "重伤"
+    home = team_events(returned_hp)[0]
+    home["payload"]["now_time"] = 1002
+    home["payload"]["sword"]["111"].update(equip_serial_id1=gear, equip_serial_id2=None, equip_serial_id3=None)
+    member = game_state.team_snapshot(events + [home], 1, now=1003).members[0]
+    assert member.injury == (None if returned_hp == 45 else "重伤")
+    assert member.equipment == (bool(gear), False, False)

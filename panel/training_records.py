@@ -179,13 +179,6 @@ def save_training(agent, plan):
     yield from _save(agent, body, plan, quick["slot"], "after")
 
 
-def _soldiers(body, sid):
-    row = body["sword"][sid]
-    return [str(item["soldier"]) for pos in "123"
-            if (item := body.get("equip", {}).get(str(row.get("equip_serial_id" + pos))))
-            and "soldier" in item]
-
-
 def load(agent, plan, n, order, body):
     scope = plan["quick"]["scope"]
     team = plan["team"]
@@ -204,9 +197,3 @@ def load(agent, plan, n, order, body):
     if team_snapshot(live, team) != expected:
         raise FlowAborted(f"记录{n}换队后成员或装备不符，停止换队")
     yield f"[带练] 已使用记录{n}，已核对队员、刀装种类和品级"
-    for slot, sid in order.items():
-        if sid:
-            before, after = _soldiers(body, sid), _soldiers(live, sid)
-            if before and after and before != after:
-                yield f"[带练] {slot}号位同款刀装重新分配，兵力 {'、'.join(before)} → {'、'.join(after)}"
-    return True

@@ -54,7 +54,7 @@ def test_partial_and_scarce_inventory(four):
     swords, items = four
     swords["1"]["equip_serial_id1"] = "90"
     swords["other"] = member(9, 91)
-    stock = [gear(90, 109), gear(91, 12), gear(92, 12, 0), gear(93, 9), gear(93, 9),
+    stock = [gear(90, 109), gear(91, 12), gear(93, 9), gear(93, 9),
              gear(94, 109), gear(95, 130)]
     actions, missing, notes = plan_gear(swords, stock, ["1"], ["1"], DAY)
     assert len(actions) == 1 and actions[0].position == 2
@@ -171,3 +171,11 @@ def test_archive_ignores_partial_party_snapshot(four, tmp_path):
     db.close()
     assert lineup_equipment.archived_equipment(dict(complete_at=20, swords=four[0]), path) == [gear(1, 6)]
     assert lineup_equipment.archived_equipment(dict(complete_at=30, swords=four[0]), path) is None
+
+
+@pytest.mark.parametrize("soldier", [0, 1, 10, 12, None])
+def test_available_inventory_does_not_depend_on_battle_count(four, soldier):
+    swords, _ = four
+    actions, missing, _ = plan_gear(swords, [gear(91, 12, soldier)], ["1"], ["1"], DAY)
+    assert [a.name for a in actions] == ["重步兵·特上"]
+    assert len(missing) == 2

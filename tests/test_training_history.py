@@ -73,3 +73,13 @@ def test_damage_on_early_battle_and_retreat():
         assert not run["clean"] and run["completed"] == (events is rows)
         assert run["members"][-1]["damage"] == 1
         assert run["members"][-1]["troop_loss"] == 4
+
+
+@pytest.mark.parametrize("remaining,clean", [(6, True), (1, True), (0, False)])
+def test_only_destroyed_troop_breaks_clean_streak(remaining, clean):
+    rows = sortie()
+    member = rows[-1]["payload"]["result"]["player"]["party"]["slot"]["6"]
+    member["soldier2"] = remaining
+    receipt, = receipts(rows)
+    assert receipt["payload"]["clean"] is clean
+    assert receipt["payload"]["members"][-1]["troop_loss"] == 6 - remaining

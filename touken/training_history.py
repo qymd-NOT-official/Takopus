@@ -51,7 +51,10 @@ def _battle(run, body):
                 initial = _positive(start[f"init_soldier{i}"])
                 remaining = int(finish[f"soldier{i}"]) if int(finish[f"equip_id{i}"] or 0) == equip else 0
                 m["troop_loss"] += max(0, initial - remaining)
-        if m["damage"] or m["troop_loss"]:
+                # 异去局内掉兵仍作战况记录，只有整件损毁才打断无损周回。
+                if remaining <= 0:
+                    run["clean"] = False
+        if m["damage"]:
             run["clean"] = False
     if len({m["serial"] for m in members}) != 6:
         raise ValueError

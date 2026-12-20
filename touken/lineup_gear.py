@@ -45,14 +45,14 @@ def _assets(swords, equipment):
         number = str(item.get("equip_id"))
         if not sid.isdecimal() or sid == "0" or sid in names or not number.isdecimal():
             continue
-        kind, name = EQUIPMENT_NAMES.get(int(number), (None, None))
+        _, name = EQUIPMENT_NAMES.get(int(number), (None, None))
         if not name:
             continue
         names[sid] = name
         if sid in used or item.get("sword_serial_id") not in _EMPTY:
             continue
-        if kind == "horse" or (str(item.get("soldier")).isdecimal() and int(item["soldier"]) > 0):
-            stock[name] += 1
+        # 局外以库存中仍存在的空闲实例为准，soldier 可能残留上次战斗的兵力。
+        stock[name] += 1
     return names, stock
 
 

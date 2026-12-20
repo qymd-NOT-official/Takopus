@@ -169,7 +169,7 @@ async function start() {
               <input v-model="choices.trainRecords" type="checkbox" :value="n" :disabled="busy || held" /> 记录{{ n }}
             </label>
           </div>
-          <small>只用空位或麻麻露保存的记录。选一个存练级队，选多个时最小编号备份原队。玩家改过的记录会跳过。使用记录可能换成同品级、兵力不同的刀装。取消勾选不清空游戏记录。</small>
+          <small>只用空位或麻麻露保存的记录。选一个存练级队，选多个时最小编号备份原队。玩家改过的记录会跳过。取消勾选不清空游戏记录。</small>
         </details>
         <div v-if="selected && plan?.releaseOption" class="note">
           <label class="horses">
