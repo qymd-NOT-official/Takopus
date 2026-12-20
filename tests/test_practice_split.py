@@ -203,13 +203,36 @@ def test_judge_full_team_without_extreme():
 
 # ========== 软弱评分 ==========
 
-def test_strength_key_prefers_fewer_members_then_extreme_then_level():
+def test_plain_full_team_before_five_extreme_shorts():
+    shorts = _opponent([_member(type="短刀", mobility=125, level=99) for _ in range(5)])
+    plain = _opponent([_member(level=1) for _ in range(6)])
+    host = PracticeHost(opponents={0: shorts, 1: plain})
+    messages = run(host, dry_run=False, max_wins=1)
+    assert [row for _, row in host.fight_calls] == [1]
+    assert any("检测到5把极短" in m for m in messages)
+
+
+def test_hakusan_unconfirmed_on_screen_and_extreme_on_recheck():
+    h = _member(id="touken_164_hakusan_yoshimitsu", name="白山吉光", type="剣")
+    host = PracticeHost(opponents={
+        0: _opponent([h], source="screen"),
+        1: [_opponent([dict(h, extreme=False)]), _opponent([dict(h, extreme=True)])],
+    })
+    messages = run(host, dry_run=False, max_wins=1)
+    assert any("白山吉光形态未确认" in m for m in messages)
+    assert host.inspects == [0, 1, 1]
+    assert not host.fight_calls
+
+
+def test_priority_preserves_solo_and_equal_size_order():
     host = PracticeHost()
     solo = host._strength_key([_member(level=99)])
     full_plain = host._strength_key([_member(level=10) for _ in range(6)])
     full_extreme = host._strength_key(
         [_member() for _ in range(5)] + [_member(type="短刀", mobility=120, level=80)])
-    assert solo < full_plain < full_extreme
+    assert host._priority(solo) < host._priority(full_plain) < host._priority(full_extreme)
+    solo_short = host._strength_key([_member(type="短刀", mobility=125, level=99)])
+    assert host._priority(solo_short) < host._priority(full_plain)
 
 
 def test_score_text_readable():

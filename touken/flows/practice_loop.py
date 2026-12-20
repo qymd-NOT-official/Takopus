@@ -2,8 +2,7 @@
 """演练（演习场）的公共循环（与服务器无关）。
 
 循环只负责编排与决策：导航 → 已有胜场统计 → 获取扫描顺序 →
-逐个认对手 → _judge 判定 → 软弱评分排序 → 挑软的捏。丙子椒林剑硬躲、
-短刀机动读不出当极短、不满编是好心人这些规矩是游戏机制，两服共用；
+逐个认对手 → _judge 判定 → 软弱评分排序 → 挑软的捏。两服共用避战偏好，
 刀种名「短刀」等汉字与游戏内部 ID 两服通用，留在本层。
 
 画面识别、点击、导航、配置和数据通道全是宿主画面适配层的钩子（国服
@@ -14,6 +13,7 @@ from __future__ import annotations
 from .report_judge import Verdict
 
 _HEISHI_ID = "touken_208_heishi_shourinken"  # 丙子椒林剑
+_HAKUSAN_ID = "touken_164_hakusan_yoshimitsu"
 
 
 class PracticeLoopMixin:
@@ -91,7 +91,7 @@ class PracticeLoopMixin:
                 yield f"[演练]   软弱评分：{self._score_text(score)}"
             self._back_to_list()
 
-        candidates.sort(key=lambda item: item[0])
+        candidates.sort(key=lambda item: self._priority(item[0]))
         yield "[演练] 推荐挑战顺序：" + (", ".join(
             f"对手{row + 1}({self._score_text(score)})"
             for score, row, _ in candidates
@@ -150,7 +150,10 @@ class PracticeLoopMixin:
         dodge = []
         for m in members:
             if m["id"] == _HEISHI_ID:
-                dodge.append(f"有丙子椒林剑（第1出手无效，无解）")
+                dodge.append("有丙子椒林剑，避开")
+            if m["id"] == _HAKUSAN_ID and m.get("extreme") is not False:
+                dodge.append("有白山吉光·极，避开" if m.get("extreme")
+                             else "白山吉光形态未确认，避开")
             if m["type"] == "短刀":
                 mob = m.get("mobility")
                 if mob is None and "extreme" not in m:
@@ -162,21 +165,17 @@ class PracticeLoopMixin:
             return "躲", list(dict.fromkeys(dodge))
 
         reasons = []
-        if len(members) < 6:
+        extreme_count = self._strength_key(members)[1]
+        if extreme_count:
+            reasons.append(f"{len(members)}人，检测到{extreme_count}把极短，加入候选后统一比强度")
+        elif len(members) < 6:
             reasons.append(f"只配了{len(members)}人，好心人")
         else:
-            extreme_count = sum(
-                1 for m in members
-                if m.get("type") == "短刀" and m.get("extreme", (m.get("mobility") or 0) >= 100)
-            )
-            reasons.append(
-                f"满编队，检测到{extreme_count}把极短，加入候选后统一比强度"
-                if extreme_count else "满编但无极短无丙子，可以打"
-            )
+            reasons.append("满编但无极短无丙子，可以打")
         return "打", reasons
 
     def _strength_key(self, members: list):
-        """数值越小越值得打：人数 → 极短威胁 → 全队平均等级。"""
+        """供日志展示的原始人数、极短威胁和全队平均等级。"""
         levels = [m["level"] for m in members if m.get("level") is not None]
         average_level = (sum(levels) / len(levels)) if levels else 999.0
         extreme = [m for m in members
@@ -185,6 +184,13 @@ class PracticeLoopMixin:
         strongest_level = max((m.get("level") or 999 for m in extreme), default=0)
         return (len(members), len(extreme), strongest_mobility,
                 strongest_level, round(average_level, 1))
+
+    @staticmethod
+    def _priority(score):
+        # 排序经验值：每振极短额外算一人，同分优先极短少的队。
+        # 保留单骑优先于普通满队，同时避免五极短因缺一人排在六普刀前。
+        count, extreme, mobility, level, average = score
+        return (count + extreme, extreme, mobility, level, average)
 
     @staticmethod
     def _score_text(score) -> str:

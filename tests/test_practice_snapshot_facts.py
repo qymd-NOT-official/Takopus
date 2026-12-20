@@ -85,6 +85,15 @@ def offer():
             "enemy_sword": {"1": {"sword_id": 118, "level": 90, "mobile": 40}}}
 
 
+@pytest.mark.parametrize("sword_id,decision", [(164, "打"), (165, "躲")])
+def test_hakusan_form_from_offer(sword_id, decision):
+    body = offer()
+    body["enemy_sword"]["1"]["sword_id"] = sword_id
+    members = gs.practice_members(body)
+    assert members[0]["name"] == "白山吉光"
+    assert PracticeMixin()._judge(members)[0] == decision
+
+
 def test_member_count_uses_slots_and_form_uses_identity_not_mobility(monkeypatch):
     from touken import sword_db
     monkeypatch.setattr(sword_db, "find_game_sword", lambda _: ("known", {"name": "测试刀", "type": "短刀"}, "kiwame"))
