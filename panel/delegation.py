@@ -166,6 +166,9 @@ def build(options, *, approved=None):
                       map_no=number("map", 4, 4), runs=number("loops", 1))
         battles.append({"type": "sortie", "params": params})
         details["training"].append(f"合战场 {params['chapter']}-{params['map_no']} · {reserve(params)} · {params['runs']} 圈")
+        if approved is None:
+            from .formation_preview import training_advice
+            details["training"].extend(training_advice(params))
     if "expedition" in goals:
         schedule = scheduler.load_config()
         values = expedition_snapshot(schedule, saved.get("sakura", {}))

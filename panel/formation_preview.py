@@ -17,6 +17,85 @@ from touken.team_state import tactical_roles
 from .activity_automation import PROFILES, _number, troop_capacity
 
 
+def training_advice(params):
+    """只读上次同步的指定队。预览不参与委托签名，不给执行器写选队结果。"""
+    from touken import game_sword_archive
+    from touken.injury_recovery import protected_injuries
+    from touken.runtime_paths import CONFIG_PATH
+    from touken.team_state import injury_reaches_threshold
+
+    state = game_sword_archive.read_archive(None) or {}
+    team = str(params["team_no"])
+    formation = state.get("formation")
+    teams = formation.get("teams") if isinstance(formation, dict) else None
+    party = teams.get(team) if isinstance(teams, dict) else None
+    slots = party.get("slots") if isinstance(party, dict) else None
+    if not isinstance(slots, dict) or not slots:
+        return ["暂无这支队的编队记录，出阵前再确认。"]
+    if party.get("home") is False:
+        return [f"上次同步 · 部队{team}不在本丸，开工时再确认。"]
+
+    members, learners, injuries, tired = [], [], [], []
+    seen = set()
+    for slot in "123456":
+        serial = str(slots.get(slot) or "")
+        row = state["swords"].get(serial)
+        if not row or serial in seen:
+            continue
+        seen.add(serial)
+        found = sword_db.find_game_sword(_number(row.get("sword_id")))
+        level = _number(row.get("level"))
+        hp, maximum = _number(row.get("hp"), -1), _number(row.get("hp_max"))
+        if not found or not level or not 0 <= hp <= maximum or not maximum:
+            continue
+        _, info, form = found
+        name = info.get("name_zh") or info["name"]
+        label = name + ("·极" if form == "kiwame" else "")
+        fatigue = _number(row.get("fatigue"), -1)
+        injury = youzu_log.injury_tier(hp, maximum)
+        members.append(dict(type=info["type"], form=form, level=level, fatigue=fatigue, injury=injury))
+        if level < 99:
+            learners.append(f"{slot}位{label} {level}级")
+        if injury:
+            injuries.append((label, injury))
+        if 0 <= fatigue < 20:
+            tired.append(label)
+    notes = []
+    limit = params.get("repair_threshold") or "light"
+    reached = [(name, injury) for name, injury in injuries if injury_reaches_threshold(injury, limit)]
+    if reached:
+        text = "、".join(f"{name}（{injury}）" for name, injury in reached) + "已达到伤停条件"
+        if params.get("repair_on_injury") in ("continue", "repair_stop"):
+            try:
+                config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+                blocked = protected_injuries(reached, limit, config.get("repair", {}).get("blacklist", []))
+                if blocked:
+                    text += "，" + ("全部" if len(blocked) == len(reached) else "、".join(blocked)) + "在手入黑名单"
+            except (OSError, ValueError, TypeError, AttributeError):
+                text += "，手入名单待核对"
+        notes.append(text)
+    elif injuries:
+        threshold = {"medium": "中伤", "heavy": "重伤"}.get(limit, "轻伤")
+        notes.append("、".join(f"{name}（{injury}）" for name, injury in injuries)
+                     + f"，未到{threshold}停止线")
+    if tired:
+        notes.append("气力不足 20 · " + "、".join(tired))
+    if learners:
+        notes.append("六振都未满级" if len(learners) == 6 else "未满级 · " + "、".join(learners))
+    elif len(members) == 6:
+        notes.append("六振都已满级，想练级可换一队")
+    if len(members) != 6:
+        notes.append("未确认完整六振，暂不估带练人数")
+    elif learners and not reached and not tired:
+        key = f"map-{params['chapter']}-{params['map_no']}"
+        entry = next((e for e in event_briefing.load_guide()["entries"] if e["id"] == key), None)
+        if entry:
+            notes.append(carry_advice(Battlefield.from_event(entry), members, current=True,
+                                      fast_spear=entry.get("enemy_fast_spear"), check_kebi=key != "map-1-1"))
+    notes[0] = "上次同步 · " + notes[0]
+    return notes
+
+
 def flower_advice(params):
     """按档案核对控花位。不给执行参数写入推测的成员或刀装。"""
     from touken import game_sword_archive

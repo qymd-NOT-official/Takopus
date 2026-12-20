@@ -23,7 +23,7 @@ def _shortfall(field, row, target):
     return None
 
 
-def carry_advice(field, members, *, fast_spear=False, check_kebi=False, history=False):
+def carry_advice(field, members, *, fast_spear=False, check_kebi=False, history=False, current=False):
     """仅估当前六振中能留下的护卫数。老板按零输出算，不拿平均等级抵消短板。"""
     if not field.difficulty or not field.time or not field.place:
         return "战场难度、时间或场景不全，暂不估带练人数。"
@@ -32,6 +32,10 @@ def carry_advice(field, members, *, fast_spear=False, check_kebi=False, history=
     target = LEVELS.get(field.difficulty + 1)
     if not target:
         return "没有更高一档的护卫参考等级，带练余力待实战确认。"
+    # 低难图只列初姿。极化护卫可用更高难度已有的首档参考，不能反向推算初姿。
+    if "kiwame" not in target and any(m["form"] == "kiwame" for m in members):
+        target = {**target, "kiwame": next(v["kiwame"] for d, v in sorted(LEVELS.items())
+                                           if d > field.difficulty and "kiwame" in v)}
     checks = [(_shortfall(field, m, target), m) for m in members]
     reasons = Counter(reason for reason, _ in checks)
     flowering = sum(m["fatigue"] >= 50 for reason, m in checks if not reason)
@@ -44,7 +48,23 @@ def carry_advice(field, members, *, fast_spear=False, check_kebi=False, history=
     if limit > 1 and flowering < 6 - limit:
         limit = 1
     minimum = 6 - limit
-    text = f"带练试算 · 难度{field.difficulty}，护卫按高一档（{grades}）估，候选中有{count}振符合"
+    if current:
+        gap = max(0, minimum - count)
+        note = f"带练试算 · {count} 振可当护卫"
+        if gap:
+            note += f"，还差 {gap} 振"
+        elif count == minimum:
+            note += "，刚好够用，不建议再加人"
+        else:
+            note += f"，建议至少留 {minimum} 振，还可腾出 {count - minimum} 个位置"
+        if reasons:
+            note += "（" + "、".join(f"{n}振{r}" for r, n in reasons.items()) + "）"
+        if fast_spear:
+            note += "。有高速枪，先核对机动"
+        if check_kebi:
+            note += "。若已开检非违使，慎带低练刀"
+        return note
+    text = f"带练试算 · 难度{field.difficulty}，护卫按更高档（{grades}）估，候选中有{count}振符合"
     if reasons:
         text += "，另有" + "、".join(f"{n}振{reason}" for reason, n in reasons.items())
     text += "。"
