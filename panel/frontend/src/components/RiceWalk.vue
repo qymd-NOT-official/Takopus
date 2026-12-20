@@ -25,11 +25,7 @@ defineProps<{ octopus: boolean }>()
       <svg v-if="octopus" viewBox="0 0 32 26" shape-rendering="crispEdges">
         <path d="M13 6h6v1h1v1h1v1h1v2h1v1h1v2h1v2h1v4h-1v1h-1v1H8v-1H7v-1H6v-4h1v-2h1v-2h1v-1h1V9h1V8h1V7h1Z"/>
         <path fill="#172421" d="M11 14h2v2h-2zM19 14h2v2h-2z"/>
-        <g class="features">
-          <path fill="#ffb797" d="M9 16h3v1H9zM20 16h3v1h-3zM12 10h2v1h-2zM14 9h2v1h-2z"/>
-          <path fill="#ffab87" d="M15 16h2v1h1v2h-1v1h-2v-1h-1v-2h1Z"/>
-          <path fill="#822f32" d="M15 17h2v2h-2z"/>
-        </g>
+        <path class="features" fill="#ffb797" d="M9 16h3v1H9zM20 16h3v1h-3zM12 10h2v1h-2zM14 9h2v1h-2z"/>
         <rect class="nori" fill="#476158" x="13" y="17" width="6" height="5"/>
       </svg>
       <slot v-else />
