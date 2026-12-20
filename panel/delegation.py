@@ -160,6 +160,7 @@ def build(options, *, approved=None):
     elif count:
         warnings.append("暂时无法确认唯一可跑的活动。" +
                         ("请先取消活动勾选。" if "event" in goals else "日课会略过活动。"))
+    release = {"approved": options.get("releaseBench")}
     if "training" in goals:
         params = scheduled_gameplay.merged_params("sortie", saved.get("sortie", {}))
         params.update(team_no=number("team", 3, 5), chapter=number("chapter", 1, 8),
@@ -173,7 +174,8 @@ def build(options, *, approved=None):
                 busy = reservations | ({1} if event and count and event[0] == "hyakki" else set())
                 recommendation, notes = recommend(
                     targets, busy, auto_equip=params.get("auto_equip", True) in (True, "true", "1", "on", "yes"),
-                    horses=options.get("trainHorses") is True, gear_details=details.setdefault("equipment", []))
+                    horses=options.get("trainHorses") is True, gear_details=details.setdefault("equipment", []),
+                    release=release)
                 params.update(recommendation)
             except ValueError as exc:
                 blocked = True
@@ -226,6 +228,7 @@ def build(options, *, approved=None):
                       target=target if total else (6 if daily and can_total else None))
     signature = _digest([preset, identities, options, limits])
     return preset, dict(signature=signature, details=details, warnings=warnings,
+                        releaseOption=release.get("option"),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,
                         eventName=event_name, osaka=bool(event and event[0] == "osaka"),
                         ready=not blocked and bool(goals) and ("event" not in goals or bool(event)))

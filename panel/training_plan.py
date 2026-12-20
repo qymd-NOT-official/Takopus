@@ -7,7 +7,7 @@ from touken.carry_advice import guard_assessment
 from touken.expedition_sakura import fresh_body_stream
 from touken.flow_control import FlowAborted
 
-from . import activity_automation as loan, lineup_equipment, scheduler
+from . import activity_automation as loan, bench_troops, lineup_equipment, scheduler
 from .activity_automation import _number
 
 
@@ -76,7 +76,7 @@ def _fits(entry, learners, escorts):
     return grades, flowers
 
 
-def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None):
+def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None, release=None):
     if (not isinstance(ids, list) or not 1 <= len(ids) <= 3
             or not all(isinstance(s, str) and s.isdecimal() for s in ids) or len(set(ids)) != len(ids)):
         raise ValueError("请选择一到三振不同的刀")
@@ -139,14 +139,27 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
              "、".join(m["label"] for m in escorts),
              ("临时换人 · " + "、".join(changes) + "，结束后归还") if changes else "沿用原队，无需换人",
              "请确认地图已开放、检非违使情况和刀装。点名练级不轮换队长，达到伤停条件就停。"]
+    release_key = None
     if auto_equip:
+        if score[0] and release is not None:
+            choice = bench_troops.option(state["swords"], {k: v["slots"] for k, v in teams.items()},
+                                         stock, after, ids, entry, horses)
+            if choice:
+                impact, proposed = choice
+                release["option"] = impact
+                if release.get("approved") == impact["key"]:
+                    release_key = impact["key"]
+                    gear = proposed
+                    gear_summary = (f"库存仍不足时解除队外 {impact['swords']} 振的全部 {impact['count']} 件刀装"
+                                    f"（{impact['names']}）")
         if gear_details is not None:
             gear_details.extend(gear)
         notes.append(f"整备 · {gear_summary}。按开工库存补空格，新装备留在刀上。")
     else:
         notes.append("合战场自动补装已关闭，沿用现有装备。")
     return dict(team_no=team, chapter=entry["chapter"], map_no=entry["map_no"],
-                training_party=dict(before=before, after=after, targets=ids, horses=horses and auto_equip),
+                training_party=dict(before=before, after=after, targets=ids, horses=horses and auto_equip,
+                                    release=release_key),
                 rotate_captain=False, repair_on_injury="stop", stop_on_fatigue=True), notes
 
 
@@ -182,6 +195,9 @@ def run(agent, path, params, dispatch):
                        "练级", "按本次点名练级")
     if not plan:
         raise FlowAborted("无法核对换入或归还的刀剑身份，未出阵")
+
+    if expected.get("release") and params.get("auto_equip", True) in (True, "true", "1", "yes", "on"):
+        body = yield from bench_troops.recover(agent, body, parties, list(after.values()), expected, entry)
 
     def sortie(script, host, settings, config_path):
         if settings.get("auto_equip", True) in (True, "true", "1", "yes", "on"):

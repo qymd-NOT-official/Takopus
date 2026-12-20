@@ -135,3 +135,36 @@ def test_dispatch_and_recovery(state, change, monkeypatch):
         with pytest.raises(FlowAborted):
             list(job)
         assert not calls
+
+
+def test_release_only_when_needed_and_approved_for_exact_batch(state, monkeypatch):
+    teams = state["formation"]["teams"]
+    for n in "1245":
+        teams[n] = dict(home=True, slots=dict.fromkeys("123456"))
+    stock = []
+    for sid, row in state["swords"].items():
+        for i in range(1, 4):
+            item = None
+            if (int(sid) <= 6 and i <= 2 and (sid, i) != ("5", 2)) or (sid == "7" and i == 1):
+                item = sid + str(i)
+                stock.append(dict(serial_id=item, equip_id="30", soldier=6))
+            row[f"equip_serial_id{i}"] = item
+    monkeypatch.setattr(training.lineup_equipment, "archived_equipment", lambda _: stock)
+    opts = dict(goals=["training"], trainIds=["5"])
+    plan, preview = delegation.build(opts)
+    impact = preview["releaseOption"]
+    assert impact["swords"] == impact["count"] == 1
+    assert plan["nodes"][-2]["params"]["training_party"]["release"] is None
+    opts["releaseBench"] = impact["key"]
+    def approved():
+        return delegation.build(opts)[0]["nodes"][-2]["params"]["training_party"]["release"]
+    assert approved() == impact["key"]
+    swords = state["swords"]
+    swords["8"]["equip_serial_id1"], swords["7"]["equip_serial_id1"] = "71", None
+    assert approved() is None
+    assert delegation.build(dict(opts, trainIds=["8"]))[1]["releaseOption"] is None
+    stock.append(dict(serial_id="100", equip_id="12", soldier=8))
+    assert delegation.build(opts)[1]["releaseOption"] is None
+    stock.pop()
+    teams.pop("5")
+    assert delegation.build(opts)[1]["releaseOption"] is None

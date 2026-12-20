@@ -46,6 +46,7 @@ export const api = {
   }>>('/api/delegation/training-targets'),
   delegatePreview: (options: ScriptParams) => request<{
     ready: boolean; signature: string; eventName: string; osaka: boolean
+    releaseOption?: { key: string; count: number; swords: number; names: string } | null
     canTotal: boolean; todayTarget: number | null
     choreNotes: string[]
     limits: Record<string, unknown>

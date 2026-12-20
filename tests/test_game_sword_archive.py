@@ -311,3 +311,12 @@ def test_legacy_rows_without_training_fields_pass_null_not_zero(tmp_path):
                     "mobile_up", "back_up", "scout_up", "hide_up"):
             assert target[key] is None
 
+
+
+def test_remove_type_refreshes_equipment_only_with_complete_roster():
+    rows = {"1": dict(sword(1), equip_serial_id1=None)}
+    before = full(sword(1), sword(2))
+    partial = event("/equip/removetype", {"sword": rows}, 1)
+    assert update_archive([before, partial]) == update_archive([before])
+    complete = event("/equip/removetype", {"sword": {**rows, "2": sword(2)}}, 2)
+    assert update_archive([before, complete])["swords"]["1"]["equip_serial_id1"] is None

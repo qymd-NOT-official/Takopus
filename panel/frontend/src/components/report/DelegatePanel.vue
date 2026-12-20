@@ -10,7 +10,7 @@ const host = inject<{
 const names = { daily: '日课', event: '活动', training: '练级', expedition: '远征' }
 type Goal = keyof typeof names
 const focus = ref<Goal>('daily')
-const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, yosariTeam: null as number | null, team: 3, trainIds: [] as string[], trainHorses: false, chapter: 1, map: 4, floor: 1 })
+const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, yosariTeam: null as number | null, team: 3, trainIds: [] as string[], trainHorses: false, releaseBench: '', chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
 const busy = ref(false)
 const loading = ref(false)
@@ -37,13 +37,19 @@ async function refresh() {
   notice.value = ''
   try {
     const preview = await api.delegatePreview(choices)
-    if (current === revision) plan.value = preview
+    if (current === revision) {
+      plan.value = preview
+      if (choices.releaseBench !== preview.releaseOption?.key) choices.releaseBench = ''
+    }
   } catch (err) {
     if (current === revision) notice.value = String(err instanceof Error ? err.message : err)
   } finally {
     if (current === revision) loading.value = false
   }
 }
+watch([() => choices.trainIds.join(','), () => choices.goals.includes('training')], () => {
+  choices.releaseBench = ''
+})
 watch([choices, host.enabled], refresh, { immediate: true, deep: true })
 watch(host.running, running => { if (!running) refresh() })
 async function start() {
@@ -53,6 +59,7 @@ async function start() {
   try {
     const result = await api.run('workflow', { workflow_id: 'builtin-delegation', choices, signature: plan.value.signature, limits: plan.value.limits })
     if (!result.ok) throw new Error('未能启动委托')
+    choices.releaseBench = ''
     await host.pollStatus()
   } catch (err) {
     notice.value = err instanceof Error ? err.message : '未确认委托状态，请刷新'
@@ -144,6 +151,15 @@ async function start() {
         <label>章节 <select v-model="choices.chapter"><option v-for="n in 8" :key="n" :value="n">{{ n }}</option></select></label>
         <label>地图 <select v-model="choices.map"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select></label>
         </template>
+        <div v-if="selected && plan?.releaseOption" class="note">
+          <label class="horses">
+            <input v-model="choices.releaseBench" type="checkbox" :true-value="plan.releaseOption.key"
+                   false-value="" :disabled="busy || loading" />
+            仅本次，库存不足时解除部队以外的全部刀装
+          </label>
+          <small>影响队外 {{ plan.releaseOption.swords }} 振，共 {{ plan.releaseOption.count }} 件，{{ plan.releaseOption.names }}。
+            不动五队、马匹、御守和宝物。剩余刀装留在库存。</small>
+        </div>
         <label>刷 <input v-model.number="choices.loops" type="number" min="1" max="99" /> 圈</label>
       </template>
       <p v-if="focus === 'expedition'">开工先收一次归来奖励。只派常用安排中已启用的队伍，避开演练、出阵和自动排班占用的队伍。</p>

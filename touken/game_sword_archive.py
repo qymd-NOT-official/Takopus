@@ -71,7 +71,7 @@ def _update_formation(state, endpoint, payload, ts):
     formation = state.get("formation")
     parties = (payload if endpoint == "/party/setsword" else payload.get("party"))
     if not isinstance(parties, dict) or endpoint not in {
-            "/party/list", "/sally", "/party/setsword", "/party/dissolution",
+            "/party/list", "/equip/removetype", "/sally", "/party/setsword", "/party/dissolution",
             "/home/situation", "/conquest", "/conquest/start", "/conquest/complete"}:
         return
     teams = {}
@@ -89,7 +89,7 @@ def _update_formation(state, endpoint, payload, ts):
             if raw is None or (serial is not None and serial >= 0):
                 slots[position] = serial or None
         teams[number] = (slots, party.get("status"))
-    if (endpoint == "/party/list" and "1" in teams
+    if (endpoint in ("/party/list", "/equip/removetype") and "1" in teams
             and all(len(slots) == 6 for slots, _ in teams.values())
             and ts > (formation or {}).get("observed_at", 0)):
         previous = (formation or {}).get("teams", {})
@@ -162,6 +162,10 @@ def update_archive(events, previous=None):
         ts = _event_epoch(event)
         if not ts:
             continue
+        if endpoint == "/equip/removetype" and (
+                str(p.get("status")) != "0" or not isinstance(p.get("sword"), dict)
+                or set(p["sword"]) != set(state.get("swords", {}))):
+            continue
         if str(p.get("status")) == "0":
             _update_formation(state, endpoint, p, ts)
         if request and state.get("complete_at"):
@@ -199,7 +203,7 @@ def update_archive(events, previous=None):
                     if old is not None and ts > old.get("observed_at", 0):
                         old.update(update, observed_at=ts)
                 state["updated_at"] = max(ts, state.get("updated_at") or state["complete_at"])
-        if endpoint == "/party/list" and "sword" in p:
+        if endpoint in ("/party/list", "/equip/removetype") and "sword" in p:
             rows = _valid_rows(p["sword"])
             if rows is None or ts < (state.get("complete_at") or 0):
                 continue

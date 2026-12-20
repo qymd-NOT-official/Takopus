@@ -888,7 +888,7 @@ def build_ledger(events: list[dict]) -> dict:
             for entry in payload["receive"].values():
                 if isinstance(entry, dict) and entry.get("serial_id") is not None:
                     inbox_entries[str(entry["serial_id"])] = entry
-        if ev["endpoint"] in ("/party/list", "/sally"):
+        if ev["endpoint"] in ("/party/list", "/equip/removetype", "/sally"):
             fields = {"equip": ("serial_id", "equip_id", "soldier"),
                       "artifact": ("serial_id", "artifact_id", "level", "usage_score", "equip_sword_serial_id"),
                       "sword": ("serial_id", "sword_id", "equip_serial_id1", "equip_serial_id2", "equip_serial_id3", "horse_serial_id", "item_id", "artifact_serial_id1", "artifact_serial_id2")}
