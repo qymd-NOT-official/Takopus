@@ -10,7 +10,7 @@ const host = inject<{
 const names = { daily: '日课', event: '活动', training: '练级', expedition: '远征' }
 type Goal = keyof typeof names
 const focus = ref<Goal>('daily')
-const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, yosariTeam: null as number | null, team: 3, trainIds: [] as string[], chapter: 1, map: 4, floor: 1 })
+const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, yosariTeam: null as number | null, team: 3, trainIds: [] as string[], trainHorses: false, chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
 const busy = ref(false)
 const loading = ref(false)
@@ -135,7 +135,10 @@ async function start() {
       </template>
       <template v-if="focus === 'training'">
         <TrainingPicker v-model="choices.trainIds" :disabled="busy" />
-        <template v-if="!choices.trainIds.length">
+        <label v-if="choices.trainIds.length" class="horses">
+          <input v-model="choices.trainHorses" type="checkbox" :disabled="busy" /> 自动补装时给护卫配空闲快马
+        </label>
+        <template v-else>
         <p>用当前部队刷合战场，伤势和疲劳按合战场设置处理。</p>
         <label>部队 <select v-model="choices.team"><option v-for="n in 5" :key="n" :value="n">{{ n }}</option></select></label>
         <label>章节 <select v-model="choices.chapter"><option v-for="n in 8" :key="n" :value="n">{{ n }}</option></select></label>
@@ -152,6 +155,10 @@ async function start() {
         </li>
       </ol>
       <p v-else-if="!selected">勾选「{{ names[focus] }}」即可加入本次委托。</p>
+      <details v-if="focus === 'training' && selected && plan?.details.equipment?.length" class="gear">
+        <summary>查看每振刀装和马匹</summary>
+        <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
+      </details>
       <div v-if="plan?.details.event.length && focus === 'daily'">{{ plan.details.event[0] }} · 不买票</div>
       <p v-if="choices.goals.includes('daily') || choices.goals.includes('event')" class="note">本次出阵只用现有手形或令牌。活动按玩法设置出阵，不执行日课里的自动编队。</p>
 
@@ -196,7 +203,10 @@ async function start() {
 .main-plan input,.main-plan select { font:inherit; color:inherit; background:white; width:62px; padding:5px; border:1px solid #bdcdb8; border-radius:6px }
 .main-plan .note,.warn:not(:empty) { padding:12px; background:#f5f6ed; border-radius:9px; margin:12px 0 0; font-size:13px }
 .warn:not(:empty) { grid-column:1/-1; background:#fff2d9; color:#825126; margin:0 }
-.main-plan select.team { width:auto }
+.main-plan select.team,.main-plan .horses input { width:auto }
+.gear { font-size:14px; line-height:1.6; overflow-wrap:anywhere }
+.gear summary { cursor:pointer; font-weight:700; padding:8px 0 }
+.gear div { padding:6px 0; border-top:1px solid #dee6d9 }
 @media(max-width:800px) {
   .delegate { grid-template-columns:1fr; gap:10px }
   .garden,.list small { display:none }

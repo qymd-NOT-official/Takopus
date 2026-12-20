@@ -373,7 +373,14 @@ def run(agent, params, config_path, dispatch, load_calendar):
         if missing:
             yield f"{_PREFIX} {'、'.join(missing)}刀装有空位，出阵前用库存补齐"
     yield f"{_PREFIX} {event['name']}使用部队{team}，只打一局"
-    yield from execute_lineup(agent, plan, dispatch, script, {**activity_params, "team_no": team}, config_path)
+
+    def prepared_dispatch(kind, host, settings, path):
+        if settings.get("auto_equip") or (kind == "edocastle" and host.config.get(kind, {}).get("auto_equip")):
+            from .lineup_equipment import prepare
+            yield from prepare(host, plan, body, event)
+        yield from dispatch(kind, host, settings, path)
+
+    yield from execute_lineup(agent, plan, prepared_dispatch, script, {**activity_params, "team_no": team}, config_path)
 
 
 def execute_lineup(agent, plan, dispatch, script, settings, config_path):

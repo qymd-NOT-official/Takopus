@@ -133,7 +133,6 @@ class SortieLoopMixin:
 
         loop_no = 1
         map_page_ready = False
-        record_saved = False
         self._map_miss_count = 0
         loop_attempts = {}  # 圈序号 → 已出发次数（中断后重试同一圈会再 +1）
         # 蹲点模式（MAAMARU_YOSARI_WATCH=1）：异去行军每一帧存盘，
@@ -142,8 +141,7 @@ class SortieLoopMixin:
         watch_seq = 0
         # 碎片库存差分：每圈结束开弹窗读一次所持数，与上次读数对比得收益。
         frag_inv = None
-        # 刀装恢复与伤势处理是两项独立决策：是否保存/使用记录一只看
-        # auto_equip；若先检测到伤势，仍按 injury_action 处理并停止或续跑。
+        # 合战场、异去仅补库存空格，不把临时队伍写进玩家的记录一。
         auto_equip_active = bool(auto_equip)
         while loop_no <= max_loops:
             if self._expedition_takeover_requested():
@@ -291,14 +289,14 @@ class SortieLoopMixin:
             def depart():
                 return self._safe_depart_stream(
                     cfg, team_no, "[出阵]", repair_threshold=repair_threshold,
-                    auto_equip=auto_equip_active, team_record_saved=record_saved,
+                    auto_equip=auto_equip_active, inventory_only=True,
                     rotate_captain=rotate_captain,
                     rotate_captain_margin=rotate_captain_margin,
                     prepare_team_stream=prepare_march,
                     after_equipment_stream=prepare_march,
                     departure_state=departure_state)
 
-            ok, record_saved = yield from depart()
+            ok, _ = yield from depart()
             injury = departure_state.get("blocked_injury")
             if not ok and not injury:
                 return
@@ -324,7 +322,7 @@ class SortieLoopMixin:
                 if confirmed == "refilled":
                     yield "[异去] 已补充归城提灯，重新点击即刻出阵"
                     # 补充后回到部队页，重新走完整安全链；不直接点出阵。
-                    ok, record_saved = yield from depart()
+                    ok, _ = yield from depart()
                     if not ok:
                         return
                     confirmed = yield from self._confirm_yosari_departure(

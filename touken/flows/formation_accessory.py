@@ -88,7 +88,7 @@ def _transfer_owner(device):
     return transfer_owner(_tokens(device, _TRANSFER))
 
 
-def equip_preset_accessory_stream(agent, slot_no, kind, name, team_no=None):
+def equip_preset_accessory_stream(agent, slot_no, kind, name, team_no=None, *, free_only=False):
     """kind 为 horse/charm；失败时不继续预设。"""
     from .team_roster import _ROW_CY
 
@@ -119,6 +119,9 @@ def equip_preset_accessory_stream(agent, slot_no, kind, name, team_no=None):
                  else str(value).strip() == name)) for value, _ in current):
             yield f"[{label}] {slot_no}号位已经是「{name}」"
             return True
+        if free_only and asset is not None:
+            yield f"[{label}] 已有装备，保留原状"
+            return False
         device.click(Point(635, entry_y))
         time.sleep(0.4)
         if not _has_text(device, label, title_roi):
@@ -130,6 +133,9 @@ def equip_preset_accessory_stream(agent, slot_no, kind, name, team_no=None):
             yield f"[{label}] 没找到可确认的「{name}」，停"
             return False
         point, occupied = found
+        if free_only and occupied:
+            yield f"[{label}] 已被占用，不转交"
+            return False
         device.click(point)
         time.sleep(0.3)
         device.screenshot(force=True)

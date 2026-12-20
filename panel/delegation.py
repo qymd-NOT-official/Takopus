@@ -171,7 +171,9 @@ def build(options, *, approved=None):
             from .training_plan import recommend
             try:
                 busy = reservations | ({1} if event and count and event[0] == "hyakki" else set())
-                recommendation, notes = recommend(targets, busy)
+                recommendation, notes = recommend(
+                    targets, busy, auto_equip=params.get("auto_equip", True) in (True, "true", "1", "on", "yes"),
+                    horses=options.get("trainHorses") is True, gear_details=details.setdefault("equipment", []))
                 params.update(recommendation)
             except ValueError as exc:
                 blocked = True

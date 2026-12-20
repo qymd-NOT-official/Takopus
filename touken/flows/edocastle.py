@@ -68,7 +68,7 @@ class EdocastleMixin:
             repair_threshold: 出阵前伤势停止线（light/medium/heavy），
                 默认读配置 edocastle.repair_threshold（"heavy"：虚拟伤害活动
                 不碎刀，中伤照跑，只拦重伤）
-            auto_equip: 刀装有空缺时是否用记录一自动补齐，
+            auto_equip: 刀装有空缺时是否从库存补空格，
                 默认读配置 edocastle.auto_equip（v1 保守默认 False=安全取消）
         """
         cfg = self.config.get("edocastle", {})
@@ -383,7 +383,7 @@ class EdocastleMixin:
         ok, team_record_saved = yield from self._safe_depart_stream(
             departure_cfg, team_no, "[江户城]",
             repair_threshold=repair_threshold,
-            auto_equip=auto_equip,
+            auto_equip=auto_equip, inventory_only=True,
             team_record_saved=team_record_saved,
             auto_refill=auto_refill,
             prepare_team_stream=prepare_march,

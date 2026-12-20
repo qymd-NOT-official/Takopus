@@ -45,7 +45,7 @@ def find_troop_in_list(device, name):
     return None
 
 
-def equip_preset_troop_stream(agent, slot_no, position, name, team_no=None):
+def equip_preset_troop_stream(agent, slot_no, position, name, team_no=None, *, empty_only=False):
     """只装备精确名称；每一步失明都停在当前编队，绝不继续出发。"""
     from .team_roster import _ROW_CY
 
@@ -72,10 +72,16 @@ def equip_preset_troop_stream(agent, slot_no, position, name, team_no=None):
                for value, _ in _slot_tokens(device, position)):
             yield f"[刀装] {slot_no}号位第{position}格已经是「{name}」"
             return True
+        if empty_only and not any(str(t).strip() == "空" for t, _ in _slot_tokens(device, position)):
+            yield f"[刀装] {slot_no}号位第{position}格未确认空位，保留原状"
+            return False
         device.click(Point(350, _SLOT_CY[position - 1]))
         time.sleep(0.4)
         if not _has_text(device, "刀装", _TROOP_TITLE):
             yield f"[刀装] {slot_no}号位没有打开第{position}格刀装列表，停"
+            return False
+        if empty_only and not _selected_slot(device.screenshot(), position):
+            yield "[刀装] 未确认选中的空格，停止整备"
             return False
         point = find_troop_in_list(device, name.strip())
         if point is None:

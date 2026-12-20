@@ -7,7 +7,7 @@ from touken.carry_advice import guard_assessment
 from touken.expedition_sakura import fresh_body_stream
 from touken.flow_control import FlowAborted
 
-from . import activity_automation as loan, scheduler
+from . import activity_automation as loan, lineup_equipment, scheduler
 from .activity_automation import _number
 
 
@@ -76,7 +76,7 @@ def _fits(entry, learners, escorts):
     return grades, flowers
 
 
-def recommend(ids, reserved):
+def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None):
     if (not isinstance(ids, list) or not 1 <= len(ids) <= 3
             or not all(isinstance(s, str) and s.isdecimal() for s in ids) or len(set(ids)) != len(ids)):
         raise ValueError("请选择一到三振不同的刀")
@@ -103,6 +103,7 @@ def recommend(ids, reserved):
     incoming = [s for s in ids if s not in positions]
     options = []
     maps = _maps()
+    stock = lineup_equipment.archived_equipment(state) if auto_equip else None
     for number, party in teams.items():
         team = int(number)
         if team in excluded or (occupied and team not in occupied) or party.get("home") is not True:
@@ -121,13 +122,15 @@ def recommend(ids, reserved):
             for entry in maps:
                 fit = _fits(entry, learners, escorts)
                 if fit:
-                    score = (-entry["battlefield"]["difficulty"], 0 in indices, -fit[1],
-                             -sum(m["level"] for m in escorts), team)
-                    options.append((score, before, after, entry, escorts, fit[0]))
+                    (shortage, fills), gear_summary, gear = lineup_equipment.preview(
+                        state, stock, entry, after, ids, horses)
+                    score = (shortage, -entry["battlefield"]["difficulty"], 0 in indices, fills,
+                             -fit[1], -sum(m["level"] for m in escorts), team)
+                    options.append((score, before, after, entry, escorts, fit[0], gear_summary, gear))
                     break
     if not options:
         raise ValueError("未找到在本丸、无伤且护卫够用的完整队伍。可少选一振，或清空点名沿用原队")
-    score, before, after, entry, escorts, grades = min(options, key=lambda x: x[0])
+    score, before, after, entry, escorts, grades, gear_summary, gear = min(options, key=lambda x: x[0])
     team = score[-1]
     labels = {sid: members[sid]["label"] for sid in before + after}
     changes = [f"{i}位{labels[b]}换下{labels[a]}" for i, (a, b) in enumerate(zip(before, after), 1) if a != b]
@@ -136,8 +139,14 @@ def recommend(ids, reserved):
              "、".join(m["label"] for m in escorts),
              ("临时换人 · " + "、".join(changes) + "，结束后归还") if changes else "沿用原队，无需换人",
              "请确认地图已开放、检非违使情况和刀装。点名练级不轮换队长，达到伤停条件就停。"]
+    if auto_equip:
+        if gear_details is not None:
+            gear_details.extend(gear)
+        notes.append(f"整备 · {gear_summary}。按开工库存补空格，新装备留在刀上。")
+    else:
+        notes.append("合战场自动补装已关闭，沿用现有装备。")
     return dict(team_no=team, chapter=entry["chapter"], map_no=entry["map_no"],
-                training_party=dict(before=before, after=after, targets=ids),
+                training_party=dict(before=before, after=after, targets=ids, horses=horses and auto_equip),
                 rotate_captain=False, repair_on_injury="stop", stop_on_fatigue=True), notes
 
 
@@ -175,5 +184,8 @@ def run(agent, path, params, dispatch):
         raise FlowAborted("无法核对换入或归还的刀剑身份，未出阵")
 
     def sortie(script, host, settings, config_path):
-        return dispatch(host, config_path, settings)
+        if settings.get("auto_equip", True) in (True, "true", "1", "yes", "on"):
+            yield from lineup_equipment.prepare(host, plan, body, entry, targets,
+                                                horses=expected.get("horses") is True)
+        yield from dispatch(host, config_path, settings)
     yield from loan.execute_lineup(agent, plan, sortie, "sortie", params, path)

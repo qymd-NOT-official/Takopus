@@ -122,7 +122,15 @@ class RetreatAutoMarchGuardTests(unittest.TestCase):
         from unittest.mock import Mock
         host = _Host()
         host._click_depart = Mock(side_effect=[True, False])
-        host._restore_equipment_from_warning = Mock(return_value=True)
+        host._save_team_record = Mock(side_effect=AssertionError("不应覆盖记录一"))
+        host._restore_equipment_from_warning = Mock(side_effect=AssertionError("不应读取记录一"))
+
+        def refill(cfg, team, tag, record_no):
+            self.assertIsNone(record_no)
+            yield "已补空格"
+            return True, False
+
+        host._refill_equipment_from_warning_stream = refill
         host._configure_auto_march_settings = Mock(return_value=True)
         _run(host, auto_march=True, repair_threshold="medium")
         self.assertEqual(host._configure_auto_march_settings.call_count, 2)

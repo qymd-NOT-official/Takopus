@@ -297,7 +297,7 @@ def _march_and_injury_fields():
          "default": "continue"},
         {"key": "auto_equip", "type": "toggle", "label": "是否自动补充刀装",
          "default": True,
-         "help": "任务首次出阵前将当前部队保存到记录一；出现刀装未满提示时，自动用记录一补齐并重新检查伤势。"},
+         "help": "点名练级先按编队配装。出阵提示刀装未满时只用库存补空格，保留已有刀装和记录一。"},
     ]
 
 
@@ -1271,7 +1271,7 @@ register_script("daily", "一键日课", "",
                                          "is_any": ["yosari", "sortie", "osaka"]}},
                         {"key": "auto_equip", "type": "toggle",
                          "label": "是否自动补充刀装", "default": True,
-                         "help": "任务首次出阵前将当前部队保存到记录一；出现刀装未满提示时，自动用记录一补齐并重新检查伤势。",
+                         "help": "合战场和异去只用库存补空格，不改记录一。大阪城仍使用记录一恢复刀装。",
                          "visibleWhen": {"key": "sortie_mode",
                                          "is_any": ["yosari", "sortie", "osaka"]}},
                         {"key": "rotate_captain", "type": "toggle",
