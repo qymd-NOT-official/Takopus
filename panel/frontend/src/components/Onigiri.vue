@@ -10,10 +10,11 @@ const clips = {
   done: [3, 24, 7], error: [4, 32, 14], rest: [5, 40, 22],
   hold: [6, 1, 4], bounce: [6, 13, 4],
 } as const
-const touch = ref<'hold' | 'bounce' | null>(null)
+const touch = ref<'hold' | 'bounce' | 'octopus' | null>(null)
 const pose = computed(() => touch.value ?? props.mood)
 const style = computed(() => {
   // 工作时借用待机的眨眼，触手和身体分别运动。
+  if (pose.value === 'octopus') return {}
   const [row, count, still] = clips[pose.value === 'run' ? 'idle' : pose.value]
   const start = pose.value === 'bounce' ? 5 : 0
   const column = (i: number) => 100 * i / 39 + '%'
@@ -24,7 +25,10 @@ const style = computed(() => {
   }
 })
 let timer: number | undefined
+let streak = 0
+let lastPet = -Infinity
 function hold(event: PointerEvent | KeyboardEvent) {
+  if (touch.value === 'octopus') return
   if ('pointerId' in event) {
     if (!event.isPrimary || event.button !== 0) return
     const button = event.currentTarget as HTMLButtonElement
@@ -35,19 +39,31 @@ function hold(event: PointerEvent | KeyboardEvent) {
 }
 function activate(event: MouseEvent) {
   // 辅助技术可能直接发送 click，无按下和抬起事件。
-  if (event.detail === 0 && !touch.value) {
+  if (event.detail === 0 && (!touch.value || touch.value === 'bounce')) {
+    window.clearTimeout(timer)
     touch.value = 'hold'
     release()
   }
 }
-function release() {
+function release(event?: Event) {
   if (touch.value !== 'hold') return
-  touch.value = 'bounce'
+  const now = performance.now()
+  const cancelled = event && ['blur', 'pointercancel', 'lostpointercapture'].includes(event.type)
+  streak = cancelled || props.mood === 'done' || props.mood === 'error'
+    ? 0 : now - lastPet <= 1200 ? streak + 1 : 1
+  lastPet = now
+  const reveal = streak === 5
+  if (reveal) streak = 0
+  touch.value = reveal ? 'octopus' : 'bounce'
   emit('pet')
-  timer = window.setTimeout(() => { touch.value = null }, clips.bounce[1] * 1000 / 12)
+  timer = window.setTimeout(() => { touch.value = null }, reveal ? 4800 : clips.bounce[1] * 1000 / 12)
 }
 watch(() => props.mood, mood => {
-  if (mood === 'error' || mood === 'done') touch.value = null
+  if (mood === 'error' || mood === 'done') {
+    window.clearTimeout(timer)
+    streak = 0
+    touch.value = null
+  }
 })
 onBeforeUnmount(() => window.clearTimeout(timer))
 </script>
@@ -58,8 +74,8 @@ onBeforeUnmount(() => window.clearTimeout(timer))
           @pointercancel="release" @keydown.space.prevent="hold" @keydown.enter.prevent="hold"
           @keyup.space.prevent="release" @keyup.enter.prevent="release" @blur="release"
           @click="activate">
-    <RiceWalk v-if="pose === 'run'">
-      <span :style="style" aria-hidden="true"></span>
+    <RiceWalk v-if="pose === 'run' || pose === 'octopus'" :octopus="pose === 'octopus'">
+      <span v-if="pose === 'run'" :style="style" aria-hidden="true"></span>
     </RiceWalk>
     <span v-else :key="pose" :style="style" aria-hidden="true"></span>
   </button>
