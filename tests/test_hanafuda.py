@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from touken.event_timeline import SCRIPT_EVENT_MAP
@@ -450,3 +451,159 @@ class HanafudaEnterMapTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- K5 成绩单治本：hanafuda_stream 全出口自报 Verdict ----
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_sleep():
+    with patch("touken.flows.hanafuda.time.sleep", lambda *_a, **_k: None):
+        yield
+
+
+def run_verdict(gen):
+    from touken.flows.report_judge import Verdict
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            verdict = stop.value
+            break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+class _VerdictHost(HanafudaMixin):
+    """hanafuda_stream 全出口判分宿主：入图/图内监控按剧本 stub。"""
+
+    def __init__(self, *, tama=(100, 777), titles=("title.png",), entered=True,
+                 watch=None, takeover=False):
+        titles = set(titles)
+        self.device = SimpleNamespace(
+            screenshot=lambda force=False: None,
+            template_match=lambda template: (
+                template if template in titles else None),
+            click=lambda point: True,
+            save_screenshot=lambda path: True,
+        )
+        self.current_location = "出阵"
+        self.tama = iter(tama)
+        self.config = {
+            "team_select": {"teams": {"3": [0, 0]}},
+            "hanafuda": {
+                "team_no": 3, "difficulty": 4, "max_runs": 1,
+                "ui_title": {"template": "title.png"},
+                "activity_entry": {"template": "entry.png"},
+                "difficulty_cards": {"4": [0, 0]},
+            },
+        }
+        self._entered = entered
+        self._watch = watch  # None=默认一圈成功；否则 (消息列表, ok)
+        self._takeover = takeover
+
+    def navigate_to_stream(self, target):
+        return iter(())
+
+    def _expedition_takeover_requested(self, now=None):
+        return self._takeover
+
+    def set_progress(self, value):
+        pass
+
+    def _read_tama_total(self, cfg):
+        return next(self.tama)
+
+    def _enter_hanafuda_map_stream(self, *args, **kwargs):
+        if not self._entered:
+            yield "[花札] 自动行军（委托）没挂上"
+            return False, False
+        return True, True
+
+    def _watch_round_stream(self, *args, **kwargs):
+        if self._watch is None:
+            yield "[花札] 进图了，委托跑图我盯着"
+            return True
+        messages, ok = self._watch
+        for message in messages:
+            yield message
+        return ok
+
+    def record_event(self, event_type, **payload):
+        pass
+
+
+def test_verdict_unconfigured_is_red():
+    host = _VerdictHost()
+    del host.config["hanafuda"]
+    verdict = run_verdict(host.hanafuda_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未配置秘宝之里活动"
+
+
+def test_verdict_card_missing_is_red():
+    host = _VerdictHost()
+    host.config["hanafuda"]["difficulty_cards"] = {}
+    verdict = run_verdict(host.hanafuda_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 配置里没有难度4的坐标"
+
+
+def test_verdict_team_missing_is_red():
+    host = _VerdictHost()
+    host.config["team_select"]["teams"] = {}
+    verdict = run_verdict(host.hanafuda_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 配置里没有部队3的坐标"
+
+
+def test_verdict_entry_miss_keeps_legacy_green():
+    # 口径存疑：「进不去活动界面」不在翻车词表，迁移前词表判绿（假绿）。
+    # 本批照旧口径自报 True 不改色；是否改红由老大定夺。
+    host = _VerdictHost(titles=())
+    verdict = run_verdict(host.hanafuda_stream())
+    assert verdict.ok is True
+    assert verdict.status is None
+
+
+def test_verdict_takeover_is_green():
+    host = _VerdictHost(takeover=True)
+    verdict = run_verdict(host.hanafuda_stream())
+    assert verdict.ok is True
+    # 接管走公共收工行（旧口径同样判绿），status 用收工行文案。
+    assert verdict.status == "✓ 跑了 0 圈，合计带回 0 个玉"
+
+
+def test_verdict_enter_map_failure_is_red():
+    host = _VerdictHost(entered=False)
+    verdict = run_verdict(host.hanafuda_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没能进图，安全收工"
+
+
+def test_verdict_watch_failure_red_subpath_is_red():
+    host = _VerdictHost(watch=(["[花札] 断网没救回来，停"], False))
+    verdict = run_verdict(host.hanafuda_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 本圈异常，已停手"
+
+
+def test_verdict_watch_failure_keeps_legacy_green_when_no_fail_word():
+    # 口径存疑：「重伤行军警告」「疑似卡住」「没进图」「气泡点不完」都不在
+    # 翻车词表，迁移前这些异常停手词表全判绿（假绿）。本批照旧口径自报 True
+    # 不改色；是否改红由老大定夺。
+    host = _VerdictHost(watch=(
+        ["[花札] 🛑 出现重伤行军警告，已点【否】；先停下了，你去看一眼队伍"],
+        False))
+    verdict = run_verdict(host.hanafuda_stream())
+    assert verdict.ok is True
+    assert verdict.status is None
+
+
+def test_verdict_full_run_is_green():
+    host = _VerdictHost()
+    verdict = run_verdict(host.hanafuda_stream(max_runs=1))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 跑了 1 圈，合计带回 677 个玉"

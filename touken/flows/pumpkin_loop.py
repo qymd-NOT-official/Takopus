@@ -51,6 +51,8 @@ from __future__ import annotations
 
 import time
 
+from .report_judge import Verdict, _equip_warning_status, _is_fail
+
 # ── 中日刀名别名映射 ──
 # swings.json 有 name（日文）和 name_zh（中文），用这个表让用户写中文也能匹配剪影库的日文名
 _NAME_ALIAS_CACHE = None
@@ -74,6 +76,21 @@ def _name_to_jp(name: str) -> str:
         except Exception:
             _NAME_ALIAS_CACHE = {}  # 加载失败就当没别名
     return _NAME_ALIAS_CACHE.get(name, name)  # 不在名册里的原样返回
+
+
+def _message_verdict(msg: str, *, green_status: str = "✓"):
+    """按迁移前词表口径给动态消息自报；刀装警告沿用日课专项判分。"""
+    equip_status = _equip_warning_status(msg)
+    if equip_status:
+        return Verdict(False, equip_status)
+    if _is_fail(msg):
+        text = str(msg).strip()
+        if text.startswith(("✗", "⚠")):
+            return Verdict(False, text)
+        if text.startswith("[") and "]" in text:
+            text = text.split("]", 1)[1].strip()
+        return Verdict(False, f"✗ {text}")
+    return Verdict(True, green_status)
 
 
 class PumpkinLoopMixin:
@@ -102,7 +119,7 @@ class PumpkinLoopMixin:
         cfg = self._pumpkin_activity_config()
         if not cfg:
             yield "[南瓜] 未配置南瓜大作战"
-            return
+            return Verdict(False, "✗ 未配置南瓜大作战")
 
         if auto_refill:
             yield ("[南瓜] 自动补充目前仅为占位：新版更新令牌购买后不会正确刷新并关闭弹窗；"
@@ -122,7 +139,7 @@ class PumpkinLoopMixin:
         team_error = self._pumpkin_team_error(cfg, team_no)
         if team_error:
             yield team_error
-            return
+            return _message_verdict(team_error, green_status="✓ 部队检查完成")
 
         self._abort = ""
         if smart:
@@ -144,13 +161,14 @@ class PumpkinLoopMixin:
         reached = yield from self._pumpkin_goto_sally()
         if not reached:
             yield "[南瓜] 到达出阵失败"
-            return
+            return Verdict(False, "✗ 到达出阵失败")
 
         # ========== 2. 进入活动界面 ==========
         entered = yield from self._pumpkin_enter_event(cfg, difficulty)
         if not entered:
-            yield "[南瓜] 进不去活动界面（南瓜过季了？）"
-            return
+            msg = "[南瓜] 进不去活动界面（南瓜过季了？）"
+            yield msg
+            return _message_verdict(msg, green_status="✓ 未进入活动界面")
         yield "[南瓜] 到达南瓜大作战界面"
         if hasattr(self, "set_progress"):
             self.set_progress("pumpkin")
@@ -180,12 +198,13 @@ class PumpkinLoopMixin:
         while True:
             if self._abort:
                 yield self._abort
-                return
+                return _message_verdict(self._abort, green_status="✓ 安全停止")
 
             # 无进展看门狗：180 秒没有任何进展 → 疑似识别卡死，强制停
             if time.time() - last_progress > 180:
-                yield f"[南瓜] ⚠️ 已 {int(time.time() - last_progress)} 秒无进展（出阵/换板/拿刀都没有），疑似卡死，强制停。你去看下模拟器画面"
-                return
+                stalled_for = int(time.time() - last_progress)
+                yield f"[南瓜] ⚠️ 已 {stalled_for} 秒无进展（出阵/换板/拿刀都没有），疑似卡死，强制停。你去看下模拟器画面"
+                return Verdict(False, f"✗ 已 {stalled_for} 秒无进展，疑似卡死")
 
             if self._pumpkin_takeover_requested(max_skips - skips):
                 yield "[南瓜] 🚩 远征排班请求接管：不开新圈，安全收工"
@@ -194,7 +213,7 @@ class PumpkinLoopMixin:
             # 3.1 确保在活动界面（获得动画/弹窗可能盖着，点安全区扒拉掉）
             if not self._ensure_on_board(cfg):
                 yield "[南瓜] 回不到活动界面，卡在未知画面，停"
-                return
+                return Verdict(False, "✗ 回不到活动界面")
 
             # 3.2 板子真满了？→ 这块拿到了刀，记下是谁；预算够就更新开新局
             if self._pumpkin_board_full(cfg):
@@ -228,7 +247,7 @@ class PumpkinLoopMixin:
                     yield msg
                 if not self._refresh_ok:
                     yield "[南瓜] 剪影更新没生效（令牌烧完了，或者有弹窗没驱散掉），收工"
-                    return
+                    return Verdict(False, "✗ 剪影更新没生效")
                 skips += 1
                 if hasattr(self, "record_event"):
                     self.record_event("pumpkin.token_used", reason="new_board",
@@ -257,13 +276,13 @@ class PumpkinLoopMixin:
                         # 烧令牌前先看预算，不够就直接收工（不白烧）
                         if _budge() <= 0:
                             yield f"[南瓜] 令牌预算用完了（{skips}/{max_skips}），收工"
-                            return
+                            return Verdict(True, "✓ 令牌预算用完了，收工")
                         yield f"[南瓜] 复核一致，是【{pending_name}】，确认不要，烧令牌"
                         for msg in self._refresh_board_stream(cfg, auto_refill=auto_refill):
                             yield msg
                         if not self._refresh_ok:
                             yield "[南瓜] 剪影更新没生效（令牌烧完了，或者有弹窗没驱散掉），收工"
-                            return
+                            return Verdict(False, "✗ 剪影更新没生效")
                         skips += 1
                         if hasattr(self, "record_event"):
                             self.record_event("pumpkin.token_used", reason="skip_sword",
@@ -282,7 +301,7 @@ class PumpkinLoopMixin:
                 yield msg
             if self._abort:
                 yield self._abort
-                return
+                return _message_verdict(self._abort, green_status="✓ 安全停止")
 
             if self._battle_started:
                 misses = 0
@@ -295,7 +314,7 @@ class PumpkinLoopMixin:
                 board_battles += 1
                 if not round_done:
                     yield f"[南瓜] ⚠️ 战斗循环超过安全上限，强制停（共出阵 {battles_total} 次），你去看看卡哪了"
-                    return
+                    return Verdict(False, f"✗ 战斗循环超过安全上限（共出阵 {battles_total} 次）")
                 if hasattr(self, "record_event"):
                     self.record_event("pumpkin.sortie_completed",
                                       sequence=battles_total,
@@ -313,10 +332,12 @@ class PumpkinLoopMixin:
             misses += 1
             if misses >= 3:
                 yield "[南瓜] 板子没满但战斗开不起来，弹窗驱散了也没用，你去看看卡哪了，停"
-                return
+                return Verdict(False, "✗ 板子没满但战斗开不起来")
             yield "[南瓜] 战斗没开起来，点点安全区驱散弹窗再试..."
             self._pumpkin_skip_safe(cfg, 3)
 
         got = f"，拿到 {len(got_names)} 把刀：{'、'.join(got_names)}" if got_names else ""
-        yield f"[南瓜] 收工，刷了 {boards_done} 块板子，共出阵 {battles_total} 次，烧令牌 {skips}/{max_skips} 枚{got}"
-        return True
+        summary = (f"刷了 {boards_done} 块板子，共出阵 {battles_total} 次，"
+                   f"烧令牌 {skips}/{max_skips} 枚{got}")
+        yield f"[南瓜] 收工，{summary}"
+        return Verdict(True, f"✓ {summary}")

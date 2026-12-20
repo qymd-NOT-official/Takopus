@@ -194,6 +194,23 @@ def _run(host, **kwargs):
                                        **kwargs))
 
 
+def _run_verdict(host, **kwargs):
+    from touken.flows.report_judge import Verdict
+    kwargs.setdefault("auto_equip", False)
+    gen = host.sortie_stream(chapter=1, map_no=1, team_no=3, **kwargs)
+    with patch("touken.flows.sortie.time.sleep"), \
+         patch("touken.flows.sortie_cn.find_deploy_button",
+               return_value=Point(1, 1)):
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                verdict = stop.value
+                break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
 # 每圈出发前固定消耗 3 帧：章节页确认、重伤检查、出阵后确认
 PRE = [{}, {}, {}]
 
@@ -415,6 +432,70 @@ class LoopFactTests(unittest.TestCase):
         completed = host.by_type("sortie.completed")[0]["payload"]
         self.assertEqual(completed["attempt"], 2)
         self.assertEqual(completed["drop_observation"], "confirmed_none")
+
+
+# ========== Verdict 自报（成绩单治本 K5：认自报不认话术）==========
+
+class SortieVerdictTests(unittest.TestCase):
+    def test_monitor_timeout_reports_red(self):
+        host = _LoopHost(PRE + [{}])
+        verdict = _run_verdict(host, auto_march=False, max_loops=1)
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 行军监控超过安全上限，强制停")
+
+    def test_auto_march_non_injury_stop_reports_red(self):
+        host = _LoopHost(PRE + [{"march_stop"}], injuries=[None, None])
+        verdict = _run_verdict(host, auto_march=True, max_loops=1,
+                               repair_threshold="medium")
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status,
+                         "✗ 游戏自动行军因其他条件停止，已回本丸收工")
+
+    def test_heavy_injury_deny_return_fail_reports_red(self):
+        host = _LoopHost([{}] * 12)
+        # 出发安全链先放行（False），行军循环里才弹重伤警告（True）
+        denies = iter([False, True])
+        host._deny_heavy_injury_warning = lambda cfg: next(denies)
+        host._return_home_from_march = lambda cfg: False
+        verdict = _run_verdict(host, auto_march=False, max_loops=1)
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 点否后找不到返回本丸按钮，已停止点击")
+
+    def test_two_loops_done_reports_green(self):
+        frames = (PRE
+                  + [{"result", "march"}, {}, {"home"}]
+                  + PRE
+                  + [{"result", "march"}, {}, {"home"}])
+        host = _LoopHost(frames)
+        verdict = _run_verdict(host, auto_march=False, max_loops=2)
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 全部 2 圈跑完，部队3辛苦啦，收工！")
+
+    def test_yosari_fragments_stuck_is_green_by_wordtable(self):
+        # 口径存疑守卫：「碎片弹窗关不掉，为防误点收工」当前词表判绿，
+        # 迁移保持原色；若日后词表改红，本测试会提醒同步自报。
+        from touken.flows.report_judge import Verdict
+        host = _LoopHost([{}] * 12)
+        host._yosari_round_done = lambda cfg: True
+        reads = iter([{"map_no": 1, "counts": {}}, "stuck"])
+        host._read_yosari_fragments = lambda cfg: next(reads)
+        host.config["yosari"] = host.config["sortie"]
+        host.config["map_select"]["异去"] = {
+            "chapters": {"1": [10, 10]}, "maps": {"4": [20, 20]}}
+        gen = host.yosari_stream(map_no=4, auto_march=False, max_loops=1,
+                                 auto_equip=False)
+        with patch("touken.flows.sortie.time.sleep"), \
+             patch("touken.flows.sortie_cn.find_deploy_button",
+                   return_value=Point(1, 1)):
+            while True:
+                try:
+                    next(gen)
+                except StopIteration as stop:
+                    verdict = stop.value
+                    break
+        self.assertIsInstance(verdict, Verdict)
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 碎片弹窗关不掉，为防误点收工")
 
 
 class DropHonestyTests(unittest.TestCase):

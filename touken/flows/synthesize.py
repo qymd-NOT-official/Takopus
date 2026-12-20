@@ -22,8 +22,9 @@ import cv2
 
 from ..device_adapter import roi_4to4, Point
 from .. import cn_ocr, sword_db
+from .report_judge import Verdict
 from .sugar import selection_filter_checked
-from .smith import DISMANTLE_WHITELIST
+from .smith import DISMANTLE_WHITELIST, _relay_last
 
 _ROW_CY = [166, 268, 369, 470, 572, 666]
 
@@ -43,7 +44,7 @@ class SynthesizeMixin:
             yield nav_msg
         if self.current_location != "强化":
             yield "[合成] 到达强化失败"
-            return
+            return Verdict(False, "✗ 到达强化失败")
         time.sleep(1.5)
 
         # ---- 选本体：第一把带选择按钮的 ----
@@ -56,7 +57,7 @@ class SynthesizeMixin:
                 break
         if not base_pt:
             yield "[合成] 没找到能选的本体，放弃"
-            return
+            return Verdict(False, "✗ 没找到能选的本体，放弃")
         self.device.click(base_pt)
         time.sleep(2.0)
 
@@ -64,18 +65,18 @@ class SynthesizeMixin:
         self.device.screenshot(force=True)
         if not self.device.ocr("一键选择", roi_4to4(1130, 400, 1275, 470)):
             yield "[合成] 没进到素材选择界面，放弃"
-            return
+            return Verdict(False, "✗ 没进到素材选择界面，放弃")
         if selection_filter_checked(self.device.screenshot()):
             self.device.click(Point(140, 100))
             time.sleep(1.5)
 
-        hit = yield from self._find_compose_material()
+        hit, tail = yield from _relay_last(self._find_compose_material())
         if not hit:
-            return
+            return Verdict(False, "✗ " + tail.removeprefix("[合成] "))
         name, btn = hit
         if dry_run:
             yield f"[合成] 找到白名单素材 {name}（演习模式，不选素材）"
-            return
+            return Verdict(True, f"✓ 演习模式：找到白名单素材 {name}")
 
         self.device.click(btn)
         time.sleep(1.5)
@@ -84,13 +85,13 @@ class SynthesizeMixin:
         self.device.screenshot(force=True)
         if not self._compose_count_is(1):
             yield "[合成] 未确认只选中一振素材，停止合成"
-            return
+            return Verdict(False, "✗ 未确认只选中一振素材，停止合成")
         yield f"[合成] 已选白名单素材 {name}"
         go = self.device.template_match(
             "合成.png", roi_4to4(1130, 560, 1275, 700), threshold=0.7)
         if not go:
             yield "[合成] 合成按钮没亮（本体属性可能满了），放弃"
-            return
+            return Verdict(False, "✗ 合成按钮没亮（本体属性可能满了），放弃")
         self.device.click(go)
         time.sleep(2.0)
 
@@ -98,7 +99,7 @@ class SynthesizeMixin:
         self.device.screenshot(force=True)
         if not self.device.ocr("是否确认", roi_4to4(350, 100, 930, 160)):
             yield "[合成] 确认弹窗没出现，放弃"
-            return
+            return Verdict(False, "✗ 确认弹窗没出现，放弃")
         from ..game_state import begin_operation, confirm_operation
         boundary = begin_operation(self.device)
         self.device.click(Point(785, 630))
@@ -114,10 +115,13 @@ class SynthesizeMixin:
             if hasattr(self, "record_event"):
                 self.record_event("synthesize.completed", confirmed=True)
             yield f"[合成] 合成完成: {name} 已喂"
+            return Verdict(True, f"✓ 合成完成：{name} 已喂")
         elif outcome is False:
             yield "[合成] 游戏拒绝本次合成，本次停止"
+            return Verdict(False, "✗ 游戏拒绝本次合成，本次停止")
         else:
             yield "[合成] 未确认合成结果，本次停止，不再重复消耗刀剑"
+            return Verdict(False, "✗ 未确认合成结果，本次停止，不再重复消耗刀剑")
 
     def _compose_count_is(self, count):
         tokens = cn_ocr.read_region(self.device.screenshot(), roi_4to4(1135, 275, 1260, 310))

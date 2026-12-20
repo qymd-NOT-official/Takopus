@@ -139,3 +139,123 @@ def test_cn_binding_preserves_existing_user_coordinates_and_yosari_overlay():
     assert maps['maps']['1'] == [33, 44]
     assert teams['3'] == [55, 66]
     assert host.config == original
+
+
+# ========== Verdict 自报（成绩单治本 K5：认自报不认话术）==========
+
+def run_verdict(host, **kwargs):
+    from touken.flows.report_judge import Verdict
+    gen = host.sortie_stream(1, 1, team_no=3, auto_march=False, **kwargs)
+    with patch('touken.flows.sortie.time.sleep'):
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                verdict = stop.value
+                break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def test_verdict_all_loops_done_is_green():
+    verdict = run_verdict(AlternateViewHost(), max_loops=2)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 全部 2 圈跑完，部队3辛苦啦，收工！"
+
+
+def test_verdict_missing_config_is_red():
+    class NoCfgHost(AlternateViewHost):
+        def _sortie_config(self, cfg_key, map_type):
+            return {}, {}, {}
+
+    verdict = run_verdict(NoCfgHost())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未配置合战场"
+
+
+def test_verdict_missing_team_is_red():
+    class NoTeamHost(AlternateViewHost):
+        def _sortie_config(self, cfg_key, map_type):
+            return {'skip_tap': 'skip'}, {'chapters': {'1': 'c'}, 'maps': {'1': 'm'}}, {}
+
+    verdict = run_verdict(NoTeamHost())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 配置里没有部队3的坐标"
+
+
+def test_verdict_nav_failure_is_red():
+    class LostHost(AlternateViewHost):
+        def navigate_to_stream(self, destination):
+            yield f"nav→{destination}（未落地）"
+
+    verdict = run_verdict(LostHost())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 到达出阵失败"
+
+
+def test_verdict_expedition_takeover_is_green_by_wordtable():
+    # 口径：接管收工消息词表放行（工作流层另有接管强红兜底），
+    # 自报与词表迁移前颜色一致。
+    class TakeoverHost(AlternateViewHost):
+        def _expedition_takeover_requested(self):
+            return True
+
+    verdict = run_verdict(TakeoverHost())
+    assert verdict.ok is True
+    assert verdict.status == "✓ 远征排班请求接管，不开新圈，安全收工"
+
+
+class _DepartBlockHost(AlternateViewHost):
+    """安全链以固定消息收场（return False），验证外层按词表定红绿。"""
+
+    def __init__(self, depart_msgs):
+        super().__init__()
+        self.depart_msgs = list(depart_msgs)
+
+    def _safe_depart_stream(self, cfg, team_no, tag, **kwargs):
+        for m in self.depart_msgs:
+            yield m
+        return False, False
+
+
+def test_verdict_depart_fail_red_message_is_red():
+    verdict = run_verdict(_DepartBlockHost(["[出阵] 找不到即刻出阵按钮"]))
+    assert verdict.ok is False
+    assert verdict.status is None
+
+
+def test_verdict_depart_fail_green_message_stays_green():
+    # 口径存疑守卫：「有重伤绝不出阵」当前词表判绿（无翻车词），
+    # 迁移保持原色；若日后词表改红，本测试会提醒同步这里的自报。
+    verdict = run_verdict(
+        _DepartBlockHost(["[出阵] 队员重伤确认弹窗，已点【否】；有重伤绝不出阵"]))
+    assert verdict.ok is True
+    assert verdict.status is None
+
+
+def test_verdict_equip_warning_cancelled_is_skip_not_fail():
+    # 刀装未满专项判分口径：⚠ 已取消出阵并跳过不算翻车
+    verdict = run_verdict(_DepartBlockHost(
+        ["[出阵] ⚠️ 刀装未满警告；已取消出阵并返回部队选择，本次跳过"]))
+    assert verdict.ok is True
+    assert verdict.status == "⚠ 刀装未满，已取消出阵并跳过"
+
+
+def test_verdict_equip_warning_cancel_failed_is_fail():
+    verdict = run_verdict(_DepartBlockHost(
+        ["[出阵] ⚠️ 刀装未满警告；没能安全取消整备，本次出阵停止"]))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 刀装未满，取消整备失败，出阵停止"
+
+
+def test_verdict_injury_policy_stop_is_green():
+    host = AlternateViewHost(block='injury')
+
+    def recover(agent, **kwargs):
+        yield "[出阵] 已达到停止条件，按设置不进行手入，收工"
+        return SimpleNamespace(resume=False, raise_if_failed=lambda tag: None)
+
+    with patch('touken.flows.sortie.recover_injury_stream', recover):
+        verdict = run_verdict(host)
+    assert verdict.ok is True
+    assert verdict.status is None

@@ -9,6 +9,7 @@ import time
 
 from ..injury_recovery import recover_injury_stream
 from ..flow_control import BattleProgress
+from .report_judge import Verdict, _equip_warning_status, _is_fail
 from .sortie_cn import CnSortieViewMixin, _parse_fragment_counts, _parse_popup_map
 
 
@@ -26,7 +27,7 @@ class SortieLoopMixin:
                       rotate_captain: bool = False,
                       rotate_captain_margin: int = 10,
                       stop_on_fatigue: bool = True):
-        yield from self._map_sortie_stream(
+        return (yield from self._map_sortie_stream(
             chapter=chapter, map_no=map_no, team_no=team_no,
             auto_march=auto_march, max_loops=max_loops,
             formation_mode=formation_mode,
@@ -37,7 +38,7 @@ class SortieLoopMixin:
             rotate_captain=rotate_captain,
             rotate_captain_margin=rotate_captain_margin,
             stop_on_fatigue=stop_on_fatigue,
-        )
+        ))
 
     def yosari_stream(self, map_no: int, team_no: int = 3,
                       auto_march: bool = True, max_loops: int = 1,
@@ -51,7 +52,7 @@ class SortieLoopMixin:
                       rotate_captain_margin: int = 10,
                       stop_on_fatigue: bool = True):
         """流式跑常驻玩法“异去”；目前只有第一章。"""
-        yield from self._map_sortie_stream(
+        return (yield from self._map_sortie_stream(
             chapter=1, map_no=map_no, team_no=team_no,
             auto_march=auto_march, max_loops=max_loops,
             auto_refill=auto_refill,
@@ -63,7 +64,7 @@ class SortieLoopMixin:
             rotate_captain_margin=rotate_captain_margin,
             stop_on_fatigue=stop_on_fatigue,
             map_type="异去", cfg_key="yosari",
-        )
+        ))
 
     def _map_sortie_stream(self, chapter: int, map_no: int, team_no: int = 3,
                            auto_march: bool = True, max_loops: int = 1,
@@ -95,20 +96,74 @@ class SortieLoopMixin:
         Yields:
             str: 执行状态消息
         """
+        # 成绩单治本（K5）：消息原样透传，边透传边按翻车词表 + 刀装未满
+        # 专项判分累计全局口径，与跑圈（工作流 _run_node / 日课步骤）对
+        # 整条消息流的判法逐条对齐——内层每个出口只自报 status 文案，
+        # 红绿由这里按词表定，迁移前后成绩单颜色一致。
+        equip_status = None
+        fail_smell = None
+        runner = self._map_sortie_stream_impl(
+            chapter=chapter, map_no=map_no, team_no=team_no,
+            auto_march=auto_march, max_loops=max_loops,
+            formation_mode=formation_mode, formation=formation,
+            repair_threshold=repair_threshold, injury_action=injury_action,
+            auto_equip=auto_equip, auto_refill=auto_refill,
+            retreat_before_boss=retreat_before_boss,
+            rotate_captain=rotate_captain,
+            rotate_captain_margin=rotate_captain_margin,
+            map_type=map_type, cfg_key=cfg_key,
+            stop_on_fatigue=stop_on_fatigue)
+        while True:
+            try:
+                msg = next(runner)
+            except StopIteration as stop:
+                status = stop.value
+                break
+            yield msg
+            equip_status = _equip_warning_status(msg, equip_status)
+            if fail_smell is None and (_is_fail(msg)
+                                       or str(msg).lstrip().startswith("✗")):
+                fail_smell = msg
+        if equip_status is not None:
+            # 刀装未满专项判分口径：⚠ 已取消出阵并跳过不算翻车，
+            # ✗ 取消整备失败才算翻车。
+            return Verdict(not equip_status.lstrip().startswith("✗"),
+                           equip_status)
+        ok = fail_smell is None
+        if ok != bool(str(status or "").lstrip().startswith("✓")):
+            status = None  # 自报 status 与全局判分冲突时以词表为准，✓/✗ 交给调用方
+        return Verdict(ok, status)
+
+    def _map_sortie_stream_impl(self, chapter: int, map_no: int, team_no: int = 3,
+                                auto_march: bool = True, max_loops: int = 1,
+                                formation_mode: str = "manual",
+                                formation: str = "鱼鳞阵",
+                                repair_threshold: str = "light",
+                                injury_action: str = "continue",
+                                auto_equip: bool = True,
+                                auto_refill: bool = False,
+                                retreat_before_boss: bool = False,
+                                rotate_captain: bool = False,
+                                rotate_captain_margin: int = 10,
+                                map_type: str = "合战场",
+                                cfg_key: str = "sortie",
+                                stop_on_fatigue: bool = True):
+        """出阵循环本体：消息文案一字不改，每个出口 return 成绩单 status
+        （None 表示不指定，✓/✗ 由外层按翻车词表定）。"""
         cfg, map_cfg, teams = self._sortie_config(cfg_key, map_type)
         if not cfg:
             yield f"[出阵] 未配置{map_type}"
-            return
+            return f"✗ 未配置{map_type}"
 
         if str(chapter) not in map_cfg.get("chapters", {}):
             yield f"[出阵] 配置里没有章节{chapter}的坐标"
-            return
+            return f"✗ 配置里没有章节{chapter}的坐标"
         if str(map_no) not in map_cfg.get("maps", {}):
             yield f"[出阵] 配置里没有小图{map_no}的坐标"
-            return
+            return f"✗ 配置里没有小图{map_no}的坐标"
         if str(team_no) not in teams:
             yield f"[出阵] 配置里没有部队{team_no}的坐标"
-            return
+            return f"✗ 配置里没有部队{team_no}的坐标"
 
         # 硬保护：王点前撤退必须脚本亲手盯小地图走；委托挂上后路线全归游戏，
         # 撤退会静默失效直接进王点。面板只是隐藏开关不是清空，这里必须兜底。
@@ -129,7 +184,7 @@ class SortieLoopMixin:
             yield nav_msg
         if self.current_location != "出阵":
             yield "[出阵] 到达出阵失败"
-            return
+            return "✗ 到达出阵失败"
 
         loop_no = 1
         map_page_ready = False
@@ -148,13 +203,13 @@ class SortieLoopMixin:
                 self._expedition_takeover_remaining = max_loops - loop_no + 1
                 tag = "[异去]" if cfg_key == "yosari" else "[出阵]"
                 yield f"{tag} 🚩 远征排班请求接管：不开新圈，安全收工"
-                return
+                return "✓ 远征排班请求接管，不开新圈，安全收工"
             if self.current_location != "出阵":
                 for nav_msg in self.navigate_to_stream("出阵"):
                     yield nav_msg
                 if self.current_location != "出阵":
                     yield "[出阵] 重新进入出阵失败，停止"
-                    return
+                    return "✗ 重新进入出阵失败，停止"
             yield f"[出阵] ⚔️ 第 {loop_no}/{max_loops} 圈：{chapter}章-{map_no}图，部队{team_no}准备上场"
 
             if not map_page_ready:
@@ -166,9 +221,9 @@ class SortieLoopMixin:
                             # 游戏重开后自动恢复，不用动配置
                             yield ("[异去] 官方公告暂时关闭异去，本次跳过；"
                                    "游戏重开后自动恢复，不用动配置")
-                            return
+                            return "✓ 官方公告暂时关闭异去，本次跳过"
                         yield "[异去] 没能从过去切换到异去，停止"
-                        return
+                        return "✗ 没能从过去切换到异去，停止"
 
                 # 每日首次进异去会渐入剧情演出：进场前右下角“决定”按钮还看得见，
                 # 动画一盖上来就被挡住，脚本在动画里乱点会彻底打乱卡死。
@@ -187,10 +242,10 @@ class SortieLoopMixin:
                             yield "[异去] 🎁 累计圈数里程碑奖励（火车切）已领，继续"
                             if not self._sortie_wait_decide(cfg, timeout_s=30):
                                 yield "[异去] 剧情演出跳不完，没看到“决定”按钮，停止"
-                                return
+                                return "✗ 剧情演出跳不完，没看到“决定”按钮，停止"
                         else:
                             yield "[异去] 剧情演出跳不完，没看到“决定”按钮，停止"
-                            return
+                            return "✗ 剧情演出跳不完，没看到“决定”按钮，停止"
 
                 # ========== 2/3. 章节页 → 小图页（状态驱动，不认死流程） ==========
                 # 游戏会记住上次选的章节/小图：点到已选中的项等于确认，直接跳进
@@ -230,12 +285,12 @@ class SortieLoopMixin:
                     yield "[出阵] 游戏记着上次选的图，一点就跳进部队选择页了，跟上"
                 elif not area_ok:
                     yield "[出阵] 没识别到小图页的部队选择按钮（章节坐标或页面状态不对），停止"
-                    return
+                    return "✗ 没识别到小图页的部队选择按钮（章节坐标或页面状态不对），停止"
                 if area_ok and cfg_key == "yosari" and frag_inv is None:
                     baseline = self._read_yosari_fragments(cfg)
                     if baseline == "stuck":
                         yield "[异去] 碎片弹窗关不掉，为防误点收工；你去瞅一眼"
-                        return
+                        return "✓ 碎片弹窗关不掉，为防误点收工"
                     if baseline:
                         frag_inv = baseline
                 elif jumped and cfg_key == "yosari" and frag_inv is None:
@@ -300,7 +355,7 @@ class SortieLoopMixin:
             ok, _ = yield from depart()
             injury = departure_state.get("blocked_injury")
             if not ok and not injury:
-                return
+                return None
             if injury:
                 repair_config = getattr(self, "_repair_config", None)
                 repair = (repair_config() or {}) if cfg_key == "yosari" and repair_config else {}
@@ -312,7 +367,7 @@ class SortieLoopMixin:
                     repair_blacklist=repair.get("blacklist", ()))
                 if not recovery.resume:
                     recovery.raise_if_failed("[出阵]")
-                    return
+                    return None
                 continue
 
             # 普通合战场点击即进入行军，没有二次确认窗；异去的归城提灯
@@ -325,11 +380,11 @@ class SortieLoopMixin:
                     # 补充后回到部队页，重新走完整安全链；不直接点出阵。
                     ok, _ = yield from depart()
                     if not ok:
-                        return
+                        return None
                     confirmed = yield from self._confirm_yosari_departure(
                         cfg, auto_refill=auto_refill, refill_attempted=True)
                 if not confirmed:
-                    return
+                    return None
 
             # ========== 7.5 一圈的开始边界：确认全部通过、部队真正出发 ==========
             # 从这里到回本的耗时是纯游戏流程耗时，第一圈也有精确起点。
@@ -386,7 +441,7 @@ class SortieLoopMixin:
                         end_loop("sortie.interrupted", "unknown",
                                  reason="heavy_injury_denied_return_failed")
                         yield "[出阵] 点否后找不到返回本丸按钮，已停止点击"
-                        return
+                        return "✗ 点否后找不到返回本丸按钮，已停止点击"
                     interrupted = True
                     interrupt_reason = "heavy_injury_warning"
                     break
@@ -414,11 +469,11 @@ class SortieLoopMixin:
                             end_loop("sortie.interrupted", "unknown",
                                      reason="auto_march_stopped_return_failed")
                             yield "[出阵] 找不到返回本丸按钮，停止点击，等你手动处理"
-                            return
+                            return "✗ 找不到返回本丸按钮，停止点击，等你手动处理"
                         if not field_injury or not self._injury_reaches_threshold(field_injury, repair_threshold):
                             end_loop("sortie.interrupted", "interrupted", reason="auto_march_non_injury_stop")
                             yield "[出阵] 游戏自动行军因其他条件停止，已回本丸收工"
-                            return
+                            return "✗ 游戏自动行军因其他条件停止，已回本丸收工"
                         interrupted = True
                         interrupt_reason = "auto_march_stopped"
                         break
@@ -457,7 +512,7 @@ class SortieLoopMixin:
                             end_loop("sortie.interrupted", "unknown",
                                      reason="field_injury_return_failed")
                             yield "[出阵] 找不到返回本丸按钮，停止点击，等你手动处理"
-                            return
+                            return "✗ 找不到返回本丸按钮，停止点击，等你手动处理"
                         interrupted = True
                         interrupt_reason = "field_injury_threshold"
                         break
@@ -478,7 +533,7 @@ class SortieLoopMixin:
                                     end_loop("sortie.interrupted", "unknown",
                                              reason="retreat_return_failed")
                                     yield "[出阵] 找不到返回本丸按钮，停止点击，等你手动处理"
-                                    return
+                                    return "✗ 找不到返回本丸按钮，停止点击，等你手动处理"
                                 retreated = True
                                 break
                             if boss_dist is None:
@@ -491,7 +546,7 @@ class SortieLoopMixin:
                                         end_loop("sortie.interrupted", "unknown",
                                                  reason="retreat_return_failed")
                                         yield "[出阵] 找不到返回本丸按钮，停止点击，等你手动处理"
-                                        return
+                                        return "✗ 找不到返回本丸按钮，停止点击，等你手动处理"
                                     retreated = True
                                     break
                                 yield "[出阵] 🗺️ 小地图这帧没认明白，这步先照常走"
@@ -553,7 +608,7 @@ class SortieLoopMixin:
                     inv = self._read_yosari_fragments(cfg)
                     if inv == "stuck":
                         yield "[异去] 碎片弹窗关不掉，为防误点收工；你去瞅一眼"
-                        return
+                        return "✓ 碎片弹窗关不掉，为防误点收工"
                     if inv:
                         gained = {}
                         if frag_inv and frag_inv.get("map_no") == inv["map_no"]:
@@ -587,10 +642,10 @@ class SortieLoopMixin:
                 end_loop("sortie.interrupted", "unknown",
                          reason="monitor_timeout")
                 yield "[出阵] ⚠️ 行军监控超过安全上限，强制停，你去看看卡哪了"
-                return
+                return "✗ 行军监控超过安全上限，强制停"
 
         yield f"[出阵] ✓ 全部 {max_loops} 圈跑完，部队{team_no}辛苦啦，收工！"
-        return
+        return f"✓ 全部 {max_loops} 圈跑完，部队{team_no}辛苦啦，收工！"
 
     def _record_sortie_loop_end(self, event_type, *, outcome, reason=None,
                                 cfg_key, chapter, map_no, team_no, loop_no,

@@ -241,3 +241,111 @@ def test_delegated_hyakki_uses_inventory_without_buying_or_restoring(agent, monk
     settings = agent._safe_depart_stream.call_args.kwargs
     assert settings["auto_equip"] is True and settings["inventory_only"] is True
     assert not settings.get("auto_refill")
+
+
+# ---- K5 成绩单治本：hyakki_stream 全出口自报 Verdict ----
+# status 沿用 report_judge._hyakki_report_status 口径：令牌用完/疲劳到线收工，
+# 0 局 ⏭、有局数 ✓（⏭ 在跑圈里 ok=True，status 以 ⏭ 开头）。
+
+def run_verdict(gen):
+    from touken.flows.report_judge import Verdict
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            verdict = stop.value
+            break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def _step(value):
+    yield from ()
+    return value
+
+
+def test_verdict_tokens_out_reports_skipped(agent):
+    agent._hyakki_tokens = Mock(return_value=0)
+    agent._kyouka_refill_stream = Mock()
+    verdict = run_verdict(agent.hyakki_stream(auto_refill=False))
+    assert verdict.ok is True
+    assert verdict.status == "⏭ 通行令牌用完了，实际出阵 0 局"
+
+
+def test_verdict_tokens_out_after_rounds_reports_win_count(agent, monkeypatch):
+    agent._match_departure_prompt = Mock(return_value=True)
+    agent._confirm_departure = Mock(return_value=True)
+    agent._safe_depart_stream = Mock(side_effect=lambda *a, **k: _step((True, False)))
+    agent._kyouka_wait_battle_result = Mock(side_effect=lambda cfg: _step(True))
+    agent._kyouka_read_result = Mock(return_value=(None, None))
+    agent._kyouka_tap_until = Mock(return_value=True)
+    agent.record_event = Mock()
+    agent._hyakki_tokens = Mock(side_effect=[1, 1, 0])
+    monkeypatch.setattr(hyakki, "_ocr_int", Mock(return_value=138))
+    verdict = run_verdict(agent.hyakki_stream(max_rounds=3, stop_on_fatigue=False))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 通行令牌用完了，实际出阵 1 局"
+
+
+def test_verdict_fatigue_stop_reports_skipped(agent, monkeypatch):
+    monkeypatch.setattr(hyakki, "_ocr_int", Mock(return_value=138))
+    agent._hyakki_tokens = Mock(return_value=3)
+    agent._kyouka_fatigue_gate = Mock(
+        side_effect=lambda cfg, threshold: _step(False))
+    verdict = run_verdict(agent.hyakki_stream(stop_on_fatigue=True))
+    assert verdict.ok is True
+    assert verdict.status == "⏭ 疲劳到线，实际出阵 0 局"
+
+
+def test_verdict_confirm_page_tokens_out_reports_skipped(agent, monkeypatch):
+    monkeypatch.setattr(hyakki, "_ocr_int", Mock(return_value=138))
+    agent._hyakki_tokens = Mock(side_effect=[1, 0])
+    agent._kyouka_fatigue_gate = Mock(side_effect=lambda cfg, threshold: _step(True))
+    agent._safe_depart_stream = Mock(side_effect=lambda *a, **k: _step((True, False)))
+    agent._match_departure_prompt = Mock(return_value=True)
+    agent._match_template_config = Mock(return_value=Mock())
+    verdict = run_verdict(agent.hyakki_stream(stop_on_fatigue=True))
+    assert verdict.ok is True
+    assert verdict.status == "⏭ 通行令牌用完了，实际出阵 0 局"
+
+
+def test_verdict_takeover_is_green(agent):
+    agent._expedition_takeover_requested = Mock(return_value=True)
+    verdict = run_verdict(agent.hyakki_stream())
+    assert verdict.ok is True
+    assert verdict.status == "✓ 远征排班接管，收工"
+
+
+def test_verdict_final_battle_is_green(agent, monkeypatch):
+    agent._hyakki_route_page.side_effect = [False, False, True]
+    agent._hyakki_eye_page = Mock(return_value=True)
+    agent._hyakki_eye_ready = Mock(return_value=1)
+    agent._hyakki_tokens = Mock(return_value=5)
+    agent._safe_depart_stream = Mock(side_effect=lambda *a, **k: _step((True, False)))
+    agent._hyakki_dialogue = Mock(side_effect=[(688, 625), None])
+    agent._confirm_departure = Mock(
+        side_effect=lambda cfg, verify_direct: verify_direct())
+    agent._kyouka_refill_stream = Mock()
+    agent.record_event = Mock()
+    monkeypatch.setattr(hyakki, "_ocr_int", Mock(side_effect=[138, 139]))
+    verdict = run_verdict(agent.hyakki_stream(
+        route="巨大之眼", max_rounds=8, auto_refill=True,
+        rotate_captain=True, stop_on_fatigue=False))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 战鬼最终决战完成"
+
+
+def test_verdict_all_rounds_green(agent):
+    agent._hyakki_tokens = Mock(side_effect=[0, 1, 1] * 4)
+    agent._kyouka_refill_stream = Mock(side_effect=lambda *a, **k: _step(True))
+    agent._safe_depart_stream = Mock(side_effect=lambda *a, **k: _step((True, False)))
+    agent._match_departure_prompt = Mock(return_value=True)
+    agent._confirm_departure = Mock(return_value=True)
+    agent._kyouka_wait_battle_result = Mock(side_effect=lambda cfg: _step(True))
+    agent._kyouka_read_result = Mock(return_value=(None, None))
+    agent._kyouka_tap_until = Mock(return_value=True)
+    agent.record_event = Mock()
+    verdict = run_verdict(agent.hyakki_stream(
+        max_rounds=4, auto_refill=True, stop_on_fatigue=False))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 全部 4 局跑完"

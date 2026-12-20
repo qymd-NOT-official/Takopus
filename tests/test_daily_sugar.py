@@ -166,5 +166,47 @@ class DailySugarLoopIntegrationTests(unittest.TestCase):
         self.assertEqual(_sugar_report_status(messages[-1]), "✓ 邮箱已清空")
 
 
+# ========== 节点级 Verdict 自报（成绩单治本：认自报不认话术）==========
+# 炼糖步纯接力：sugar_stream 自报什么色就接力什么色（✓/⚠/✗ 原样流给跑圈）。
+
+from touken.flows.report_judge import Verdict  # noqa: E402
+
+
+def _run_verdict(gen):
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            verdict = stop.value
+            break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def _verdict_gen(verdict):
+    # 已迁移内层的最小替身：一条消息不出，直接自报 Verdict
+    if False:
+        yield None
+    return verdict
+
+
+def test_daily_sugar_step_relays_green_verdict():
+    host = DailyHost()
+    host.sugar_stream = Mock(return_value=_verdict_gen(
+        Verdict(True, "✓ 邮箱已清空")))
+    verdict = _run_verdict(host._daily_sugar_step())
+    assert verdict.ok is True
+    assert verdict.status == "✓ 邮箱已清空"
+
+
+def test_daily_sugar_step_relays_warning_verdict():
+    host = DailyHost()
+    host.sugar_stream = Mock(return_value=_verdict_gen(
+        Verdict(False, "⚠ 炼糖停滞：未确认清完，请检查游戏画面")))
+    verdict = _run_verdict(host._daily_sugar_step())
+    assert verdict.ok is False
+    assert verdict.status.startswith("⚠")
+
+
 if __name__ == "__main__":
     unittest.main()

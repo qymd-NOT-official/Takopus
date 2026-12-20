@@ -507,5 +507,383 @@ class DailyWorkflowTests(unittest.TestCase):
                     close_emulator=False, sleep_pc=False)
 
 
+# ========== 节点级 Verdict 自报（成绩单治本：认自报不认话术）==========
+# 日课步骤与日课工作流接力层的出口全覆盖：自报颜色对照迁移前词表+专项
+# 判分（绿还是绿、红还是红）；内层已迁移的 stream 自报什么色就接力什么
+# 色；report 列表照旧喂给调用方（断点续跑/成绩单回显不被接力层吃掉）。
+
+import pytest  # noqa: E402
+
+from touken.flows.report_judge import Verdict  # noqa: E402
+
+
+def _run_verdict(gen):
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            verdict = stop.value
+            break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def _verdict_gen(verdict):
+    # 已迁移内层的最小替身：一条消息不出，直接自报 Verdict
+    if False:
+        yield None
+    return verdict
+
+
+def _value_gen(value):
+    if False:
+        yield None
+    return value
+
+
+# ---- _dismantle_step（日课刀解步）----
+
+def test_daily_dismantle_step_script_mark_skip_is_green(monkeypatch):
+    from touken.flows import smith
+    monkeypatch.setattr(smith, "dismantled_today", lambda: True)
+    host = DailyMixin()
+    host.dismantle_stream = Mock(side_effect=AssertionError("已跳过不许调用"))
+    verdict = _run_verdict(host._dismantle_step())
+    assert verdict.ok is True
+    assert verdict.status is None  # 老口径成绩单行就是「✓」，无专项文案
+
+
+def test_daily_dismantle_step_player_log_skip_is_green(monkeypatch):
+    from touken.flows import smith
+    monkeypatch.setattr(smith, "dismantled_today", lambda: False)
+    monkeypatch.setattr(smith, "dismantled_today_in_log", lambda device: True)
+    host = DailyMixin()
+    host.dismantle_stream = Mock(side_effect=AssertionError("已跳过不许调用"))
+    verdict = _run_verdict(host._dismantle_step())
+    assert verdict.ok is True
+    assert verdict.status is None
+
+
+def test_daily_dismantle_step_relays_inner_verdict(monkeypatch):
+    from touken.flows import smith
+    monkeypatch.setattr(smith, "dismantled_today", lambda: False)
+    monkeypatch.setattr(smith, "dismantled_today_in_log", lambda device: None)
+
+    def stream(**kwargs):
+        assert kwargs == {"max_dismantle": 1}
+        return _verdict_gen(Verdict(False, "✗ 刀解翻车"))
+    host = DailyMixin()
+    host.dismantle_stream = Mock(side_effect=stream)
+    verdict = _run_verdict(host._dismantle_step())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 刀解翻车"
+
+
+# ---- _daily_expedition_step（日课远征步）----
+
+def _expedition_host():
+    host = DailyMixin()
+    host.collect_expedition_stream = lambda redispatch=None: iter(())
+    host.expedition_stream = Mock(return_value=iter(()))
+    return host
+
+
+def test_daily_expedition_step_routes_none_relays_collect_verdict(monkeypatch):
+    calls = []
+
+    def collect(redispatch=None):
+        calls.append(redispatch)
+        return _verdict_gen(Verdict(True, "✓ 收菜完毕"))
+    host = DailyMixin()
+    host.collect_expedition_stream = collect
+    verdict = _run_verdict(host._daily_expedition_step(
+        None, fallback_redispatch="same"))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 收菜完毕"
+    assert calls == ["same"]
+
+
+def test_daily_expedition_step_no_routes_is_green(monkeypatch):
+    monkeypatch.setattr("touken.expedition_sakura.recover_stream",
+                        lambda agent: _value_gen(True))
+    host = _expedition_host()
+    verdict = _run_verdict(host._daily_expedition_step([]))
+    assert verdict.ok is True
+    assert verdict.status is None
+
+
+def test_daily_expedition_step_recover_failure_is_red(monkeypatch):
+    def recover(agent):
+        yield "[远征补花] ✗ 原队伍未恢复，暂不续派"
+        return False
+    monkeypatch.setattr("touken.expedition_sakura.recover_stream", recover)
+    host = _expedition_host()
+    verdict = _run_verdict(host._daily_expedition_step([{"team_no": 2}]))
+    assert verdict.ok is False
+    assert verdict.status is None
+
+
+def test_daily_expedition_step_missing_map_is_red(monkeypatch):
+    monkeypatch.setattr("touken.expedition_sakura.recover_stream",
+                        lambda agent: _value_gen(True))
+    monkeypatch.setattr("touken.flows.expedition._load_exp_record", lambda: {})
+    host = _expedition_host()
+    routes = [{"team_no": 2, "map_code": "B2", "map_name": "测试图"}]
+    verdict = _run_verdict(host._daily_expedition_step(routes))
+    assert verdict.ok is False
+    assert verdict.status is None
+
+
+def test_daily_expedition_step_preset_failure_is_red(monkeypatch):
+    monkeypatch.setattr("touken.expedition_sakura.recover_stream",
+                        lambda agent: _value_gen(True))
+    monkeypatch.setattr("touken.flows.expedition._load_exp_record", lambda: {})
+
+    def rejected(*args, **kwargs):
+        yield "[部队预设] ✗ 档案有歧义，没有动游戏"
+        return False
+    monkeypatch.setattr(
+        "touken.custom_formations.apply_formation_preset_by_id_stream",
+        rejected)
+    host = _expedition_host()
+    routes = [{"team_no": 2, "map_code": "B2", "map_name": "测试图",
+               "era": 2, "map_slot": 2, "formation_id": "pf1"}]
+    verdict = _run_verdict(host._daily_expedition_step(routes))
+    assert verdict.ok is False
+    assert verdict.status is None
+
+
+def test_daily_expedition_step_dispatch_relays_inner_verdict(monkeypatch):
+    monkeypatch.setattr("touken.expedition_sakura.recover_stream",
+                        lambda agent: _value_gen(True))
+    monkeypatch.setattr("touken.flows.expedition._load_exp_record", lambda: {})
+    host = _expedition_host()
+    host.expedition_stream = Mock(side_effect=lambda **kwargs: _verdict_gen(
+        Verdict(True, "✓ 部队2已出发")))
+    routes = [{"team_no": 2, "map_code": "B2", "map_name": "测试图",
+               "era": 2, "map_slot": 2}]
+    verdict = _run_verdict(host._daily_expedition_step(routes))
+    assert verdict.ok is True
+    assert verdict.status is None  # 老口径：远征步无专项文案，成绩单给默认 ✓
+    host.expedition_stream.assert_called_once()
+
+
+# ---- _sortie_step（日课出阵步的七个出阵分支）----
+
+_SORTIE_BRANCHES = [
+    ("raid", "raid_stream", "出阵(活动)"),
+    ("sortie", "sortie_stream", "出阵(推图)"),
+    ("pumpkin", "pumpkin_stream", "出阵(南瓜)"),
+    ("yosari", "yosari_stream", "出阵(异去)"),
+    ("kyouka", "kyouka_stream", "出阵(强化训练)"),
+    ("osaka", "osaka_stream", "出阵(大阪城)"),
+]
+
+
+@pytest.mark.parametrize("mode,stream_name,label", _SORTIE_BRANCHES)
+def test_sortie_step_branches_report_plain_green(mode, stream_name, label):
+    host = DailyMixin()
+    setattr(host, stream_name,
+            Mock(return_value=iter([f"[{mode}] 全部跑完，收工"])))
+    plan = {"mode": mode}
+    if mode == "sortie":
+        plan.update({"chapter": 1, "map_no": 1})  # 推图分支必读地图参数
+    report = []
+    verdict = _run_verdict(host._sortie_step({"sortie": plan}, report))
+    assert verdict.ok is True
+    assert verdict.status == "✓"
+    assert report == [(label, "✓")]
+
+
+def test_sortie_step_branch_failure_is_red():
+    host = DailyMixin()
+    host.kyouka_stream = Mock(return_value=iter(
+        ["[强化训练] 部队选择界面没打开，已留图并停止"]))
+    report = []
+    verdict = _run_verdict(host._sortie_step({"sortie": {"mode": "kyouka"}}, report))
+    assert verdict.ok is False
+    assert verdict.status == "✗"
+    assert report == [("出阵(强化训练)", "✗")]
+
+
+def test_sortie_step_equip_warning_status_is_kept():
+    host = DailyMixin()
+    host.raid_stream = Mock(return_value=iter(
+        ["[RAID] ⚠️ 刀装未满警告；已取消出阵并返回部队选择，本次跳过"]))
+    report = []
+    verdict = _run_verdict(host._sortie_step({"sortie": {"mode": "raid"}}, report))
+    assert verdict.ok is False
+    assert verdict.status == "⚠ 刀装未满，已取消出阵并跳过"
+    assert report == [("出阵(活动)", "⚠ 刀装未满，已取消出阵并跳过")]
+
+
+def test_sortie_step_inner_verdict_overrides_word_table():
+    # 内层自报红：一条翻车话术都没有也照样红（治本认自报不认话术）
+    host = DailyMixin()
+    host.raid_stream = Mock(return_value=_verdict_gen(
+        Verdict(False, "✗ 玩法自报红")))
+    report = []
+    verdict = _run_verdict(host._sortie_step({"sortie": {"mode": "raid"}}, report))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 玩法自报红"
+    assert report == [("出阵(活动)", "✗ 玩法自报红")]
+
+
+def test_sortie_step_inner_green_verdict_beats_fail_words():
+    # 内层自报绿但话术带翻车词：以自报为准（词表误伤由跑圈质检日志记一笔）
+    def raid_stream(**kwargs):
+        yield "[RAID] 已停止"
+        return Verdict(True, "✓ 玩法自报绿")
+    host = DailyMixin()
+    host.raid_stream = raid_stream
+    report = []
+    verdict = _run_verdict(host._sortie_step({"sortie": {"mode": "raid"}}, report))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 玩法自报绿"
+    assert report == [("出阵(活动)", "✓ 玩法自报绿")]
+
+
+def test_sortie_step_none_mode_is_green():
+    host = DailyMixin()
+    report = []
+    verdict = _run_verdict(host._sortie_step({"sortie": {"mode": "none"}}, report))
+    assert verdict.ok is True
+    assert verdict.status is None
+    assert report == []
+
+
+def test_sortie_step_preset_failure_is_red():
+    host = DailyMixin()
+    report = []
+    verdict = _run_verdict(host._sortie_step({"sortie": {
+        "mode": "raid", "formation_error": "档案有歧义"}}, report))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 部队预设未套用"
+    assert report == [("出阵", "✗ 部队预设未套用")]
+
+
+def test_sortie_step_exception_is_red():
+    def boom(**kwargs):
+        yield "[RAID] 开头正常"
+        raise RuntimeError("炸了")
+    host = DailyMixin()
+    host.raid_stream = boom
+    report = []
+    verdict = _run_verdict(host._sortie_step({"sortie": {"mode": "raid"}}, report))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 炸了"
+    assert report == [("出阵", "✗ 炸了")]
+
+
+# ---- panel/daily_workflow.py 日课工作流接力层 ----
+
+def test_daily_login_node_reports_verdicts():
+    from test_workflow import _FakeAgent
+    run = server._workflow.NODE_REGISTRY["login"]["daily_run"]
+
+    agent = _FakeAgent()
+    verdict = _run_verdict(run(agent, {}, None))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 已登录本丸"
+
+    agent = _FakeAgent()
+    agent._ensure_game_started = lambda: _value_gen(False)
+    verdict = _run_verdict(run(agent, {}, None))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 游戏没有启动"
+
+    agent = _FakeAgent()
+    agent._popup_sweep = lambda *a, **kw: False
+    verdict = _run_verdict(run(agent, {}, None))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 登录后没到本丸"
+
+
+def test_daily_relay_nodes_forward_step_verdicts():
+    from test_workflow import _FakeAgent
+    registry = server._workflow.NODE_REGISTRY
+
+    agent = _FakeAgent()
+    agent._daily_repair_step = Mock(return_value=_verdict_gen(
+        Verdict(False, "✗ 手入自报红")))
+    verdict = _run_verdict(registry["daily_repair"]["run"](
+        agent, {"speedup_teams": ["部队三"]}, None))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 手入自报红"
+
+    agent = _FakeAgent()
+    agent._dismantle_step = Mock(return_value=_verdict_gen(
+        Verdict(True, "✓ 刀解完成")))
+    verdict = _run_verdict(registry["dismantle"]["daily_run"](agent, {}, None))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 刀解完成"
+
+    agent = _FakeAgent()
+    agent._closing_snapshot_stream = Mock(return_value=_verdict_gen(
+        Verdict(False, "⚠ 小判未读到")))
+    verdict = _run_verdict(registry["snapshot"]["daily_run"](agent, {}, None))
+    assert verdict.ok is False
+    assert verdict.status == "⚠ 小判未读到"
+
+    agent = _FakeAgent()
+    agent._daily_expedition_step = Mock(return_value=_verdict_gen(
+        Verdict(True, "✓ 收派完毕")))
+    with patch("panel.scheduler.load_config", return_value={"common_plan": []}):
+        verdict = _run_verdict(registry["expedition"]["daily_run"](agent, {}, None))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 收派完毕"
+
+    agent = _FakeAgent()
+    agent.forge_stream = Mock(return_value=_verdict_gen(
+        Verdict(True, "✓ 锻刀收工")))
+    verdict = _run_verdict(registry["forge"]["daily_run"](agent, {"times": 3}, None))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 锻刀收工"
+
+
+def test_daily_sortie_node_relays_verdict_and_planned_skip():
+    from test_workflow import _FakeAgent
+    run = server._workflow.NODE_REGISTRY["daily_sortie"]["run"]
+
+    agent = _FakeAgent()
+    agent._sortie_step = Mock(return_value=_verdict_gen(
+        Verdict(False, "✗ 部队预设未套用")))
+    with patch("panel.scheduler.load_config", return_value={"common_plan": []}):
+        verdict = _run_verdict(run(agent, {"sortie_mode": "raid"}, None))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 部队预设未套用"
+
+    agent = _FakeAgent()
+    agent._sortie_step = Mock(side_effect=AssertionError("不出阵不许调用"))
+    with patch("panel.scheduler.load_config", return_value={"common_plan": []}):
+        verdict = _run_verdict(run(agent, {"sortie_mode": "none"}, None))
+    assert verdict.ok is True
+    assert verdict.status == "⏭ 按安排不出阵"
+
+
+def test_daily_ledger_sync_node_reports_verdicts(tmp_path):
+    from touken import youzu_log
+    run = server._workflow.NODE_REGISTRY["ledger_sync"]["run"]
+    agent = Mock()
+    agent.device.adb_path = "adb"
+    agent.device.adb_address = "127.0.0.1:16384"
+    log_file = tmp_path / "pulled.log"
+    log_file.write_text("x", encoding="utf-8")
+    with patch.object(youzu_log, "pull_log", return_value=log_file), \
+         patch.object(youzu_log, "write_ledger",
+                      return_value={"observations_written": 2,
+                                    "changes_written": 5}):
+        verdict = _run_verdict(run(agent, {}, None))
+    assert verdict.ok is True
+    assert verdict.status is None
+    assert not log_file.exists()  # 原档阅后即焚
+
+    with patch.object(youzu_log, "pull_log",
+                      side_effect=RuntimeError("adb 炸了")):
+        verdict = _run_verdict(run(agent, {}, None))
+    assert verdict.ok is True  # 「不影响」白名单口径：迁移前词表也判绿
+    assert verdict.status is None
+
+
 if __name__ == "__main__":
     unittest.main()

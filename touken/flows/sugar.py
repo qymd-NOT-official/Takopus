@@ -70,14 +70,14 @@ class SugarMixin:
             yield f"[炼糖] 第 {cycle} 圈结算：收件={inbox} 喂了={fed} 轮"
             if dry_run:
                 yield "[炼糖] 演习模式只跑一圈，收工"
-                return
+                return Verdict(True, "✓ 演习完毕（只跑一圈）")
             if inbox == "empty":
                 yield "[炼糖] 邮件里没刀了，收工"
-                return
+                return Verdict(True, "✓ 邮箱已清空")
             stalled = stalled + 1 if fed == 0 else 0
             if stalled >= _MAX_NO_PROGRESS:
                 yield "[炼糖] 持续没有进展：连续 3 圈未完成习合，停止操作，邮箱未确认清完"
-                return
+                return Verdict(False, "⚠ 炼糖停滞：未确认清完，请检查游戏画面")
             if fed == 0:
                 yield f"[炼糖] 本圈未完成习合，重新收件检查（连续 {stalled} 圈）"
 

@@ -360,15 +360,15 @@ class DailyMixin:
         from .smith import dismantled_today, dismantled_today_in_log
         if dismantled_today():
             yield "[日课] ✓ 今天已经刀解过了（锻刀收刀腾位置时顺手解的），这步跳过"
-            return
+            return Verdict(True)
         # 玩家优先：手动刀解不经过脚本标记，但会留下 /sword/dismantle_many
         # 成功响应——翻到就说明玩家今天自己解过了，别再白解一把（不可逆）。
         # 拿不到数据（None）时回退只看脚本标记的旧行为。
         seen = dismantled_today_in_log(getattr(self, "device", None))
         if seen:
             yield "[日课] ✓ 游戏记录显示今天已经刀解过了（你自己动手的？），这步跳过"
-            return
-        yield from self.dismantle_stream(max_dismantle=1)
+            return Verdict(True)
+        return (yield from self.dismantle_stream(max_dismantle=1))
 
     def _daily_repair_step(self):
         """日课的手入步：出阵打完的伤刀当天顺手修一遍。
@@ -381,8 +381,8 @@ class DailyMixin:
         if self._repair_config() is None:
             yield ("[日课] 手入名单还没配置（黑名单/加速部队），本步跳过；"
                    "要用手入请先在「配置」页设好名单")
-            return
-        yield from self.repair_stream(use_speedup=False)
+            return Verdict(True)
+        return (yield from self.repair_stream(use_speedup=False))
 
     def _daily_sugar_step(self):
         """日课的炼糖步：收件箱清狗粮 + 习合循环，整套安全逻辑复用炼糖玩法
@@ -390,23 +390,51 @@ class DailyMixin:
         邮箱没刀、没有可喂的本体都如实记日志跳过，不算翻车（判分见
         report_judge._sugar_report_status）；真翻车（导航失败、习合未确认）
         照旧走翻车词表判红。"""
-        yield from self.sugar_stream()
+        return (yield from self.sugar_stream())
 
     def _daily_expedition_step(self, routes, fallback_redispatch="same"):
         """收菜后按独立“远征”的常用安排补派；不读取自动排班。"""
         if routes is None:
             # 非面板调用保持旧配置兼容。
-            yield from self.collect_expedition_stream(
-                redispatch=fallback_redispatch)
-            return
+            return (yield from self.collect_expedition_stream(
+                redispatch=fallback_redispatch))
 
-        yield from self.collect_expedition_stream(redispatch=None)
+        ok = True
+
+        def relay(gen):
+            # 逐条透传内层消息并按日课老口径扫红（翻车词表 + ✗ 红句）；
+            # 内层自报 Verdict 时以自报为准（成绩单治本，词表不再猜红绿）。
+            word_ok = True
+            verdict = None
+            while True:
+                try:
+                    msg = next(gen)
+                except StopIteration as stop:
+                    verdict = stop.value
+                    break
+                yield msg
+                if _is_fail(msg) or msg.lstrip().startswith("✗"):
+                    word_ok = False
+            return word_ok, verdict
+
+        def _fold(word_ok, verdict):
+            # 内层自报优先；没自报的老流程照旧用词表扫描结果。
+            return verdict.ok if isinstance(verdict, Verdict) else word_ok
+
+        word_ok, verdict = yield from relay(
+            self.collect_expedition_stream(redispatch=None))
+        ok = ok and _fold(word_ok, verdict)
         from ..expedition_sakura import recover_stream
-        if not (yield from recover_stream(self)):
-            return
+        word_ok, recovered = yield from relay(recover_stream(self))
+        recovered_ok = (recovered.ok if isinstance(recovered, Verdict)
+                        else bool(recovered))
+        ok = ok and word_ok and recovered_ok
+        if not recovered_ok:
+            # 恢复失败的 ✗ 话术已在上面的扫红里体现，这里如实收红
+            return Verdict(False)
         if not routes:
             yield "[远征] 没有启用常用安排，本次只收取归来奖励"
-            return
+            return Verdict(ok)
 
         # 玩家手动收菜后残留记录还在，按倒计时死等会白跳过派遣——先与
         # 游戏现状对账翻篇（数据缺失/对账翻车都安静回退旧行为），被翻篇
@@ -435,23 +463,31 @@ class DailyMixin:
                 continue
             if not route.get("era") or not route.get("map_slot"):
                 yield f"[远征] 常用安排地图 {route.get('map_code')} 不存在，无法派遣"
+                ok = False
                 continue
             formation_id = str(route.get("formation_id") or "")
             if formation_id:
                 from ..custom_formations import apply_formation_preset_by_id_stream
-                applied = yield from apply_formation_preset_by_id_stream(
-                    self, formation_id, expected_team=team)
-                if not applied:
+                preset_words, applied = yield from relay(
+                    apply_formation_preset_by_id_stream(
+                        self, formation_id, expected_team=team))
+                ok = ok and preset_words
+                applied_ok = (applied.ok if isinstance(applied, Verdict)
+                              else bool(applied))
+                if not applied_ok:
                     yield f"[远征] ✗ 部队{team}的预设没套好，本次不派这队"
+                    ok = False
                     continue
             yield (f"[远征] 按常用安排派部队{team}去 {route['map_code']}"
                    f"「{route.get('map_name') or ''}」")
-            yield from self.expedition_stream(
+            word_ok, verdict = yield from relay(self.expedition_stream(
                 era=int(route["era"]), map_slot=int(route["map_slot"]),
                 team_no=team,
                 **({'sakura_before_dispatch': True,
                     'repair_threshold': route.get('repair_threshold', 'light')}
-                   if route.get('sakura_before_dispatch') else {}))
+                   if route.get('sakura_before_dispatch') else {})))
+            ok = ok and _fold(word_ok, verdict)
+        return Verdict(ok)
 
     def _apply_daily_preset(self, plan, step_label):
         error = str(plan.get("formation_error") or "")
@@ -464,6 +500,8 @@ class DailyMixin:
         from ..custom_formations import apply_formation_preset_by_id_stream
         applied = yield from apply_formation_preset_by_id_stream(
             self, formation_id, expected_team=plan.get("team_no"))
+        if isinstance(applied, Verdict):
+            applied = applied.ok
         if not applied:
             yield f"[日课] ✗ {step_label}的部队预设没套好，本次{step_label}不开始"
             return False
@@ -481,29 +519,44 @@ class DailyMixin:
     def _sortie_step(self, plan, report):
         sortie_plan = plan.get("sortie", {"mode": "none"})
         mode = sortie_plan.get("mode", "none")
+
+        def battle_stream(stream):
+            # 逐条透传玩法消息：翻车词表扫红（本步老口径）+ 刀装未满专项
+            # 判分；玩法自报 Verdict 时以自报为准。返回 (ok, status)。
+            ok = True
+            equip_status = None
+            verdict = None
+            while True:
+                try:
+                    msg = next(stream)
+                except StopIteration as stop:
+                    verdict = stop.value
+                    break
+                yield msg
+                if _is_fail(msg):
+                    ok = False
+                equip_status = _equip_warning_status(msg, equip_status)
+            if isinstance(verdict, Verdict):
+                ok = verdict.ok
+            status = ((verdict.status if isinstance(verdict, Verdict) else None)
+                      or equip_status or ("✓" if ok else "✗"))
+            return ok, status
+
         try:
             if mode != "none" and not (yield from self._apply_daily_preset(
                     sortie_plan, "出阵")):
                 report.append(("出阵", "✗ 部队预设未套用"))
-                return
+                return Verdict(False, "✗ 部队预设未套用")
             if mode == "raid":
-                ok = True
-                equip_status = None
-                for msg in self.raid_stream(
+                ok, status = yield from battle_stream(self.raid_stream(
                         max_rounds=sortie_plan.get("rounds", 1),
                         team_no=sortie_plan.get("team_no"),
                         auto_buy_ticket=sortie_plan.get("auto_buy_ticket", False),
-                        max_buys=sortie_plan.get("max_buys")):
-                    yield msg
-                    if _is_fail(msg):
-                        ok = False
-                    equip_status = _equip_warning_status(msg, equip_status)
-                status = equip_status or ("✓" if ok else "✗")
+                        max_buys=sortie_plan.get("max_buys")))
                 report.append(("出阵(活动)", status))
+                return Verdict(ok, status)
             elif mode == "sortie":
-                ok = True
-                equip_status = None
-                for msg in self.sortie_stream(
+                ok, status = yield from battle_stream(self.sortie_stream(
                         chapter=sortie_plan["chapter"],
                         map_no=sortie_plan["map_no"],
                         team_no=sortie_plan.get("team_no", 3),
@@ -519,33 +572,21 @@ class DailyMixin:
                             "retreat_before_boss", False),
                         rotate_captain=sortie_plan.get("rotate_captain", False),
                         rotate_captain_margin=sortie_plan.get(
-                            "rotate_captain_margin", 10)):
-                    yield msg
-                    if _is_fail(msg):
-                        ok = False
-                    equip_status = _equip_warning_status(msg, equip_status)
-                status = equip_status or ("✓" if ok else "✗")
+                            "rotate_captain_margin", 10)))
                 report.append(("出阵(推图)", status))
+                return Verdict(ok, status)
             elif mode == "pumpkin":
-                ok = True
-                equip_status = None
                 watch = sortie_plan.get("watch_names") or []
-                for msg in self.pumpkin_stream(
+                ok, status = yield from battle_stream(self.pumpkin_stream(
                         team_no=sortie_plan.get("team_no", 3),
                         difficulty=sortie_plan.get("difficulty", 1),
                         watch_names=watch or None,
                         max_skips=sortie_plan.get("max_skips", 4),
-                        auto_refill=False):
-                    yield msg
-                    if _is_fail(msg):
-                        ok = False
-                    equip_status = _equip_warning_status(msg, equip_status)
-                status = equip_status or ("✓" if ok else "✗")
+                        auto_refill=False))
                 report.append(("出阵(南瓜)", status))
+                return Verdict(ok, status)
             elif mode == "yosari":
-                ok = True
-                equip_status = None
-                for msg in self.yosari_stream(
+                ok, status = yield from battle_stream(self.yosari_stream(
                         map_no=sortie_plan.get("map_no", 1),
                         team_no=sortie_plan.get("team_no", 3),
                         max_loops=sortie_plan.get("loops", 1),
@@ -559,31 +600,19 @@ class DailyMixin:
                         auto_equip=sortie_plan.get("auto_equip", True),
                         rotate_captain=sortie_plan.get("rotate_captain", False),
                         rotate_captain_margin=sortie_plan.get(
-                            "rotate_captain_margin", 10)):
-                    yield msg
-                    if _is_fail(msg):
-                        ok = False
-                    equip_status = _equip_warning_status(msg, equip_status)
-                status = equip_status or ("✓" if ok else "✗")
+                            "rotate_captain_margin", 10)))
                 report.append(("出阵(异去)", status))
+                return Verdict(ok, status)
             elif mode == "kyouka":
-                ok = True
-                equip_status = None
-                for msg in self.kyouka_stream(
+                ok, status = yield from battle_stream(self.kyouka_stream(
                         difficulty=sortie_plan.get("difficulty", 3),
                         max_rounds=sortie_plan.get("loops", 1),
                         auto_refill=sortie_plan.get("auto_refill", False),
-                        stop_on_fatigue=sortie_plan.get("stop_on_fatigue", True)):
-                    yield msg
-                    if _is_fail(msg):
-                        ok = False
-                    equip_status = _equip_warning_status(msg, equip_status)
-                status = equip_status or ("✓" if ok else "✗")
+                        stop_on_fatigue=sortie_plan.get("stop_on_fatigue", True)))
                 report.append(("出阵(强化训练)", status))
+                return Verdict(ok, status)
             elif mode == "osaka":
-                ok = True
-                equip_status = None
-                for msg in self.osaka_stream(
+                ok, status = yield from battle_stream(self.osaka_stream(
                         max_floors=sortie_plan.get("loops", 1),
                         team_no=sortie_plan.get("team_no", 3),
                         select_floor=sortie_plan.get("select_floor", False),
@@ -594,18 +623,16 @@ class DailyMixin:
                         injury_action=sortie_plan.get("repair_on_injury", "continue"),
                         auto_equip=sortie_plan.get("auto_equip", True),
                         rotate_captain=sortie_plan.get("rotate_captain", False),
-                        rotate_captain_margin=sortie_plan.get("rotate_captain_margin", 10)):
-                    yield msg
-                    if _is_fail(msg):
-                        ok = False
-                    equip_status = _equip_warning_status(msg, equip_status)
-                status = equip_status or ("✓" if ok else "✗")
+                        rotate_captain_margin=sortie_plan.get("rotate_captain_margin", 10)))
                 report.append(("出阵(大阪城)", status))
+                return Verdict(ok, status)
             else:
                 yield "[日课] 配置为不打，跳过"
+                return Verdict(True)
         except Exception as exc:
             report.append(("出阵", f"✗ {exc}"))
             yield f"[日课] 出阵翻车: {exc}"
+            return Verdict(False, f"✗ {exc}")
 
     # ========== 收工盘点（锻刀拍过就不重复跑腿） ==========
 
@@ -616,15 +643,19 @@ class DailyMixin:
             complete = getattr(self, "_last_full_snapshot_complete", None)
             if complete is True:
                 yield "[日课] 锻刀收工时已顺手盘点过家底（含小判），收工快照不再专程跑腿"
-            elif complete is False:
+                return Verdict(True)
+            if complete is False:
                 yield "[日课] 锻刀收工盘点不完整：小判没读到，其他家底已保存"
-            else:
-                yield "[日课] 没能确认本轮盘点是否完成"
-            return
-        for msg in self.status_snapshot_stream(phase="after"):
-            yield msg
+                return Verdict(False, "⚠ 小判未读到")
+            yield "[日课] 没能确认本轮盘点是否完成"
+            return Verdict(False, "✗ 未完成本轮盘点")
+        verdict = yield from self.status_snapshot_stream(phase="after")
         if getattr(self, "_last_full_snapshot_complete", None) is False:
+            # 拍完了但小判没读到：迁移前词表因「没读到」判红、专项判分函数
+            # 改判成这行 ⚠——Verdict 沿专项口径自报。
             yield "[日课] 收工盘点不完整：小判没读到，其他家底已保存"
+            return Verdict(False, "⚠ 小判未读到")
+        return verdict
 
     # ========== 冷启动：优先按包名直启，可信图标只作回退 ==========
 

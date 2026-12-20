@@ -6,6 +6,8 @@
 
 import time
 
+from .report_judge import Verdict, _is_fail
+
 
 class RaidLoopMixin:
     def raid_stream(self, max_rounds: int = 1, team_no: int = None,
@@ -32,7 +34,7 @@ class RaidLoopMixin:
         cfg = self.config.get("raid", {})
         if not cfg:
             yield "[RAID] 未配置联队战"
-            return
+            return Verdict(False, "✗ 未配置联队战")
 
         if max_buys is not None or auto_buy_ticket is not None:
             cfg = dict(cfg)
@@ -45,7 +47,7 @@ class RaidLoopMixin:
         team_error = self._raid_team_error(team_no)
         if team_error:
             yield team_error
-            return
+            return Verdict(False, f"✗ 配置里没有部队{team_no}的坐标")
 
         if auto_march is None:
             auto_march = True
@@ -58,9 +60,24 @@ class RaidLoopMixin:
         self._raid_points_after = None
         self._ticket_buys = 0  # 本次运行的小判买票计数
 
-        entered = yield from self._raid_enter_stream(cfg)
+        # 内层生成器还没迁 Verdict（不归本节点自报），这里把旧翻车词表接力
+        # 过来判色，迁完内层后这段扫描可以摘掉。
+        enter_fail = False
+        enter_runner = self._raid_enter_stream(cfg)
+        while True:
+            try:
+                msg = next(enter_runner)
+            except StopIteration as stop:
+                entered = stop.value
+                break
+            yield msg
+            if not enter_fail and _is_fail(str(msg)):
+                enter_fail = True
         if not entered:
-            return
+            # 旧口径：导航失败（到达出阵失败）判红；「进不去联队战界面」不在
+            # 翻车词表里是词表漏洞（假绿），本批只照旧口径自报，不改色。
+            return Verdict(not enter_fail,
+                           "✗ 到达联队战失败" if enter_fail else None)
         self.set_progress(f"raid:{entered}")
         march_cfg = self._raid_march_config(cfg, entered) if auto_march else None
 
@@ -69,17 +86,19 @@ class RaidLoopMixin:
                 # 只在已确认上一圈结束的边界交接；当前圈尚未出发。
                 self._raid_takeover_remaining = max_rounds - round_no + 1
                 yield "[RAID] 🚩 远征排班请求接管：不开新圈，安全收工"
-                return
+                return Verdict(True, "✓ 远征排班接管，安全收工")
             yield f"[RAID] ===== 第 {round_no}/{max_rounds} 圈 ====="
 
             shells_before = self._read_shells_total(cfg)
             self._raid_points_after = time.time()
             if not (yield from self._raid_open_team_stream(cfg, difficulty_no)):
-                return
+                return Verdict(False, "✗ 联队战出阵准备没完成")
 
             departure_cfg = yield from self._raid_departure_config_stream(cfg, entered)
             if departure_cfg is None:
-                return
+                # 旧口径：「配置不全/配置缺失」不在翻车词表里，这两句收工话术
+                # 词表判绿（假绿存疑，汇报待定夺）；本批照旧口径自报，不改色。
+                return Verdict(True)
             delegated = False
 
             def prepare_team():
@@ -103,7 +122,7 @@ class RaidLoopMixin:
                 self._ticket_buys += 1
             if not ok:
                 yield "[RAID] 出阵安全检查没通过，本次停止"
-                return
+                return Verdict(False, "✗ 出阵安全检查没通过")
 
             if use_triple:
                 yield from self._raid_use_triple_stream(cfg, entered)
@@ -111,7 +130,7 @@ class RaidLoopMixin:
             if not self._confirm_departure(departure_cfg):
                 self._save_raid_failure_frame("confirm_missing")
                 yield "[RAID] 找不到出阵确认，已留图并停止"
-                return
+                return Verdict(False, "✗ 找不到出阵确认")
             yield "[RAID] 出发，进入战斗循环"
 
             round_done, battles = yield from self._raid_watch_round_stream(delegated)
@@ -133,6 +152,7 @@ class RaidLoopMixin:
                 yield f"[RAID] 第 {round_no} 圈结束"
             else:
                 yield f"[RAID] ⚠️ 战斗循环超过安全上限，强制停（打了 {battles} 场），你去看看卡哪了"
-                return
+                return Verdict(False, "✗ 战斗循环超过安全上限")
 
         yield "[RAID] 全部圈数跑完，收工"
+        return Verdict(True, f"✓ 全部 {max_rounds} 圈跑完")

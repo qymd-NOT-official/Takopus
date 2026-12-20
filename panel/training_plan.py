@@ -241,4 +241,4 @@ def run(agent, path, params, dispatch):
             host._training_pair = None
     if plan.get("quick"):
         return (yield from loan.execute_lineup(agent, plan, sortie, "sortie", params, path, record_body=body))
-    yield from loan.execute_lineup(agent, plan, sortie, "sortie", params, path)
+    return (yield from loan.execute_lineup(agent, plan, sortie, "sortie", params, path))

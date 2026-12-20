@@ -70,8 +70,7 @@ def run(agent, path, settings, dispatch):
     blacklist = agent.config.get("repair", {}).get("blacklist", ())
     reason = blocked(body, requested, settings, blacklist) if body else None
     if not reason:
-        yield from dispatch(agent, path, settings)
-        return
+        return (yield from dispatch(agent, path, settings))
     if pending and pending.get("mode") != "异去":
         raise FlowAborted("还有活动编队待归还，暂不借队")
     plan = choose(body, settings, blacklist, scheduler.managed_teams(),
@@ -85,4 +84,4 @@ def run(agent, path, settings, dispatch):
 
     def sortie(script, host, params, config_path):
         return dispatch(host, config_path, params)
-    yield from loan.execute_lineup(agent, plan, sortie, "yosari", alternate, path)
+    return (yield from loan.execute_lineup(agent, plan, sortie, "yosari", alternate, path))

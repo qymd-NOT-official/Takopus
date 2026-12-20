@@ -13,6 +13,7 @@ import time
 
 from ..device_adapter import roi_4to4
 from ..game_state import begin_operation, confirm_operation
+from .report_judge import Verdict
 from .task_rewards_loop import TaskRewardsLoopMixin
 from .task_rewards_cn import CnTaskRewardsViewMixin
 
@@ -21,14 +22,16 @@ class RewardsMixin(CnTaskRewardsViewMixin, TaskRewardsLoopMixin):
     """领取类流程。依赖宿主类的 navigate_to_stream、_click_point、_click_template_config。"""
 
     def claim_task_rewards_stream(self):
+        # 角标预检是国服画面层的早退口子，Verdict 要自报并接力内层循环的
+        # 自报（return (yield from ...) 把内层 return 值带出来给跑圈入口）。
         if self._task_reward_config():
             badge = self._task_reward_badge()
             if badge is False:
                 yield "[TASK] 任务没有角标，本次无需进入任务页"
-                return
+                return Verdict(True, "✓ 任务没有角标，无需领取")
             if badge:
                 yield "[TASK] 发现任务角标，前往领取"
-        yield from super().claim_task_rewards_stream()
+        return (yield from super().claim_task_rewards_stream())
 
     # ==================== 万屋领取 ====================
 
@@ -44,11 +47,14 @@ class RewardsMixin(CnTaskRewardsViewMixin, TaskRewardsLoopMixin):
 
         Yields:
             str: 执行状态消息，前端可实时显示
+
+        Returns:
+            Verdict: 成绩单治本自报；status 沿用 _shop_report_status 的文案口径。
         """
         shop_config = self.config.get("shop", {}).get("free_gift")
         if not shop_config:
             yield "[SHOP] 未配置暖心礼包"
-            return
+            return Verdict(False, "✗ 未配置暖心礼包")
 
         # 1. 导航到万屋
         yield "[SHOP] 正在导航到万屋..."
@@ -56,7 +62,7 @@ class RewardsMixin(CnTaskRewardsViewMixin, TaskRewardsLoopMixin):
             yield nav_msg
         if self.current_location != "万屋":
             yield "[SHOP] 到达万屋失败"
-            return
+            return Verdict(False, "✗ 到达万屋失败")
 
         # 2. 识别"暖心"文字
         yield "[SHOP] 寻找暖心礼包..."
@@ -87,7 +93,7 @@ class RewardsMixin(CnTaskRewardsViewMixin, TaskRewardsLoopMixin):
 
         if not result:
             yield "[SHOP] 未找到暖心礼包，可能已经领过了或界面不对"
-            return
+            return Verdict(False, "✗ 未找到暖心礼包")
 
         yield f"[SHOP] 找到暖心礼包 at ({result.x}, {result.y})"
 
@@ -111,7 +117,7 @@ class RewardsMixin(CnTaskRewardsViewMixin, TaskRewardsLoopMixin):
             if hasattr(self, "record_event"):
                 self.record_event("free_gift.claimed", evidence="sold_out")
             yield "[SHOP] 今日暖心礼包已售罄，说明此前已经领取，跳过"
-            return
+            return Verdict(True, "✓ 此前已领取（售罄）")
 
         claim_result = self.device.template_match(
             template=claim_config["template"],
@@ -127,7 +133,7 @@ class RewardsMixin(CnTaskRewardsViewMixin, TaskRewardsLoopMixin):
             claim_result = self.device.ocr("领取", claim_roi)
             if not claim_result:
                 yield "[SHOP] 暖心礼包未售罄，但未识别到领取按钮，本次未点击"
-                return
+                return Verdict(False, "✗ 未识别到领取按钮，未点击")
             yield f"[SHOP] 通过文字找到领取按钮 at ({claim_result.x}, {claim_result.y})"
             self.device.click(claim_result)
 
@@ -158,7 +164,7 @@ class RewardsMixin(CnTaskRewardsViewMixin, TaskRewardsLoopMixin):
             close_config = shop_config.get("popup_close")
             if close_config:
                 self._click_template_config(close_config)
-            return
+            return Verdict(False, "✗ 未确认0价，已取消")
 
         # 5. 点击弹窗购买按钮（状态驱动：点完必须看到0价标签消失才算买成）
         yield "[SHOP] 点击购买按钮..."
@@ -216,7 +222,7 @@ class RewardsMixin(CnTaskRewardsViewMixin, TaskRewardsLoopMixin):
             close_config = shop_config.get("popup_close")
             if close_config:
                 self._click_template_config(close_config)
-            return
+            return Verdict(False, "✗ 购买未确认，已取消")
 
         # 6. 关闭可能的后续弹窗
         close_config = shop_config.get("popup_close")
@@ -232,4 +238,4 @@ class RewardsMixin(CnTaskRewardsViewMixin, TaskRewardsLoopMixin):
         if hasattr(self, "record_event"):
             self.record_event("free_gift.claimed", evidence="purchase")
         yield "[SHOP] 领取成功！"
-        return
+        return Verdict(True, "✓ 本次领取成功")

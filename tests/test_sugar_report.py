@@ -1,6 +1,7 @@
 import unittest
 
 from touken.flows.report_judge import (
+    Verdict,
     _is_fail,
     _is_success_status,
     _sugar_report_status,
@@ -60,3 +61,49 @@ class SugarStreamTests(unittest.TestCase):
         flow = ScriptedFlow([0, 0, 1, 0, 0, 1, 0, 0, 0])
         list(flow.sugar_stream())
         self.assertEqual(flow.rounds, 9)
+
+
+class ScriptedVerdictFlow(SugarMixin):
+    """节点级 Verdict 自报：收件/习合结果脚本化，成绩单认自报不认话术。"""
+
+    def __init__(self, inbox_results, feeds):
+        self._inbox_results = list(inbox_results)
+        self.feeds = iter(feeds)
+
+    def _inbox_claim_stream(self, dry_run, filter_mode="swords"):
+        yield from ()
+        return self._inbox_results.pop(0) if self._inbox_results else "empty"
+
+    def _shugo_loop_stream(self, dry_run, *, skip_unlocked_seven=False):
+        yield from ()
+        return next(self.feeds)
+
+
+def _collect_verdict(gen):
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            return stop.value
+
+
+class SugarVerdictTests(unittest.TestCase):
+    def test_empty_inbox_reports_green_verdict(self):
+        flow = ScriptedVerdictFlow(["empty"], [0])
+        verdict = _collect_verdict(flow.sugar_stream())
+        self.assertIsInstance(verdict, Verdict)
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 邮箱已清空")
+
+    def test_stalled_reports_warning_verdict_not_green(self):
+        flow = ScriptedVerdictFlow(["blocked"] * 3, [0, 0, 0])
+        verdict = _collect_verdict(flow.sugar_stream())
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status,
+                         "⚠ 炼糖停滞：未确认清完，请检查游戏画面")
+
+    def test_dry_run_reports_green_verdict(self):
+        flow = ScriptedVerdictFlow(["claimed"], [2])
+        verdict = _collect_verdict(flow.sugar_stream(dry_run=True))
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 演习完毕（只跑一圈）")

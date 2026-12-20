@@ -261,3 +261,43 @@ def test_two_member_training_and_restore(state, monkeypatch, case):
     else:
         assert calls == ["clear", 2, "battle", 5]
         assert loan._lineup(body, 3) == original
+
+
+def test_run_relays_verdict_from_execute_lineup(state, monkeypatch):
+    # wrapper 接力：training_plan.run 把 execute_lineup 的返回值原样上交。
+    # （生产 execute_lineup 目前不透传内层 dispatch 的 Verdict——
+    #   那个中间层不在本批范围，见批次汇报；这里验证本层接力语义。）
+    from touken.flows.report_judge import Verdict
+    loan = training.loan
+    params, _ = training.recommend(["7"], set())
+    slots = {k: dict(serial_id=v) for k, v in state["formation"]["teams"]["3"]["slots"].items()}
+    body = {"sword": state["swords"], "party": {"3": dict(status="1", slot=slots)}}
+    entries = [dict(serial_id=str(n), observation_id=f"youzu:{n}", form_status="kiwame",
+                    name_zh=f"刀{n}", sword_catalog_id=n) for n in range(1, 11)]
+    expected = Verdict(True, "✓ 接力成功")
+
+    def fresh(*args):
+        yield from ()
+        return body
+
+    def execute_lineup(a, p, call, script, settings, path):
+        yield "lineup"
+        return expected
+
+    monkeypatch.setattr(training.sword_archive, "get_sword_archive",
+                        lambda: dict(entries=entries))
+    monkeypatch.setattr(training, "fresh_body_stream", fresh)
+    monkeypatch.setattr(loan, "fresh_body_stream", fresh)
+    monkeypatch.setattr(loan, "execute_lineup", execute_lineup)
+    agent = SimpleNamespace(navigate_to_stream=lambda _: iter(()),
+                            current_location="本丸")
+    gen = server._build_sortie(agent, None, params)
+    messages = []
+    while True:
+        try:
+            messages.append(next(gen))
+        except StopIteration as stop:
+            value = stop.value
+            break
+    assert "lineup" in messages
+    assert value is expected

@@ -19,6 +19,7 @@ from ..device_adapter import roi_4to4
 from ..runtime_paths import STATUS_DIR
 from ..game_state import available_events, duty_state, begin_operation, confirm_operation
 from . import naihanka_report
+from .report_judge import Verdict
 
 
 def _load_naihanka_state() -> dict:
@@ -55,7 +56,7 @@ class NaihankaMixin:
         cfg = self.config.get("naihanka", {})
         if not cfg:
             yield "[内番] 未配置内番"
-            return
+            return Verdict(False, "✗ 未配置内番")
 
         # ========== 1. 导航到内番 ==========
         yield "[内番] 正在导航到内番..."
@@ -63,7 +64,7 @@ class NaihankaMixin:
             yield nav_msg
         if self.current_location != "内番":
             yield "[内番] 到达内番失败"
-            return
+            return Verdict(False, "✗ 到达内番失败")
 
         # ========== 1.5 收结果观察窗 ==========
         # 内番跑完后再进来会自动播：结束横幅 → 对话 → 内番报告（谁+1）
@@ -84,15 +85,15 @@ class NaihankaMixin:
         if duty and duty["running"]:
             self._remember_duty(duty)
             yield "[内番] 游戏数据确认已经在内番中，收工"
-            return
+            return Verdict(True, "✓ 已经在内番中")
         if duty is None and self.device.template_match(marker_cfg["template"], marker_roi):
             yield "[内番] 已经在内番中了，今天不用开始，收工"
-            return
+            return Verdict(True, "✓ 已经在内番中（画面标记）")
 
         start = self.device.template_match(cfg["start_button"]["template"])
         if not start:
             yield "[内番] 既没看到内番开始按钮也没看到内番中标记，画面不对劲，停"
-            return
+            return Verdict(False, "✗ 既没看到内番开始按钮也没看到内番中标记")
 
         # ========== 3. 点开始 + 二次确认 ==========
         self.device.click(start)
@@ -110,14 +111,12 @@ class NaihankaMixin:
             time.sleep(0.5)
         if not confirmed:
             yield "[内番] 二次确认弹窗没出现，停"
-            return
+            return Verdict(False, "✗ 二次确认弹窗没出现")
         yield "[内番] 已确认开始，进入跳动画阶段"
         time.sleep(1.0)
 
         # ========== 4. 跳动画/对话，防内番符氪金弹窗 ==========
-        for skip_msg in self.skip_dialogue_stream():
-            yield skip_msg
-        return
+        return (yield from self.skip_dialogue_stream())
 
     @staticmethod
     def _remember_duty(duty):
@@ -147,7 +146,7 @@ class NaihankaMixin:
         outcome = confirm_operation(self.device, boundary, "duty") if boundary else None
         if outcome is False:
             yield "[内番] 游戏拒绝本次内番开始，本次停止"
-            return
+            return Verdict(False, "✗ 游戏拒绝本次内番开始")
         duty = duty_state(available_events(self.device))
         if outcome is True:
             state = _load_naihanka_state()
@@ -180,16 +179,17 @@ class NaihankaMixin:
                 elapsed = time.time() - confirm_time
                 if dialogue_seen or elapsed > 10:
                     yield "[内番] 内番开始成功，收工 🎉"
-                    return
+                    return Verdict(True, "✓ 内番开始成功")
 
             self._click_point(cfg["skip_tap"])
             time.sleep(0.8)
 
         if outcome is True or duty and duty["running"]:
+            # 词表口径此句不带翻车词、照旧判绿；status 如实标注对话暂未回页
             yield "[内番] 内番已开始；对话页面暂未回到内番页，请检查画面"
-        else:
-            yield "[内番] ⚠️ 跳动画超过安全上限还没看到内番中，你去看看卡哪了"
-        return
+            return Verdict(True, "✓ 内番已开始（对话页面暂未回内番页）")
+        yield "[内番] ⚠️ 跳动画超过安全上限还没看到内番中，你去看看卡哪了"
+        return Verdict(False, "✗ 跳动画超时还没看到内番中")
 
     # ---------- 收结果观察窗 & 数值快照（谁+1 识别，纯观察不碰开工逻辑）----------
 

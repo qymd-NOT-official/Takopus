@@ -12,6 +12,8 @@ OCR 词、模板名和像素坐标。
 """
 from __future__ import annotations
 
+from .report_judge import Verdict
+
 
 class TaskRewardsLoopMixin:
     """任务奖励公共循环；UI 与数据触点全部是钩子。"""
@@ -23,18 +25,22 @@ class TaskRewardsLoopMixin:
 
         Yields:
             str: 执行状态消息
+
+        Returns:
+            Verdict: 成绩单治本自报（ok 定红绿，status 是成绩单那行字），
+            经各接力层 return (yield from ...) 传回跑圈入口。
         """
         task_config = self._task_reward_config()
         if not task_config:
             yield "[TASK] 未配置任务领取"
-            return
+            return Verdict(False, "✗ 未配置任务领取")
 
         # 1. 导航到任务
         yield "[TASK] 正在导航到任务..."
         reached = yield from self._task_reward_goto()
         if not reached:
             yield "[TASK] 到达任务失败"
-            return
+            return Verdict(False, "✗ 到达任务失败")
 
         # 2. 领取各标签页奖励
         close_config = task_config.get("popup_close")
@@ -154,6 +160,6 @@ class TaskRewardsLoopMixin:
 
         if unconfirmed:
             yield "[TASK] 未确认领取结果：" + "、".join(unconfirmed)
-            return
+            return Verdict(False, "✗ 未确认领取结果：" + "、".join(unconfirmed))
         yield "[TASK] 所有任务奖励领取完毕"
-        return
+        return Verdict(True, "✓ 所有任务奖励领取完毕")

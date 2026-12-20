@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import time
 
+from .report_judge import Verdict, _repair_report_status
+
 
 class RepairLoopMixin:
     """手入公共循环；UI 与数据触点全部是钩子。"""
@@ -35,7 +37,7 @@ class RepairLoopMixin:
         rcfg = self._repair_config()
         if rcfg is None:
             yield "[手入] 未配置手入"
-            return
+            return Verdict(False, "✗ 未配置手入")
 
         # 黑名单：运行时覆盖 > 配置
         if blacklist is None:
@@ -59,12 +61,15 @@ class RepairLoopMixin:
         # ========== 1. 导航到修复 ==========
         reached = yield from self._repair_goto_room()
         if not reached:
-            return
+            return Verdict(False, "✗ 到达修复失败")
 
         # 修复落地页是「修复状况」（手入槽列表），要点空闲槽才进选人界面
         if not self._repair_open_select_screen():
-            yield "[手入] 没有空闲修复槽（都在修？）或选人界面没打开，停"
-            return
+            msg = "[手入] 没有空闲修复槽（都在修？）或选人界面没打开，停"
+            yield msg
+            # 「没打开」词表判红，但专项判分把位满如实记成跳过：两张皮照旧
+            # 一起端给跑圈（ok=词表色，status=专项行），成绩单显示不变
+            return Verdict(False, _repair_report_status(msg))
 
         # ========== 2. 逐页扫描 ==========
         seen = set()          # 扫过的行（编号+名字），翻页去重
@@ -169,16 +174,16 @@ class RepairLoopMixin:
                         # 把人从手入室“接出来”，编队状态才会刷新。
                         refreshed = yield from self._repair_refresh_membership(std_name)
                         if not refreshed:
-                            return
+                            return Verdict(False, "✗ 加速修复后没能刷新编队状态")
                     # 修完会退回修复状况页，重新点槽进选人界面；
                     # 列表也会重排，本页剩下的行作废重新扫
                     if not self._repair_open_select_screen():
                         yield "[手入] 修完后没能重新打开选人界面，停"
-                        return
+                        return Verdict(False, "✗ 修完后没能重新打开选人界面")
                     break
                 else:
                     if ok is None:
-                        return
+                        return Verdict(False, "✗ 未确认手入结果，本次不再重复点击")
                     yield f"[手入] {std_name} 没能修成，跳过它继续"
 
             if page_new == 0:
@@ -201,9 +206,20 @@ class RepairLoopMixin:
         if dry_run:
             yield f"[手入] 演习结束：共认出 {len(seen)} 把待修刀，" \
                   f"黑名单跳过 {skipped} 把"
+            if self.last_repair_stats["unresolved"]:
+                # 「无法对应」行消息在词表判红，演习收尾照实报红
+                return Verdict(False, f"✗ 演习中有 "
+                                      f"{self.last_repair_stats['unresolved']} "
+                                      f"行无法确认身份")
+            return Verdict(True, f"✓ 演习结束：共认出 {len(seen)} 把待修刀，"
+                                 f"黑名单跳过 {skipped} 把")
         elif self.last_repair_stats["unresolved"]:
             yield (f"[手入] ✗ 修了 {repaired} 把，另有 "
                    f"{self.last_repair_stats['unresolved']} 行无法确认身份，已跳过")
+            return Verdict(False, f"✗ 修了 {repaired} 把，另有 "
+                                  f"{self.last_repair_stats['unresolved']} 行无法确认身份")
         else:
-            yield f"[手入] ✅ 完事：修了 {repaired} 把，黑名单跳过 {skipped} 把"
-        return
+            msg = f"[手入] ✅ 完事：修了 {repaired} 把，黑名单跳过 {skipped} 把"
+            yield msg
+            return Verdict(True, _repair_report_status(msg)
+                           or f"✓ 修了 {repaired} 把，黑名单跳过 {skipped} 把")

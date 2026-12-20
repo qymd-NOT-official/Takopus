@@ -83,6 +83,36 @@ def _stream_node(type_, label, desc, category, method, detail=None):
     _node(type_, label, desc, category, run, detail=detail)
 
 
+def _note_smell(sniff: dict, msg) -> None:
+    """记下第一条 ✗ 开头/翻车词话术（与 _run_node 的旧词表扫描同口径）。"""
+    text = str(msg)
+    if sniff.get("fail_smell") is None and (_is_fail(text) or text.lstrip().startswith("✗")):
+        sniff["fail_smell"] = text
+
+
+def _sniff_relay(gen, sniff: dict):
+    """转发内层生成器的消息并逐条记翻车词，内层 return 值原样 relay 出去。
+
+    迁移期对齐旧判分：这些节点的出口颜色本来由整个节点的话表扫描决定，
+    在内层消息上复述同一规则，自报红绿才与迁移前逐条一致。
+    """
+    while True:
+        try:
+            msg = next(gen)
+        except StopIteration as stop:
+            return stop.value
+        yield msg
+        _note_smell(sniff, msg)
+
+
+def _smell_status(sniff: dict) -> str:
+    """翻车词自报的成绩单行字：剥掉内层 "[xx] " 话术前缀。"""
+    smell = str(sniff.get("fail_smell") or "")
+    if smell.startswith("[") and "] " in smell:
+        smell = smell.split("] ", 1)[1]
+    return f"✗ {smell}"
+
+
 def node_catalog() -> list[dict]:
     """节点目录（前端渲染积木选择器和参数表单用）。"""
     order = {"cold": 0, "time": 1, "chore": 2, "battle": 3, "finish": 4}
@@ -133,27 +163,34 @@ def _run_boot_emulator(agent, params, config_path):
         yield messages.get()
     if result.get("ok"):
         yield "[模拟器] ✓ 模拟器已就绪"
+        return Verdict(True)
     else:
         yield f"[工作流] ✗ 模拟器启动失败，后续停止（{result.get('error', '原因不明')}）"
+        return Verdict(False, "✗ 模拟器启动失败")
 
 
 def _run_login(agent, params, config_path):
     """登录：开游戏 → 点登录 → 弹窗扫地到本丸 → 更新门卫。任一步翻车即节点失败。"""
-    started = yield from agent._ensure_game_started()
+    sniff: dict = {}
+    started = yield from _sniff_relay(agent._ensure_game_started(), sniff)
     if not started:
         yield "[工作流] ✗ 未确认游戏成功启动，登录停止"
-        return
+        return Verdict(False, "✗ 未确认游戏成功启动")
     if not agent.login():
         yield "[工作流] ✗ 登录没确认成功，停"
-        return
+        return Verdict(False, "✗ 登录没确认成功")
     if agent._popup_sweep():
         yield "[工作流] ✓ 已到本丸，弹窗已清扫"
     else:
         yield "[工作流] ✗ 登录后没到本丸，停"
-        return
-    update_state = yield from agent._daily_update_gate()
+        return Verdict(False, "✗ 登录后没到本丸")
+    update_state = yield from _sniff_relay(agent._daily_update_gate(), sniff)
     if update_state is None:
         yield "[工作流] ✗ 更新恢复失败，登录未算完成"
+        return Verdict(False, "✗ 更新恢复失败，登录未算完成")
+    if sniff.get("fail_smell") is not None:
+        return Verdict(False, _smell_status(sniff))
+    return Verdict(True, "✓ 已到本丸，弹窗已清扫")
 
 
 _node("boot_emulator", "开模拟器",
@@ -223,12 +260,12 @@ def _run_wait_until(agent, params, config_path):
     if target_min is None:
         yield (f"✗ [闹钟] 「睡到几点」这时间我看不懂：「{raw or '（空）'}」"
                "——要 24 小时制 HH:MM，比如 04:05")
-        return
+        return Verdict(False, f"✗ 时间看不懂：「{raw or '（空）'}」")
     label = f"{target_min // 60:02d}:{target_min % 60:02d}"
     seconds, mode = _wait_seconds(target_min)
     if mode == "just_passed":
         yield f"[闹钟] ⏰ {label} 刚过没几分钟，不睡了，直接接着干活"
-        return
+        return Verdict(True)
     when = "今天" if mode == "today" else "明天"
     # 截止时刻一次钉死，之后每片睡完都拿墙钟重算剩余——电脑中途休眠
     # 醒来墙上时钟跳变也能睡够/及时醒，绝不按睡眠次数递减。
@@ -247,6 +284,7 @@ def _run_wait_until(agent, params, config_path):
                    f"（还有 {_fmt_sleep_duration(remaining)}）…")
         time.sleep(min(5.0, remaining))
     yield f"[闹钟] ⏰ {label} 到点，起床接着干活"
+    return Verdict(True)
 
 
 _node("wait_until", "定时开启",
@@ -279,16 +317,22 @@ _stream_node("inbox_supplies", "收杂物箱",
 
 def _run_inbox_scan(agent, params, config_path):
     """体检完顺手把临期提醒发掉（提醒规则在 inbox_watch，一封不领）。"""
-    mails = yield from agent.inbox_scan_stream()
+    sniff: dict = {}
+    mails = yield from _sniff_relay(agent.inbox_scan_stream(), sniff)
     if mails is None:
-        return
+        return Verdict(False, "✗ 收件箱体检没跑成")
     from .inbox_watch import SCAN_COMPLETED_EVENT, SCAN_OUTPUT_PREFIX, process_scan, summarize_scan
     from touken.telemetry import record_event
     record_event(SCAN_COMPLETED_EVENT, summarize_scan(mails, time.time()))
     if os.environ.get("MAAMARU_WORKER") == "1":
-        yield SCAN_OUTPUT_PREFIX + json.dumps(mails, ensure_ascii=False)
+        line = SCAN_OUTPUT_PREFIX + json.dumps(mails, ensure_ascii=False)
+        yield line
+        _note_smell(sniff, line)
     else:
-        yield from process_scan(mails)
+        yield from _sniff_relay(process_scan(mails), sniff)
+    if sniff.get("fail_smell") is not None:
+        return Verdict(False, _smell_status(sniff))
+    return Verdict(True, f"✓ 待领邮件 {len(mails)} 封")
 
 
 _node("inbox_scan", "收件箱体检",
@@ -303,11 +347,16 @@ _stream_node("snapshot", "库存快照", "拍一次完整家底刷新看板", "c
 def _run_apply_formation_preset(agent, params, config_path):
     from touken.custom_formations import apply_formation_preset_by_id_stream
     preset_id = str((params or {}).get("preset_id") or "")
-    applied = yield from apply_formation_preset_by_id_stream(
+    sniff: dict = {}
+    applied = yield from _sniff_relay(apply_formation_preset_by_id_stream(
         agent, preset_id, allow_cross_team=params.get("allow_cross_team") is True,
-        reserved=params.get("_reserved", ()))
+        reserved=params.get("_reserved", ())), sniff)
     if not applied:
         yield "✗ 部队预设未完成，停止工作流"
+        return Verdict(False, "✗ 部队预设未完成")
+    if sniff.get("fail_smell") is not None:
+        return Verdict(False, _smell_status(sniff))
+    return Verdict(True, "✓ 部队预设已套用")
 
 
 _node("apply_formation_preset", "套用部队预设",
@@ -323,10 +372,14 @@ def _run_logout(agent, params, config_path):
     mode = str((params or {}).get("mode") or "logout")
     if mode not in VALID_AFTER[1:]:
         raise WorkflowError("不支持的下班方式")
-    yield from agent.logout_stream(
+    sniff: dict = {}
+    yield from _sniff_relay(agent.logout_stream(
         kill_game=True,
         close_emulator=mode in ("shutdown", "sleep"),
-        sleep_pc=mode == "sleep")
+        sleep_pc=mode == "sleep"), sniff)
+    if sniff.get("fail_smell") is not None:
+        return Verdict(False, _smell_status(sniff))
+    return Verdict(True)
 
 
 _node("logout", "下班", "退出游戏；可选择在退出后关掉模拟器、甚至让电脑休眠",

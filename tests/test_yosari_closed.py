@@ -92,6 +92,21 @@ def _run_yosari(host):
         return list(host.yosari_stream(map_no=1, team_no=3))
 
 
+def _run_verdict_yosari(host):
+    from touken.flows.report_judge import Verdict
+    gen = host.yosari_stream(map_no=1, team_no=3)
+    with patch("touken.flows.sortie.time.sleep"), \
+         patch("touken.flows.sortie_cn.time.sleep"):
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                verdict = stop.value
+                break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
 class YosariClosedDetectTests(unittest.TestCase):
     def test_closed_text_returns_third_state_and_closes_dialog(self):
         host = _Host(_EntryMaa(closed=True))
@@ -142,6 +157,22 @@ class YosariClosedStreamTests(unittest.TestCase):
         # 话术红线：跳过消息一个词都不许沾翻车词表
         self.assertFalse(_is_fail(SKIP_MSG))
         self.assertTrue(_is_fail(FAIL_MSG))
+
+
+class YosariClosedVerdictTests(unittest.TestCase):
+    """出口级 Verdict 自报：官方关闭跳过绿、切换失败红，与词表口径一致。"""
+
+    def test_closed_exit_reports_green_skip(self):
+        host = _Host(_EntryMaa(closed=True))
+        verdict = _run_verdict_yosari(host)
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 官方公告暂时关闭异去，本次跳过")
+
+    def test_plain_switch_failure_reports_red(self):
+        host = _Host(_EntryMaa(closed=False))
+        verdict = _run_verdict_yosari(host)
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 没能从过去切换到异去，停止")
 
 
 class YosariClosedConfigMigrationTests(unittest.TestCase):

@@ -234,3 +234,44 @@ def test_close_list_and_finish_message():
     messages = run(TaskRewardsHost(button_state=("inactive", None)))
     assert "[TASK] 已关闭任务列表" in messages
     assert messages[-1] == "[TASK] 所有任务奖励领取完毕"
+
+
+# ========== Verdict 自报（成绩单治本：认自报不认话术）==========
+
+def run_verdict(host, **kwargs):
+    from touken.flows.report_judge import Verdict
+    gen = host.claim_task_rewards_stream(**kwargs)
+    with patch("time.sleep"):
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                verdict = stop.value
+                break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def test_verdict_unconfigured_is_fail():
+    verdict = run_verdict(TaskRewardsHost(cfg={}))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未配置任务领取"
+
+
+def test_verdict_goto_failure_is_fail():
+    verdict = run_verdict(TaskRewardsHost(goto_ok=False))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 到达任务失败"
+
+
+def test_verdict_unconfirmed_tab_is_fail():
+    verdict = run_verdict(TaskRewardsHost(button_state=(None, None)))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未确认领取结果：日常"
+
+
+def test_verdict_all_confirmed_is_green():
+    verdict = run_verdict(TaskRewardsHost(button_state=("active", "point"),
+                                          confirms=[True]))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 所有任务奖励领取完毕"

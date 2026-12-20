@@ -13,6 +13,7 @@
 """
 
 from ..flow_engine import FlowError, find_flow, normalize_flow, run_flow
+from .report_judge import Verdict, _is_fail
 
 SIGNIN_FLOW_ID = "builtin-signin"
 
@@ -31,16 +32,23 @@ class SigninMixin:
         if flow is None:
             yield ("[签到] ✗ 找不到官方签到流程"
                    "（resource/base/flows/signin.json 缺失），跳过")
-            return
+            return Verdict(False, "✗ 找不到官方签到流程")
         try:
             plan = normalize_flow(flow)
         except FlowError as exc:
             yield f"[签到] ✗ 官方签到流程校验翻车: {exc}"
-            return
+            return Verdict(False, "✗ 官方签到流程校验翻车")
         # 只有看到领取后的道具详情才算确认，按钮消失也可能是识别失败。
         reward = next((step["params"]["text"] for step in plan["steps"]
                        if step["id"] == "reward-note" and step["type"] == "note"), None)
+        failed = False  # 流程内部任一步翻车时照实报红（与词表扫全量消息同口径）
         for message in run_flow(self, plan):
             if reward and message == reward and hasattr(self, "record_event"):
                 self.record_event("signin.claimed", evidence="reward_detail")
             yield message
+            if not failed and (_is_fail(message)
+                               or str(message).lstrip().startswith("✗")):
+                failed = True
+        if failed:
+            return Verdict(False, "✗ 签到流程有翻车项")
+        return Verdict(True, "✓ 签到收工")

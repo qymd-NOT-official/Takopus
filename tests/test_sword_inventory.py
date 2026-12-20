@@ -6,7 +6,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -16,8 +16,10 @@ from touken.flows.sword_inventory import (  # noqa: E402
     match_name_text, parse_album_tokens,
     parse_collected, parse_date_cell, parse_levels_cell,
     parse_list_tokens, parse_owned, read_page_cells, read_row_form_fact,
-    split_stats_roi, stats_from_cells)
-from touken.flows.report_judge import _is_fail  # noqa: E402
+    split_stats_roi, stats_from_cells, SwordInventoryMixin)
+import numpy as np  # noqa: E402
+
+from touken.flows.report_judge import Verdict, _is_fail  # noqa: E402
 from touken.flows.team_roster import load_flower_templates  # noqa: E402
 from touken.telemetry import TelemetryStore  # noqa: E402
 
@@ -927,6 +929,136 @@ class AvatarVerifyTests(unittest.TestCase):
             "先按 OCR 记，已标注待核对"))
         self.assertFalse(_is_fail(
             "第 3 页第 2 行 OCR 没认出的行用头像捞回：面影"))
+
+
+# ========== 节点级 Verdict 自报（成绩单治本：认自报不认话术）==========
+# 出口颜色对照迁移前词表：六条「✗ …停/不落库」红句出口 = ✗，
+# 扫完落库（含对账差 ⚠️ 但照记）= ✓，与现状完全一致。
+
+def _collect_verdict(gen):
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            return stop.value
+
+
+class _InventoryHost(SwordInventoryMixin):
+    """最小宿主：设备全 Mock，翻页/读行内部件可脚本化。"""
+
+    def __init__(self):
+        self.device = Mock()
+        self.device.ocr_all.return_value = []
+        self.device.ocr.return_value = False
+        self.device.screenshot.return_value = np.zeros((720, 1280, 3),
+                                                       dtype=np.uint8)
+        self.current_location = "本丸"
+        self._wait_list_page = lambda: True
+        self.saved = None
+
+    def navigate_to(self, target):
+        return False
+
+    def telemetry_save_swords(self, rows, **kwargs):
+        self.saved = (rows, kwargs)
+        return 7
+
+
+def _sweep_host(*, owned, page=None, turned=True):
+    host = _InventoryHost()
+    host._read_owned = lambda: owned
+    host._scan_list_page = lambda img: (page(), False)
+    host._retry_missing_levels = lambda rows: None
+    host._retry_missing_dates = lambda rows: None
+    host._read_row_form_facts = lambda img, rows: None
+    patches = [
+        patch("touken.flows.sword_inventory.time.sleep", lambda _: None),
+        patch("touken.flows.sword_inventory._page_turned",
+              lambda *a, **k: turned),
+    ]
+    return host, patches
+
+
+def _recognized_page():
+    return {"rows": [dict(_parse_row(ROW_ATAGI))], "fail_rows": 0,
+            "avatar_notes": []}
+
+
+def test_verdict_cannot_reach_honmaru_is_fail():
+    host = _InventoryHost()
+    host.current_location = "出阵"
+    verdict = _collect_verdict(host.sword_inventory_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 到不了本丸，停"
+
+
+def test_verdict_three_failed_opens_is_fail():
+    host = _InventoryHost()
+    host._wait_list_page = lambda: False
+    with patch("touken.flows.sword_inventory.time.sleep", lambda _: None):
+        verdict = _collect_verdict(host.sword_inventory_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 三次都没打开刀剑男士一览，停"
+
+
+def test_verdict_sort_not_back_to_list_is_fail():
+    host = _InventoryHost()
+    waits = iter([True, False])
+    host._wait_list_page = lambda: next(waits)
+    host.device.ocr.return_value = True
+    with patch("touken.flows.sword_inventory.time.sleep", lambda _: None):
+        verdict = _collect_verdict(host.sword_inventory_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 排序后没回到一览页，停"
+
+
+def test_verdict_page_limit_is_fail():
+    # 所持数读不出 → 页数未知，每页都有内容永远不满足空页兜底，撞 80 页硬上限
+    host, patches = _sweep_host(owned=(None, None),
+                                page=_recognized_page)
+    with patches[0], patches[1]:
+        verdict = _collect_verdict(host.sword_inventory_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 翻页翻到上限还没收尾，停"
+
+
+def test_verdict_too_many_unreadable_rows_is_fail():
+    # 5 页各丢 1 行 → fail_rows_total=5 > 4，宁可不落库也不给账本掺假
+    host, patches = _sweep_host(
+        owned=(25, 200),
+        page=lambda: {"rows": [], "fail_rows": 1, "avatar_notes": []})
+    with patches[0], patches[1]:
+        verdict = _collect_verdict(host.sword_inventory_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 认不出的行太多，快照不完整，不落库"
+
+
+def test_verdict_page_turn_stuck_is_fail():
+    host, patches = _sweep_host(owned=(10, 200), page=_recognized_page,
+                                turned=False)
+    with patches[0], patches[1]:
+        verdict = _collect_verdict(host.sword_inventory_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 连续三次翻页页面都没动，停在这里"
+
+
+def test_verdict_complete_sweep_is_green_with_missing_noted():
+    # 对账差 1 把：⚠️ 照记但快照照入账，迁移前后都判绿（缺口在文案里注明）
+    host, patches = _sweep_host(owned=(2, 200), page=_recognized_page)
+    with patches[0], patches[1]:
+        verdict = _collect_verdict(host.sword_inventory_stream())
+    assert verdict.ok is True
+    assert verdict.status == "✓ 快照 #7 已入账：1 把刀（缺 1）"
+    assert host.saved is not None
+    assert host.saved[1]["missing"] == 1
+
+
+def test_verdict_complete_sweep_balanced_is_green():
+    host, patches = _sweep_host(owned=(1, 200), page=_recognized_page)
+    with patches[0], patches[1]:
+        verdict = _collect_verdict(host.sword_inventory_stream())
+    assert verdict.ok is True
+    assert verdict.status == "✓ 快照 #7 已入账：1 把刀"
 
 
 if __name__ == "__main__":

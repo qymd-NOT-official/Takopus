@@ -201,3 +201,200 @@ def test_four_setting_readbacks_include_presentation_and_accept_title_variant(mo
     assert apply_details(device, policy, switches=EDO_AUTO_MARCH_SWITCHES) is (presentation is not None)
     assert 'presentation' in reads
     device.click.assert_not_called()
+
+
+# ---- K5 成绩单治本：edocastle_stream 全出口自报 Verdict ----
+
+@pytest.fixture(autouse=True)
+def _no_sleep(monkeypatch):
+    monkeypatch.setattr('touken.flows.edocastle.time.sleep', lambda _: None)
+
+
+def _step(value):
+    yield from ()
+    return value
+
+
+def _auto_host():
+    host = EdocastleMixin()
+    host.config = {'edocastle': {'ui_title': {'template': 'entry'}},
+                   'team_select': {'teams': {'2': [10, 20]}}}
+    host.device = SimpleNamespace(screenshot=lambda **kw: None,
+                                  template_match=lambda *a, **kw: Point(1, 1))
+    host.current_location = '出阵'
+    host.navigate_to_stream = lambda _: iter(())
+    host.set_progress = Mock()
+    host._expedition_takeover_requested = lambda: False
+    host._read_key_total = Mock(side_effect=[20, 27, 27, 35])
+    host._wait_entry_screen = Mock(return_value=True)
+    host._map_run_stream = Mock(side_effect=AssertionError('不能调用旧巡游'))
+    host.record_event = Mock()
+    return host
+
+
+def _manual_host():
+    host = EdocastleMixin()
+    host.config = {'edocastle': {'ui_title': {'template': 'entry'},
+                                 'map_archive': 'maps/edocastle-4.json'},
+                   'team_select': {'teams': {'2': [10, 20]}}}
+    host.device = SimpleNamespace(screenshot=lambda **kw: None,
+                                  template_match=lambda *a, **kw: Point(1, 1))
+    host.current_location = '出阵'
+    host.navigate_to_stream = lambda _: iter(())
+    host.set_progress = Mock()
+    host._expedition_takeover_requested = lambda: False
+    host._enter_map_stream = lambda *a, **k: _step((True, True))
+    host._wait_entry_screen = Mock(return_value=True)
+    host._return_from_edocastle_settlement = Mock(return_value=True)
+    host._save_debug_shot = Mock()
+    host.record_event = Mock()
+    return host
+
+
+def test_verdict_unconfigured_is_red():
+    host = EdocastleMixin()
+    host.config = {}
+    messages, verdict = drain(host.edocastle_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未配置江户城潜入调查"
+
+
+def test_verdict_team_missing_is_red():
+    host = _auto_host()
+    host.config['team_select']['teams'] = {}
+    messages, verdict = drain(host.edocastle_stream(team_no=2, auto_march=True))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 配置里没有部队2的坐标"
+
+
+def test_verdict_archive_path_missing_is_red(monkeypatch):
+    host = _manual_host()
+    del host.config['edocastle']['map_archive']
+    messages, verdict = drain(host.edocastle_stream(team_no=2, max_runs=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未配置地图档案路径"
+
+
+def test_verdict_archive_load_failure_is_red(monkeypatch):
+    host = _manual_host()
+    monkeypatch.setattr('touken.flows.edocastle.load_archive',
+                        lambda _: (_ for _ in ()).throw(ValueError('boom')))
+    messages, verdict = drain(host.edocastle_stream(team_no=2, max_runs=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 加载地图档案失败"
+
+
+def test_verdict_entry_failure_is_red():
+    host = _auto_host()
+
+    def opened(cfg):
+        yield '[江户城] 进不去活动界面，停'
+        return False
+
+    host._open_edocastle_entry = opened
+    messages, verdict = drain(host.edocastle_stream(team_no=2, max_runs=1,
+                                                    auto_march=True))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没能进入江户城活动界面"
+
+
+def test_verdict_takeover_is_green():
+    host = _auto_host()
+    host._expedition_takeover_requested = lambda: True
+    messages, verdict = drain(host.edocastle_stream(team_no=2, max_runs=2,
+                                                    auto_march=True))
+    assert verdict.ok is True
+    # 接管走公共收工行（旧口径同样判绿），status 用收工行文案。
+    assert verdict.status == "✓ 跑了 0 圈，已确认带回 0 把钥匙"
+
+
+def test_verdict_auto_full_run_is_green(monkeypatch):
+    host = _auto_host()
+
+    def entered(*a, **kw):
+        yield '出阵已确认'
+        return True, True
+
+    def watched(*a):
+        yield '调查完成'
+        return 0, True
+
+    host._enter_map_stream = entered
+    host._watch_edocastle_auto_march = watched
+    messages, verdict = drain(host.edocastle_stream(team_no=2, max_runs=2,
+                                                    auto_march=True))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 跑了 2 圈，已确认带回 15 把钥匙"
+
+
+def test_verdict_auto_watch_failure_raises_and_preserves_scene(monkeypatch):
+    host = _auto_host()
+    host._enter_map_stream = lambda *a, **k: _step((True, True))
+    host._watch_edocastle_auto_march = lambda *a: _step((0, False))
+    with pytest.raises(FlowAborted):
+        drain(host.edocastle_stream(team_no=2, max_runs=1, auto_march=True))
+    assert host._preserve_game_scene is True
+
+
+def test_verdict_auto_enter_map_failure_raises_and_preserves_scene():
+    host = _auto_host()
+    host._enter_map_stream = lambda *a, **k: _step((False, False))
+    with pytest.raises(FlowAborted):
+        drain(host.edocastle_stream(team_no=2, max_runs=1, auto_march=True))
+    assert host._preserve_game_scene is True
+
+
+def test_verdict_manual_enter_map_failure_is_red(monkeypatch):
+    monkeypatch.setattr('touken.flows.edocastle.load_archive', lambda _: {})
+    host = _manual_host()
+    host._read_key_total = Mock(return_value=22)
+    host._enter_map_stream = lambda *a, **k: _step((False, False))
+    messages, verdict = drain(host.edocastle_stream(team_no=2, max_runs=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没能进地图，安全收工"
+
+
+def test_verdict_manual_recovery_red_subpath_is_red(monkeypatch):
+    monkeypatch.setattr('touken.flows.edocastle.load_archive', lambda _: {})
+    host = _manual_host()
+    host._read_key_total = Mock(return_value=22)
+
+    def map_run(*a, **k):
+        yield '[江户城] 刚进地图就读不出剩余步数，停'
+        return 0, False
+
+    host._map_run_stream = map_run
+    host._in_map = lambda cfg: False
+    host._formation_mode_state = lambda *a, **k: None
+    messages, verdict = drain(host.edocastle_stream(team_no=2, max_runs=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 本圈收不回已知状态，已停手"
+
+
+def test_verdict_manual_recovery_keeps_legacy_green_without_fail_word(monkeypatch):
+    # 口径存疑：「点完节点认不出现场」「收不回已知状态」不在翻车词表，
+    # 迁移前词表判绿（假绿）。本批照旧口径自报 True 不改色；是否改红由老大定夺。
+    monkeypatch.setattr('touken.flows.edocastle.load_archive', lambda _: {})
+    host = _manual_host()
+    host._read_key_total = Mock(return_value=22)
+
+    def map_run(*a, **k):
+        yield '[江户城] 点完节点后既没开打也没回地图，认不出现场，停手留证（截图已存），不盲动'
+        return 0, False
+
+    host._map_run_stream = map_run
+    host._in_map = lambda cfg: False
+    host._formation_mode_state = lambda *a, **k: None
+    messages, verdict = drain(host.edocastle_stream(team_no=2, max_runs=1))
+    assert verdict.ok is True
+    assert verdict.status is None
+
+
+def test_verdict_manual_full_run_is_green(monkeypatch):
+    monkeypatch.setattr('touken.flows.edocastle.load_archive', lambda _: {})
+    host = _manual_host()
+    host._read_key_total = Mock(side_effect=[22, 39, 39, 54])
+    host._map_run_stream = lambda *a, **k: _step((3, True))
+    messages, verdict = drain(host.edocastle_stream(team_no=2, max_runs=1 + 1))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 跑了 2 圈，已确认带回 32 把钥匙"

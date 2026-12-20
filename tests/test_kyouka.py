@@ -352,3 +352,194 @@ def test_existing_kyouka_config_keeps_user_values():
         assert merged["kyouka"]["fatigue_stop_threshold"] == 35
         assert merged["kyouka"]["difficulty_cards"]["3"] == [826, 361]
         assert len(list(backup_dir.glob("*.json"))) == 1
+
+
+# ---- K5 成绩单治本：kyouka_stream 全出口自报 Verdict ----
+
+def run_verdict(gen):
+    from touken.flows.report_judge import Verdict
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            verdict = stop.value
+            break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def _step(value):
+    yield from ()
+    return value
+
+
+def test_verdict_unconfigured_is_red():
+    agent = KyoukaMixin()
+    agent.config = {}
+    verdict = run_verdict(agent.kyouka_stream())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未配置强化训练"
+
+
+def test_verdict_team_missing_is_red():
+    cfg = _load_config()
+    del cfg["team_select"]["teams"]["1"]
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 配置里没有部队1的坐标"
+
+
+def test_verdict_difficulty_unconfigured_is_red():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    verdict = run_verdict(agent.kyouka_stream(difficulty=9, max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 难度9的卡面坐标尚未配置"
+
+
+def test_verdict_nav_failure_is_red():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    agent.current_location = "本丸"
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 到达出阵失败"
+
+
+def test_verdict_activity_home_missing_is_red():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    agent._wait_for_activity_home = lambda cfg: False
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没能进入活动主页"
+
+
+def test_verdict_takeover_is_green():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    agent._expedition_takeover_requested = lambda: True
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=3))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 远征排班接管，安全收工"
+
+
+def test_verdict_tokens_out_is_green():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=0))
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=3))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 令牌用完，本次打了 0 局收工"
+
+
+def test_verdict_refill_placeholder_is_green():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=0))
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1, auto_refill=True))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 令牌用完，自动补充未校准，收工"
+
+
+def test_verdict_refill_failure_is_red():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=0))
+
+    def refill_fail(cfg):
+        yield "[强化训练] 令牌补充页没打开，不乱点，停止；请手动看一眼游戏"
+        return False
+
+    agent._kyouka_refill_stream = Mock(side_effect=lambda cfg: refill_fail(cfg))
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1, auto_refill=True))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 令牌补充失败，收工"
+
+
+def test_verdict_team_select_missing_is_red():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    agent._wait_for_team_select = lambda *a, **k: False
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 部队选择界面没打开"
+
+
+def test_verdict_fatigue_stop_is_green():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4, fatigue=(96, 12, 76, 64, 52, 45)))
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 疲劳到线，本次打了 0 局收工"
+
+
+def test_verdict_depart_safety_block_is_red():
+    cfg = _load_config()
+    agent = _make_agent(
+        cfg, FakeDevice(cfg, lit=4), depart_ok=False,
+        depart_msgs=("出阵前检测到重伤，已达到停止条件，本次不出阵",))
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 出阵安全检查没通过"
+
+
+def test_verdict_depart_token_out_is_green():
+    cfg = _load_config()
+    agent = _make_agent(
+        cfg, FakeDevice(cfg, lit=4), depart_ok=False,
+        depart_msgs=("[强化训练] 票用完了，不补票，已关闭弹窗，收工",))
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 令牌用完，本次打了 0 局收工"
+
+
+def test_verdict_confirm_page_tokens_out_is_green():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4, confirm_lit=0))
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 确认页令牌已空，本次打了 0 局收工"
+
+
+def test_verdict_confirm_missing_is_red():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    agent._match_departure_prompt = lambda c: None
+    agent._kyouka_wait_battle_open = lambda cfg: False
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 找不到出阵确认"
+
+
+def test_verdict_battle_wait_failure_is_red():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    agent._kyouka_wait_battle_result = Mock(side_effect=lambda cfg: _step(False))
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 战斗结果未确认，停止"
+
+
+def test_verdict_exp_page_missing_is_red():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    agent._kyouka_tap_until = Mock(return_value=False)
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没等到经验结算页"
+
+
+def test_verdict_home_missing_is_red():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    agent._kyouka_tap_until = Mock(side_effect=[True, False])
+    verdict = run_verdict(agent.kyouka_stream(max_rounds=1))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 回活动主页没认到横幅"
+
+
+def test_verdict_full_run_is_green():
+    cfg = _load_config()
+    agent = _make_agent(cfg, FakeDevice(cfg, lit=4))
+    verdict = run_verdict(agent.kyouka_stream(difficulty=3, max_rounds=2))
+    assert verdict.ok is True
+    assert verdict.status == "✓ 全部 2 局跑完"

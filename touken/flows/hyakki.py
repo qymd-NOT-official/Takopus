@@ -6,6 +6,7 @@ from ..device_adapter import roi_4to4
 from ..flow_control import FlowAborted
 from .kyouka import KyoukaMixin
 from .raid import _ocr_int
+from .report_judge import Verdict
 
 _TAG = "[百鬼夜行]"
 _CHOICE_HEADER = (925, 273, 1272, 313)
@@ -15,6 +16,14 @@ _KILLS_ROI = (145, 202, 265, 234)
 _RESERVE_ROI = (315, 112, 352, 152)
 _CONFIRM_RESERVE_ROI = (568, 104, 605, 143)
 _TICKET_PRICE = 300
+
+
+def _hyakki_stop_verdict(reason: str, rounds: int) -> Verdict:
+    """令牌用完/疲劳到线收工的自报：status 沿用 report_judge.
+    _hyakki_report_status 会给出的那行（0 局 ⏭、有局数 ✓；
+    ⏭ 在跑圈里 ok=True，status 以 ⏭ 开头）。"""
+    mark = "⏭" if rounds == 0 else "✓"
+    return Verdict(True, f"{mark} {reason}，实际出阵 {rounds} 局")
 
 
 class HyakkiMixin(KyoukaMixin):
@@ -200,7 +209,7 @@ class HyakkiMixin(KyoukaMixin):
             if self._expedition_takeover_requested():
                 self._expedition_takeover_remaining = max_rounds - index
                 yield f"{_TAG} 远征排班请求接管，不开新局，收工"
-                return
+                return Verdict(True, "✓ 远征排班接管，收工")
             percent = self._hyakki_eye_ready() if eye else None
             tokens = self._hyakki_tokens(cfg)
             if tokens is None:
@@ -210,7 +219,7 @@ class HyakkiMixin(KyoukaMixin):
             if tokens == 0:
                 if not auto_refill:
                     yield f"{_TAG} 通行令牌用完了，本次打了 {index} 局，收工"
-                    return
+                    return _hyakki_stop_verdict("通行令牌用完了", index)
                 if not (yield from self._kyouka_refill_stream(
                     cfg, verify_purchase=self._hyakki_verify_purchase,
                     read_tokens=lambda: self._hyakki_tokens(cfg)
@@ -252,7 +261,7 @@ class HyakkiMixin(KyoukaMixin):
                 cfg, int(cfg.get("fatigue_stop_threshold", 20))
             )):
                 yield f"{_TAG} 疲劳到线，本次打了 {index} 局，收工"
-                return
+                return _hyakki_stop_verdict("疲劳到线", index)
             ok, _ = yield from self._safe_depart_stream(
                 cfg, 1, _TAG, repair_threshold="heavy",
                 auto_equip=auto_equip, inventory_only=True,
@@ -261,7 +270,7 @@ class HyakkiMixin(KyoukaMixin):
                 raise FlowAborted("出阵安全检查没通过")
             if percent == 1:
                 yield from self._hyakki_finish_final(cfg, before)
-                return
+                return Verdict(True, "✓ 战鬼最终决战完成")
             if not self._hyakki_wait_page(lambda: self._match_departure_prompt(cfg)):
                 self._save_kyouka_failure_frame("confirm_missing", activity_id="hyakki")
                 raise FlowAborted("没认到出阵确认页，已留图")
@@ -273,7 +282,7 @@ class HyakkiMixin(KyoukaMixin):
                 if not close or not self.device.click(close):
                     raise FlowAborted("令牌用完了，关闭出阵确认页失败")
                 yield f"{_TAG} 通行令牌用完了，本次打了 {index} 局，收工"
-                return
+                return _hyakki_stop_verdict("通行令牌用完了", index)
             if not self._confirm_departure(cfg):
                 raise FlowAborted("出阵确认失败")
             if not (yield from self._kyouka_wait_battle_result(cfg)):
@@ -308,3 +317,4 @@ class HyakkiMixin(KyoukaMixin):
             detail = f"（{'，'.join(parts)}）" if parts else ""
             yield f"{_TAG} ✓ 第 {index + 1} 局收工{detail}"
         yield f"{_TAG} 全部 {max_rounds} 局跑完，收工"
+        return Verdict(True, f"✓ 全部 {max_rounds} 局跑完")

@@ -32,6 +32,7 @@ from datetime import datetime
 from ..device_adapter import roi_4to4
 from ..runtime_paths import DEBUG_DIR
 from .raid import _ocr_int
+from .report_judge import Verdict, _is_fail
 
 _TAG = "[强化训练]"
 
@@ -362,17 +363,17 @@ class KyoukaMixin:
         cfg = self.config.get("kyouka", {})
         if not cfg:
             yield f"{_TAG} 未配置强化训练"
-            return
+            return Verdict(False, "✗ 未配置强化训练")
         # 活动限定：只有第一部队能出阵（游戏机制，不是脚本偷懒）
         team_no = 1
         teams = self.config.get("team_select", {}).get("teams", {})
         if str(team_no) not in teams:
             yield f"{_TAG} 配置里没有部队{team_no}的坐标"
-            return
+            return Verdict(False, f"✗ 配置里没有部队{team_no}的坐标")
         cards = cfg.get("difficulty_cards", {})
         if str(difficulty) not in cards:
             yield f"{_TAG} 难度{difficulty}的卡面坐标尚未配置，本次不出阵"
-            return
+            return Verdict(False, f"✗ 难度{difficulty}的卡面坐标尚未配置")
         max_buys_allowed = (int(max_buys) if max_buys is not None
                             else int(cfg.get("max_buys_per_run", 3)))
         self._ticket_buys = 0
@@ -383,11 +384,11 @@ class KyoukaMixin:
             yield nav_msg
         if self.current_location != "出阵":
             yield f"{_TAG} 到达出阵失败"
-            return
+            return Verdict(False, "✗ 到达出阵失败")
 
         if not self._wait_for_activity_home(cfg):
             yield f"{_TAG} 没能进入活动主页（活动结束了？），停止"
-            return
+            return Verdict(False, "✗ 没能进入活动主页")
         yield f"{_TAG} 到达活动主页"
         self.set_progress("kyouka")
 
@@ -398,7 +399,7 @@ class KyoukaMixin:
                 # 只在已确认上一局结束的边界交接；当前局尚未出发。
                 self._expedition_takeover_remaining = max_rounds - round_no + 1
                 yield f"{_TAG} 🚩 远征排班请求接管：不开新局，安全收工"
-                return
+                return Verdict(True, "✓ 远征排班接管，安全收工")
             yield f"{_TAG} ===== 第 {round_no}/{max_rounds} 局（难度{difficulty}）====="
 
             # 3.1 家底：敌击破数/评价特本局出发前读一次，回主页再读算差分；
@@ -407,12 +408,27 @@ class KyoukaMixin:
             lit = self._kyouka_count_lit_tokens(cfg)
             if lit == 0:
                 if auto_refill:
-                    if not (yield from self._kyouka_refill_stream(cfg)):
-                        return
+                    # 内层补票流还没迁 Verdict，这里把旧翻车词表接力过来判色：
+                    # 占位未实测是绿收工，其余补充失败话术都带翻车词判红。
+                    refill_fail = False
+                    refill_runner = self._kyouka_refill_stream(cfg)
+                    while True:
+                        try:
+                            msg = next(refill_runner)
+                        except StopIteration as stop:
+                            refilled = stop.value
+                            break
+                        yield msg
+                        if not refill_fail and _is_fail(str(msg)):
+                            refill_fail = True
+                    if not refilled:
+                        if refill_fail:
+                            return Verdict(False, "✗ 令牌补充失败，收工")
+                        return Verdict(True, "✓ 令牌用完，自动补充未校准，收工")
                 else:
                     yield (f"{_TAG} 令牌用完了，本次打了 {done} 局，收工；"
                            "想加班请开自动补充或等每日 5:00/17:00 回票")
-                    return
+                    return Verdict(True, f"✓ 令牌用完，本次打了 {done} 局收工")
             elif lit is None:
                 yield f"{_TAG} 令牌数没读清，照常尝试出阵（不够游戏会自己弹窗）"
             else:
@@ -427,13 +443,13 @@ class KyoukaMixin:
                 if not self._wait_for_team_select(cfg, attempts=6):
                     self._save_kyouka_failure_frame("team_select_missing")
                     yield f"{_TAG} 部队选择界面没打开，已留图并停止"
-                    return
+                    return Verdict(False, "✗ 部队选择界面没打开")
 
             # 3.3 疲劳闸（虚拟伤害不碎刀，但疲劳照攒，到线就收工）
             if stop_on_fatigue:
                 threshold = int(cfg.get("fatigue_stop_threshold", 20))
                 if not (yield from self._kyouka_fatigue_gate(cfg, threshold)):
-                    return
+                    return Verdict(True, f"✓ 疲劳到线，本次打了 {done} 局收工")
 
             # 3.4 统一出阵链：选队、伤势、刀装、补票和重伤拦截都在这里
             allow_refill = auto_refill and self._ticket_buys < max_buys_allowed
@@ -456,9 +472,9 @@ class KyoukaMixin:
             if not ok:
                 if token_out:
                     yield (f"{_TAG} 令牌用完了，本次打了 {done} 局，收工")
-                else:
-                    yield f"{_TAG} 出阵安全检查没通过，本次停止"
-                return
+                    return Verdict(True, f"✓ 令牌用完，本次打了 {done} 局收工")
+                yield f"{_TAG} 出阵安全检查没通过，本次停止"
+                return Verdict(False, "✗ 出阵安全检查没通过")
 
             # 3.5 专属确认页（标题「出阵」OCR + 决定按钮模板双门闩，
             #     2026-12-03 运行帧定标）。认出后先复查页内令牌再点决定：
@@ -485,7 +501,7 @@ class KyoukaMixin:
                     else:
                         yield (f"{_TAG} 确认页令牌已空，没点决定；关窗按钮"
                                "没认出，请手动关一下，收工")
-                    return
+                    return Verdict(True, f"✓ 确认页令牌已空，本次打了 {done} 局收工")
                 if lit_here is not None:
                     yield f"{_TAG} 确认页令牌 {lit_here} 张，点决定"
             if confirm_seen and self._confirm_departure(cfg):
@@ -496,11 +512,11 @@ class KyoukaMixin:
             else:
                 self._save_kyouka_failure_frame("confirm_missing")
                 yield f"{_TAG} 找不到出阵确认，已留图并停止"
-                return
+                return Verdict(False, "✗ 找不到出阵确认")
 
             # 3.6 战斗等待：全程自动，只观察不点屏
             if not (yield from self._kyouka_wait_battle_result(cfg)):
-                return
+                return Verdict(False, "✗ 战斗结果未确认，停止")
 
             # 3.7 战果页：等计数稳定 + 蹲评价印章
             kills_round, stamp = self._kyouka_read_result(cfg)
@@ -513,7 +529,7 @@ class KyoukaMixin:
             if not self._kyouka_tap_until(cfg, lambda: self._kyouka_on_exp_page(cfg)):
                 self._save_kyouka_failure_frame("exp_page_missing")
                 yield f"{_TAG} 没等到经验结算页，已留图并停止"
-                return
+                return Verdict(False, "✗ 没等到经验结算页")
             sage_cfg = cfg.get("sage_exp_ocr", {})
             total_cfg = cfg.get("total_exp_ocr", {})
             sage_exp = (_ocr_int(self.device, sage_cfg["roi"])
@@ -523,7 +539,7 @@ class KyoukaMixin:
             if not self._kyouka_tap_until(cfg, lambda: self._kyouka_on_home(cfg)):
                 self._save_kyouka_failure_frame("home_missing")
                 yield f"{_TAG} 回活动主页没认到横幅，已留图并停止"
-                return
+                return Verdict(False, "✗ 回活动主页没认到横幅")
 
             # 3.9 差分记账
             kills_after, eval_after = self._kyouka_read_counters(cfg)
@@ -555,7 +571,7 @@ class KyoukaMixin:
             done += 1
 
         yield f"{_TAG} 全部 {max_rounds} 局跑完，收工"
-        return
+        return Verdict(True, f"✓ 全部 {max_rounds} 局跑完")
 
     def _kyouka_wait_battle_open(self, cfg: dict, attempts: int = 10) -> bool:
         """确认弹窗认不到时的兜底：等战斗开打信号，区分开打与卡死。"""

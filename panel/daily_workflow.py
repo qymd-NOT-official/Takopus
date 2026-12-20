@@ -1,7 +1,7 @@
 """默认日课模板：保留日课专属编排，复用现有执行方法，不另写玩法。"""
 import copy
 
-from touken.flows.report_judge import _repair_report_status
+from touken.flows.report_judge import Verdict, _repair_report_status
 
 RECIPE_KEYS = ("recipe_charcoal", "recipe_steel", "recipe_coolant", "recipe_whetstone")
 
@@ -90,12 +90,13 @@ def install_daily_template(workflow, scripts, *, _load_settings, config, daily_s
     def daily_login(agent, params, config_path):
         if not (yield from agent._ensure_game_started()):
             yield "[日课] ✗ 游戏没有启动，日课停止"
-            return
+            return Verdict(False, "✗ 游戏没有启动")
         agent.login()
         if not agent._popup_sweep():
             yield "[日课] ✗ 登录后没到本丸，日课停止"
-        else:
-            yield "[日课] ✓ 已登录本丸"
+            return Verdict(False, "✗ 登录后没到本丸")
+        yield "[日课] ✓ 已登录本丸"
+        return Verdict(True, "✓ 已登录本丸")
 
     def daily_practice(agent, params, config_path):
         # 复用普通演练积木的部队解析：普通队号与 preset:<id> 都走同一条
@@ -105,36 +106,39 @@ def install_daily_template(workflow, scripts, *, _load_settings, config, daily_s
 
     def daily_expedition(agent, params, config_path):
         routes = plan_inputs({"expedition": params})[4]
-        yield from agent._daily_expedition_step(routes)
+        return (yield from agent._daily_expedition_step(routes))  # Verdict 接力
 
     def daily_snapshot(agent, params, config_path):
-        yield from agent._closing_snapshot_stream(getattr(agent, "_workflow_forge_ran", False))
+        return (yield from agent._closing_snapshot_stream(  # Verdict 接力
+            getattr(agent, "_workflow_forge_ran", False)))
 
     def daily_dismantle(agent, params, config_path):
-        yield from agent._dismantle_step()
+        return (yield from agent._dismantle_step())  # Verdict 接力
 
     def daily_repair(agent, params, config_path):
         # 日课手入走零成本默认（不烧加速符、黑名单照守），不吃手入积木的
         # 加速部队参数——那是单独手入的安排，别从日课这里偷烧符。
-        yield from agent._daily_repair_step()
+        return (yield from agent._daily_repair_step())  # Verdict 接力
 
     def daily_forge(agent, params, config_path):
         if (params.get("watch") or params.get("forge_limited") == "true"
                 or params.get("single_speedup") or params.get("event_recipe") or params.get("capacity_action")):
-            yield from workflow.NODE_REGISTRY["forge"]["run"](agent, params, config_path)
-        else:
-            yield from agent.forge_stream(times=int(params.get("times", 3)),
-                                          recipe=recipe_from_params(params))
+            return (yield from workflow.NODE_REGISTRY["forge"]["run"](  # Verdict 接力
+                agent, params, config_path))
+        return (yield from agent.forge_stream(  # Verdict 接力
+            times=int(params.get("times", 3)),
+            recipe=recipe_from_params(params)))
 
     def daily_sortie(agent, params, config_path):
         plan = plan_inputs(params)[2]
         if plan.get("mode") == "none":
             yield "[日课] ⏭ 按安排不出阵"
-            return
+            return Verdict(True, "⏭ 按安排不出阵")
         report = []
-        yield from agent._sortie_step({"sortie": plan}, report)
+        verdict = yield from agent._sortie_step({"sortie": plan}, report)
         for name, status in report:
             yield f"[日课] {name}: {status}"
+        return verdict
 
     def sortie_status(message, previous):
         return "⏭ 按安排不出阵" if message == "[日课] ⏭ 按安排不出阵" else previous
@@ -154,8 +158,12 @@ def install_daily_template(workflow, scripts, *, _load_settings, config, daily_s
                     lambda events: save_observations(events, STATUS_DIR / FILENAME),))
             yield (f"[日课] ✓ 账本已同步：观察 {result['observations_written']} 条，"
                    f"收支 {result['changes_written']} 条")
+            return Verdict(True)
         except Exception as exc:
             yield f"[日课] ⚠ 账本同步失败（不影响日课本体）：{exc}"
+            # 「不影响」在白名单里，迁移前词表判绿——Verdict 照旧自报绿，
+            # 账本丢了不拖死日课本体。
+            return Verdict(True)
 
     workflow.register_node({
         "type": "ledger_sync", "label": "账本同步",

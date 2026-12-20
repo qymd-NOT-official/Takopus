@@ -27,6 +27,7 @@ from ..runtime_paths import STATUS_DIR
 
 from ..device_adapter import roi_4to4
 from ..game_state import available_events, resource_facts, fresh_resources, RESOURCE_NAMES, forge_capacity, furnace_facts
+from .report_judge import Verdict
 
 _STATUS_DIR = STATUS_DIR
 _SLOT_CY = [205, 345, 475]
@@ -71,7 +72,7 @@ class SnapshotMixin:
             capacity = forge_capacity(events)
             yield from self._save_inventory(resources, f"{capacity[0]}/{capacity[1]}" if capacity else None,
                                             furnace_facts(events) or [], phase)
-            return
+            return Verdict(True, "✓ 家底已落盘")
         # 收工回城可能在长时间挂机后加载几十秒。即使战斗流程自己的回城
         # 确认先超时了，盘点也要独立等到目录真正可用，不能马上撞导航失败。
         if phase == "after":
@@ -91,16 +92,15 @@ class SnapshotMixin:
                 time.sleep(1.0)
             if not ready:
                 yield "[快照] 等待 90 秒后目录仍不可用，取消本次收工盘点"
-                return
+                return Verdict(False, "✗ 等待 90 秒后目录仍不可用，取消本次收工盘点")
 
         yield "[快照] 正在导航到锻刀..."
         for nav_msg in self.navigate_to_stream("锻刀"):
             yield nav_msg
         if self.current_location != "锻刀":
             yield "[快照] 到达锻刀失败"
-            return
-        for msg in self._capture_inventory(phase):
-            yield msg
+            return Verdict(False, "✗ 到达锻刀失败")
+        return (yield from self._capture_inventory(phase))
 
     def _capture_inventory(self, phase=None):
         """
@@ -113,7 +113,7 @@ class SnapshotMixin:
             capacity = forge_capacity(events)
             yield from self._save_inventory(resources, f"{capacity[0]}/{capacity[1]}" if capacity else None,
                                             furnace_facts(events) or [], phase)
-            return
+            return Verdict(True, "✓ 家底已落盘")
         time.sleep(1.5)
         self.device.screenshot(force=True)
 
@@ -175,6 +175,7 @@ class SnapshotMixin:
             yield "[快照] 小判读取失败（不影响其他数据）"
 
         yield from self._save_inventory(resources, doko, game_furnaces if game_furnaces is not None else furnaces, phase)
+        return Verdict(True, "✓ 家底已落盘")
 
     def _save_inventory(self, resources, doko, furnaces, phase):
         self._last_full_snapshot_complete = resources.get("小判") is not None

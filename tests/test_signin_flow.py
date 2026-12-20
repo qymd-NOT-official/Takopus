@@ -289,5 +289,73 @@ class SigninOfficialFlowShapeTests(unittest.TestCase):
         self.assertEqual(pack.resolve_point("@signin/close"), (1195, 30))
 
 
+# ========== Verdict 自报（成绩单治本：认自报不认话术）==========
+
+def run_verdict(plan=None, device=None):
+    from touken.flows.report_judge import Verdict
+    if device is None:
+        device = ScriptedMaa(plan)
+    agent = SigninAgent(device)
+    with patch("touken.flow_engine._sleep"):
+        gen = agent.signin_stream()
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                verdict = stop.value
+                break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+class SigninVerdictTests(unittest.TestCase):
+    def test_normal_claim_is_green(self):
+        verdict = run_verdict([ANNOUNCE, CLAIM, DETAIL])
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 签到收工")
+
+    def test_grey_button_already_signed_is_green(self):
+        # 「今天已经签过了」在词表白名单里，照旧绿
+        verdict = run_verdict([ANNOUNCE, CLAIM, None])
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 签到收工")
+
+    def test_no_claim_button_skip_is_green(self):
+        verdict = run_verdict([ANNOUNCE, None, None])
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 签到收工")
+
+    def test_announce_not_found_is_green_by_wordlist(self):
+        # 「没认到」不在翻车词表（旧口径就是绿），照旧绿——语义存疑另提
+        verdict = run_verdict([None])
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 签到收工")
+
+    def test_open_menu_failure_is_red(self):
+        # 目录没打开：「没打开」词表判红，自报跟着红
+        device = ScriptedMaa([])
+        device.exists = lambda template, roi=None, threshold=0.7: (
+            device.calls.append(("exists", template)), False)[1]
+        device.template_match = lambda template, roi=None, threshold=0.7: (
+            device.calls.append(("template_match", template)), None)[1]
+        verdict = run_verdict(device=device)
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 签到流程有翻车项")
+
+    def test_official_flow_missing_is_red(self):
+        with patch("touken.flows.signin.find_flow", return_value=None):
+            verdict = run_verdict([ANNOUNCE])
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 找不到官方签到流程")
+
+    def test_official_flow_invalid_is_red(self):
+        from touken.flow_engine import FlowError
+        with patch("touken.flows.signin.normalize_flow",
+                   side_effect=FlowError("步骤缺参数")):
+            verdict = run_verdict([ANNOUNCE])
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 官方签到流程校验翻车")
+
+
 if __name__ == "__main__":
     unittest.main()

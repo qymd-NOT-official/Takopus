@@ -29,6 +29,7 @@ from ..device_adapter import roi_4to4, Point
 from .. import sword_db
 from .. import avatar_db
 from ..roi_overrides import get_roi
+from .report_judge import Verdict
 from .team_roster import (load_flower_templates, match_badge_flowers,
                           conclude_kiwame, norm_sword_type)
 
@@ -750,7 +751,7 @@ class SwordInventoryMixin:
             yield "[刀帐] 先回本丸..."
             if not self.navigate_to("本丸"):
                 yield "[刀帐] ✗ 到不了本丸，停"
-                return
+                return Verdict(False, "✗ 到不了本丸，停")
         yield "[刀帐] 打开刀剑男士一览..."
         opened = False
         for attempt in range(3):
@@ -761,7 +762,7 @@ class SwordInventoryMixin:
             time.sleep(2.0)  # 回城转场/近侍台词可能吃掉第一次点击，重试
         if not opened:
             yield "[刀帐] ✗ 三次都没打开刀剑男士一览，停"
-            return
+            return Verdict(False, "✗ 三次都没打开刀剑男士一览，停")
 
         # ── 2. 排序设为「刀帐顺序」（稳定编号序；重复设置无害） ──
         yield "[刀帐] 排序设为刀帐顺序..."
@@ -775,7 +776,7 @@ class SwordInventoryMixin:
             time.sleep(1.5)
             if not self._wait_list_page():
                 yield "[刀帐] ✗ 排序后没回到一览页，停"
-                return
+                return Verdict(False, "✗ 排序后没回到一览页，停")
 
         owned, capacity = self._read_owned()
         if owned:
@@ -805,7 +806,7 @@ class SwordInventoryMixin:
                 break
             if page_no > 80:  # 页数未知时的硬上限（200 把 ÷ 5 = 40 页）
                 yield "[刀帐] ✗ 翻页翻到上限还没收尾，停"
-                return
+                return Verdict(False, "✗ 翻页翻到上限还没收尾，停")
 
             device.screenshot(force=True)
             img = device.screenshot()
@@ -862,7 +863,7 @@ class SwordInventoryMixin:
 
             if fail_rows_total > 4:
                 yield "[刀帐] ✗ 认不出的行太多，快照不完整，不落库（免得账本掺假）"
-                return
+                return Verdict(False, "✗ 认不出的行太多，快照不完整，不落库")
 
             if pages and page_no >= pages:
                 yield f"[刀帐] 末页扫完，扫描完成"
@@ -893,7 +894,7 @@ class SwordInventoryMixin:
                 time.sleep(1.5)
             if not turned:
                 yield "[刀帐] ✗ 连续三次翻页页面都没动，停在这里"
-                return
+                return Verdict(False, "✗ 连续三次翻页页面都没动，停在这里")
 
         # ── 4. 对账 + 落库 ──
         # 不去重：同名刀有多把（锻刀堆出来的），同属性同日期的行也是真行；
@@ -920,6 +921,8 @@ class SwordInventoryMixin:
             source="owned_inventory")
         yield (f"[刀帐] 快照 #{snapshot_id} 已入账：{len(all_rows)} 把刀"
                + (f"（缺 {missing}）" if missing else ""))
+        return Verdict(True, f"✓ 快照 #{snapshot_id} 已入账：{len(all_rows)} 把刀"
+                       + (f"（缺 {missing}）" if missing else ""))
 
     def sword_album_stream(self):
         """附入口：刀帐图鉴扫描（收集度+极化标记，没有等级）"""

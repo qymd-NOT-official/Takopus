@@ -725,6 +725,8 @@ _step("jump_if", "条件跳转",
 # ── 内置积木（builtin 步骤的目录，写死、不可拆）──
 # 安全红线：涉及出阵只允许 safe_depart 这块积木（复用 _safe_depart_stream +
 # _confirm_departure 整链），流程里拿裸 click 手搓出阵确认链 = 违规。
+# 积木 run 生成器每个出口 return Verdict 自报红绿（_run_builtin 原样接力），
+# 翻车出口必须 Verdict(False)——安全出阵/远征派遣链的 ✗ 是保命红线。
 
 BUILTIN_REGISTRY: dict[str, dict] = {}
 
@@ -756,16 +758,17 @@ def _builtin_safe_depart(agent, params, ctx):
     cfg = (getattr(agent, "config", None) or {}).get(activity)
     if not isinstance(cfg, dict) or not cfg:
         yield f"{tag} ✗ 配置里没有「{activity}」这一节出阵配置，停止"
-        return False
+        return Verdict(False,
+                       f"✗ 配置里没有「{activity}」这一节出阵配置，停止")
     ok, _saved = yield from agent._safe_depart_stream(
         cfg, team_no, tag, repair_threshold=repair_threshold)
     if not ok:
-        return False
+        return Verdict(False, "✗ 安全出阵链未通过，已停止出阵")
     if not agent._confirm_departure(cfg):
         yield f"{tag} ✗ 没看到出阵二次确认，停止点击"
-        return False
+        return Verdict(False, "✗ 没看到出阵二次确认，停止点击")
     yield f"{tag} ✓ 出阵二次确认已点，队伍出发"
-    return True
+    return Verdict(True, "✓ 出阵二次确认已点，队伍出发")
 
 
 def _validate_safe_depart(params: dict, i: int, *,
@@ -802,18 +805,18 @@ def _builtin_popup_sweep(agent, params, ctx):
     tag = ctx.get("flow_name", "[流程]")
     if agent._popup_sweep(max_rounds=int(params.get("max_rounds", 10))):
         yield f"{tag} ✓ 弹窗已清扫，画面干净了"
-        return True
+        return Verdict(True, "✓ 弹窗已清扫，画面干净了")
     yield f"{tag} ✗ 弹窗扫地没落地，停止"
-    return False
+    return Verdict(False, "✗ 弹窗扫地没落地，停止")
 
 
 def _builtin_open_menu(agent, params, ctx):
     tag = ctx.get("flow_name", "[流程]")
     if agent._open_menu():
         yield f"{tag} ✓ 目录已展开"
-        return True
+        return Verdict(True, "✓ 目录已展开")
     yield f"{tag} ✗ 目录没打开，停"
-    return False
+    return Verdict(False, "✗ 目录没打开，停")
 
 
 register_builtin({
@@ -842,13 +845,13 @@ def _builtin_home(agent, params, ctx):
         yield msg
     if getattr(agent, "current_location", None) != "本丸":
         yield f"{tag} ✗ 没能回本丸，停止"
-        return False
+        return Verdict(False, "✗ 没能回本丸，停止")
     try:
         agent._popup_sweep(max_rounds=6)
     except Exception as exc:
         yield f"{tag} ⚠️ 归来结算屏清扫失败（不影响流程）: {exc}"
     yield f"{tag} ✓ 已回本丸，归来结算屏已点穿"
-    return True
+    return Verdict(True, "✓ 已回本丸，归来结算屏已点穿")
 
 
 register_builtin({
@@ -864,7 +867,7 @@ def _builtin_reset_location(agent, params, ctx):
     tag = ctx.get("flow_name", "[流程]")
     agent.current_location = None
     yield f"{tag} ✓ 已标记当前位置失效，接下来重新认路"
-    return True
+    return Verdict(True, "✓ 已标记当前位置失效，接下来重新认路")
 
 
 register_builtin({
@@ -909,9 +912,9 @@ def _builtin_expedition_pick_map(agent, params, ctx):
         pack=(ctx or {}).get("pack"))
     if not ok:
         yield f"{tag} ✗ 选远征图没成，绝不继续派遣，停"
-        return False
+        return Verdict(False, "✗ 选远征图没成，绝不继续派遣，停")
     yield f"{tag} ✓ 远征图已选定"
-    return True
+    return Verdict(True, "✓ 远征图已选定")
 
 
 def _builtin_expedition_safe_dispatch(agent, params, ctx):
@@ -925,8 +928,8 @@ def _builtin_expedition_safe_dispatch(agent, params, ctx):
         pack=(ctx or {}).get("pack"))
     if not ok:
         yield f"{tag} ✗ 安全派遣没成，停"
-        return False
-    return True
+        return Verdict(False, "✗ 安全派遣没成，停")
+    return Verdict(True, "✓ 远征安全派遣完成，部队已出发")
 
 
 _EXPEDITION_BUILTIN_PARAMS = [
@@ -975,8 +978,12 @@ def _validate_builtin(params: dict, i: int, *, base_size: tuple = DEFAULT_BASE_S
 
 
 def _run_builtin(agent, params, ctx):
-    ok = yield from BUILTIN_REGISTRY[params["name"]]["run"](agent, params, ctx)
-    return bool(ok), None
+    # 积木已全量自报 Verdict：原样接力给 _run_step（bool(Verdict) 恒真，
+    # 不能直接包一层）；没自报的老积木返回值照旧包 (ok, None)。
+    result = yield from BUILTIN_REGISTRY[params["name"]]["run"](agent, params, ctx)
+    if isinstance(result, Verdict):
+        return result
+    return bool(result), None
 
 
 _step("builtin", "内置积木",

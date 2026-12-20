@@ -1037,5 +1037,268 @@ class RunNodeVerdictTests(unittest.TestCase):
         self.assertIsNone(detail)
 
 
+class BuiltinNodeVerdictTests(unittest.TestCase):
+    """批E 六个面板内置节点的 Verdict 自报：每个出口的 ok/status 都钉死。
+
+    红绿口径与迁移前词表逐条一致：节点自己 yield ✗ 话术决定的出口按结构
+    自报；颜色取决于内层 stream 话术的出口（登录/下班/体检/套预设）在节点
+    内复述同一套 _is_fail 扫描（workflow._sniff_relay），自报 False 的
+    status 带上第一条翻车词话术（剥掉内层 "[xx] " 前缀）。
+    """
+
+    @staticmethod
+    def _collect(gen):
+        msgs = []
+        while True:
+            try:
+                msgs.append(next(gen))
+            except StopIteration as stop:
+                return stop.value, msgs
+
+    def _assert_verdict(self, verdict, ok, status):
+        from touken.flows.report_judge import Verdict
+        self.assertIsInstance(verdict, Verdict)
+        self.assertIs(verdict.ok, ok)
+        self.assertEqual(verdict.status, status)
+
+    # ── 开模拟器 ──
+
+    def _run_boot(self, ensure):
+        import touken.emulator as emulator
+        tmp = tempfile.TemporaryDirectory(prefix="workflow_boot_verdict_")
+        self.addCleanup(tmp.cleanup)
+        config_path = Path(tmp.name) / "touken.json"
+        config_path.write_text(json.dumps({"adb_path": "adb.exe"}),
+                               encoding="utf-8")
+        with patch.object(emulator, "ensure_emulator", ensure):
+            return self._collect(
+                workflow._run_boot_emulator(None, {}, str(config_path)))
+
+    def test_boot_ok_reports_green(self):
+        def ensure(adb_path, address, manager_path=None, instance=0,
+                   emit=print, max_wait_s=360):
+            emit("[模拟器] 开机完毕，ADB 已连接 ✓")
+            return True
+
+        verdict, msgs = self._run_boot(ensure)
+        self._assert_verdict(verdict, True, None)
+        self.assertTrue(any("模拟器已就绪" in m for m in msgs))
+
+    def test_boot_fail_reports_red(self):
+        verdict, msgs = self._run_boot(lambda *a, **k: False)
+        self._assert_verdict(verdict, False, "✗ 模拟器启动失败")
+        self.assertTrue(any("模拟器启动失败，后续停止" in m for m in msgs))
+
+    # ── 登录 ──
+
+    @staticmethod
+    def _login_agent(**kwargs):
+        class Agent(_FakeAgent):
+            def __init__(self):
+                super().__init__()
+                self.start_result = kwargs.get("start_result", True)
+                self.start_msgs = kwargs.get("start_msgs", ())
+                self.login_result = kwargs.get("login_result", True)
+                self.sweep_result = kwargs.get("sweep_result", True)
+                self.update_result = kwargs.get("update_result", True)
+
+            def _ensure_game_started(self):
+                for m in self.start_msgs:
+                    yield m
+                return self.start_result
+
+            def login(self):
+                self.calls.append(("login", (), {}))
+                return self.login_result
+
+            def _popup_sweep(self, max_rounds=30, *, verify_navigation=True):
+                return self.sweep_result
+
+            def _daily_update_gate(self):
+                yield "[fake] 更新门卫通过"
+                return self.update_result
+
+        return Agent()
+
+    def _run_login(self, agent):
+        return self._collect(workflow._run_login(agent, {}, "cfg"))
+
+    def test_login_all_pass_reports_green(self):
+        verdict, msgs = self._run_login(self._login_agent())
+        self._assert_verdict(verdict, True, "✓ 已到本丸，弹窗已清扫")
+        self.assertIn("[工作流] ✓ 已到本丸，弹窗已清扫", msgs)
+
+    def test_login_game_not_started_is_red(self):
+        verdict, _ = self._run_login(self._login_agent(start_result=False))
+        self._assert_verdict(verdict, False, "✗ 未确认游戏成功启动")
+
+    def test_login_not_confirmed_is_red(self):
+        verdict, _ = self._run_login(self._login_agent(login_result=False))
+        self._assert_verdict(verdict, False, "✗ 登录没确认成功")
+
+    def test_login_sweep_missed_honmaru_is_red(self):
+        verdict, _ = self._run_login(self._login_agent(sweep_result=False))
+        self._assert_verdict(verdict, False, "✗ 登录后没到本丸")
+
+    def test_login_update_gate_failed_is_red(self):
+        verdict, _ = self._run_login(self._login_agent(update_result=None))
+        self._assert_verdict(verdict, False, "✗ 更新恢复失败，登录未算完成")
+
+    def test_login_fail_smell_on_success_path_stays_red(self):
+        # 口径对齐：迁移前整个节点走词表扫描——「ADB 直启失败」后图标兜底
+        # 成功照样判红，自报必须逐条复刻这个结果（11-25 白名单捞回前同款）。
+        agent = self._login_agent(
+            start_msgs=["[日课] ADB 直启失败，尝试寻找经过文字确认的桌面图标"])
+        verdict, _ = self._run_login(agent)
+        self._assert_verdict(
+            verdict, False, "✗ ADB 直启失败，尝试寻找经过文字确认的桌面图标")
+
+    # ── 定时 ──
+
+    @staticmethod
+    def _ts(hhmm, day="2026-09-20"):
+        return datetime.strptime(f"{day} {hhmm}", "%Y-%m-%d %H:%M").timestamp()
+
+    def test_wait_bad_time_is_red(self):
+        verdict, msgs = self._collect(
+            workflow._run_wait_until(None, {"time": "25:00"}, "cfg"))
+        self._assert_verdict(verdict, False, "✗ 时间看不懂：「25:00」")
+        self.assertEqual(len(msgs), 1)
+
+    def test_wait_just_passed_reports_green(self):
+        clock = _FakeClock(self._ts("04:10"))
+        with patch.object(workflow, "time", clock):
+            verdict, msgs = self._collect(
+                workflow._run_wait_until(None, {"time": "04:05"}, "cfg"))
+        self._assert_verdict(verdict, True, None)
+        self.assertIn("不睡了", msgs[0])
+
+    def test_wait_woke_on_time_reports_green(self):
+        clock = _FakeClock(self._ts("02:30"))
+        with patch.object(workflow, "time", clock):
+            verdict, msgs = self._collect(
+                workflow._run_wait_until(None, {"time": "04:05"}, "cfg"))
+        self._assert_verdict(verdict, True, None)
+        self.assertIn("到点", msgs[-1])
+
+    # ── 下班 ──
+
+    @staticmethod
+    def _logout_agent(messages):
+        class Agent(_FakeAgent):
+            def __init__(self):
+                super().__init__()
+                self.stream_kwargs = None
+
+            def logout_stream(self, **kwargs):
+                self.stream_kwargs = kwargs
+                for m in messages:
+                    yield m
+
+        return Agent()
+
+    def test_logout_clean_reports_green(self):
+        agent = self._logout_agent(["[下线] 游戏进程已杀（com.youzu.djlw）"])
+        verdict, _ = self._collect(
+            workflow._run_logout(agent, {"mode": "logout"}, "cfg"))
+        self._assert_verdict(verdict, True, None)
+        self.assertEqual(agent.stream_kwargs,
+                         {"kill_game": True, "close_emulator": False,
+                          "sleep_pc": False})
+
+    def test_logout_shutdown_mode_passes_flags(self):
+        agent = self._logout_agent(["[下线] 游戏进程已杀（com.youzu.djlw）",
+                                    "[下线] 模拟器进程已关（MuMuPlayer.exe）"])
+        verdict, _ = self._collect(
+            workflow._run_logout(agent, {"mode": "shutdown"}, "cfg"))
+        self._assert_verdict(verdict, True, None)
+        self.assertEqual(agent.stream_kwargs,
+                         {"kill_game": True, "close_emulator": True,
+                          "sleep_pc": False})
+
+    def test_logout_kill_failed_is_red(self):
+        agent = self._logout_agent(["[下线] 杀游戏失败: adb 炸了"])
+        verdict, _ = self._collect(
+            workflow._run_logout(agent, {"mode": "logout"}, "cfg"))
+        self._assert_verdict(verdict, False, "✗ 杀游戏失败: adb 炸了")
+
+    def test_logout_bad_mode_raises(self):
+        agent = self._logout_agent([])
+        with self.assertRaises(workflow.WorkflowError):
+            self._collect(workflow._run_logout(agent, {"mode": "hack"}, "cfg"))
+
+    # ── 收件箱体检 ──
+
+    @staticmethod
+    def _inbox_agent(mails):
+        class Agent(_FakeAgent):
+            def __init__(self):
+                super().__init__()
+
+            def inbox_scan_stream(self):
+                if mails is None:
+                    yield "[收件箱体检] ✗ 到达收件箱失败，本次跳过"
+                    return None
+                yield f"[收件箱体检] ✓ 待领邮件 {len(mails)} 封，一封未动"
+                return list(mails)
+
+        return Agent()
+
+    def _run_inbox(self, agent, process_scan):
+        from panel import inbox_watch
+        with patch.object(inbox_watch, "process_scan", process_scan), \
+                patch("touken.telemetry.record_event"):
+            return self._collect(workflow._run_inbox_scan(agent, {}, "cfg"))
+
+    def test_inbox_scan_reports_mail_count(self):
+        mails = [{"mailbox_id": "m1", "name": "木炭"}]
+        seen = []
+
+        def fake_process(scanned, *args, **kwargs):
+            seen.append(scanned)
+            yield "[收件箱体检] 没有需要新提醒的临期邮件"
+
+        verdict, _ = self._run_inbox(self._inbox_agent(mails), fake_process)
+        self._assert_verdict(verdict, True, "✓ 待领邮件 1 封")
+        self.assertEqual(seen, [mails])
+
+    def test_inbox_scan_failed_is_red_and_skips_reminders(self):
+        seen = []
+
+        def fake_process(scanned, *args, **kwargs):
+            seen.append(scanned)
+            yield "不该走到这"
+
+        verdict, _ = self._run_inbox(self._inbox_agent(None), fake_process)
+        self._assert_verdict(verdict, False, "✗ 收件箱体检没跑成")
+        self.assertEqual(seen, [])
+
+    # ── 套用部队预设 ──
+
+    def _run_formation(self, stream):
+        import touken.custom_formations as custom_formations
+        with patch.object(custom_formations,
+                          "apply_formation_preset_by_id_stream", stream):
+            return self._collect(workflow._run_apply_formation_preset(
+                _FakeAgent(), {"preset_id": "abc"}, "cfg"))
+
+    def test_formation_applied_reports_green(self):
+        def stream(agent, preset_id, **kwargs):
+            yield "[预设编队] ✓ 『早课』已覆盖部队1：换好 6 位，0 位本来就在"
+            return True
+
+        verdict, _ = self._run_formation(stream)
+        self._assert_verdict(verdict, True, "✓ 部队预设已套用")
+
+    def test_formation_incomplete_is_red(self):
+        def stream(agent, preset_id, **kwargs):
+            yield "[部队预设] ✗ 找不到这套预设（可能已删除），没有动游戏"
+            return False
+
+        verdict, msgs = self._run_formation(stream)
+        self._assert_verdict(verdict, False, "✗ 部队预设未完成")
+        self.assertIn("✗ 部队预设未完成，停止工作流", msgs)
+
+
 if __name__ == "__main__":
     unittest.main()

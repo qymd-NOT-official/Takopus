@@ -7,7 +7,12 @@
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+from touken.flow_control import FlowAborted
 from touken.flows.osaka import OsakaMixin
+from touken.flows.report_judge import Verdict
+from touken.injury_recovery import RecoveryOutcome
 
 
 class FakeMaa:
@@ -226,6 +231,251 @@ class FloorDurationTests(unittest.TestCase):
         self.assertEqual([f["payload"]["completed"] for f in floors], [1, 2])
         self.assertEqual([f["payload"]["duration_seconds"] for f in floors],
                          [600.0, 300.0])
+
+
+# ========== Verdict 自报（成绩单治本：认自报不认话术）==========
+
+
+def iter_return(value):
+    if False:
+        yield
+    return value
+
+
+def run_verdict(flow, **kwargs):
+    kwargs.setdefault("team_no", 3)
+    kwargs.setdefault("select_floor", False)
+    kwargs.setdefault("auto_equip", False)
+    gen = flow.osaka_stream(**kwargs)
+    with patch("touken.flows.osaka.time.sleep", lambda *_: None):
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                verdict = stop.value
+                break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def test_verdict_config_missing_is_fail():
+    flow = OsakaFlow([])
+    flow.config["osaka"] = {}
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未配置大阪城"
+
+
+def test_verdict_team_missing_is_fail():
+    flow = OsakaFlow([])
+    flow.config["team_select"]["teams"] = {}
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 配置里没有部队3的坐标"
+
+
+def test_verdict_startup_update_recovery_failure_is_fail():
+    flow = OsakaFlow([])
+    flow.recover_game_update_stream = lambda: iter_return(None)
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 更新恢复失败"
+
+
+def test_verdict_navigation_failure_is_fail():
+    flow = OsakaFlow([])
+
+    def navigate(dest):
+        if False:
+            yield
+
+    flow.navigate_to_stream = navigate
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 到达出阵失败"
+
+
+def test_verdict_activity_entry_missing_is_fail():
+    flow = OsakaFlow([])
+    flow._open_osaka = lambda cfg: False
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没找到大阪城活动入口"
+
+
+def test_verdict_floor_read_failure_is_fail():
+    flow = OsakaFlow([])
+    flow._read_osaka_floor = lambda cfg: None
+    verdict = run_verdict(flow, select_floor=True, target_floor=88)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没读到活动页左上角的当前层数"
+
+
+def test_verdict_floor_switch_failure_is_fail():
+    flow = OsakaFlow([])
+    flow._read_osaka_floor = lambda cfg: 81
+    flow._select_osaka_floor = lambda cfg, floor: 50
+    verdict = run_verdict(flow, select_floor=True, target_floor=88)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 层数没有成功切到目标（现在是第 50 层）"
+
+
+def test_verdict_team_select_missing_is_fail():
+    flow = OsakaFlow([])
+    flow._wait_for_team_select = lambda cfg, attempts=15, open_after=5: False
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 部队选择界面没打开"
+
+
+def test_verdict_safe_depart_failure_is_fail():
+    flow = OsakaFlow([])
+    flow._safe_depart_stream = lambda cfg, team_no, tag, **kwargs: iter_return(
+        (False, False))
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 安全出阵检查未通过"
+
+
+@pytest.mark.parametrize("message,status", [
+    ("[挖地] ⚠️ 刀装未满警告；已取消出阵并返回部队选择，本次跳过",
+     "⚠ 刀装未满，已取消出阵并跳过"),
+    ("[挖地] ⚠️ 刀装未满警告；没能安全取消整备，本次出阵停止",
+     "✗ 刀装未满，取消整备失败，出阵停止"),
+])
+def test_verdict_equip_warning_uses_daily_detail_status(message, status):
+    flow = OsakaFlow([])
+
+    def depart(cfg, team_no, tag, **kwargs):
+        yield message
+        return False, False
+
+    flow._safe_depart_stream = depart
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == status
+
+
+def test_verdict_departure_confirmation_missing_is_fail():
+    flow = OsakaFlow([])
+    flow._confirm_departure = lambda cfg: False
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没看到出阵二次确认"
+
+
+def test_verdict_update_recovery_failure_inside_patrol_is_fail():
+    flow = OsakaFlow([])
+    states = iter([False, None])
+    flow.recover_game_update_stream = lambda: iter_return(next(states))
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 更新恢复失败"
+
+
+def test_verdict_network_recovery_failure_inside_patrol_is_fail():
+    flow = OsakaFlow([])
+    flow.recover_network_stream = lambda: iter_return(None)
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 断网恢复失败"
+
+
+def test_verdict_update_recovery_relays_recursive_result():
+    flow = OsakaFlow([True])
+    # 外层启动、外层巡逻、递归层启动、递归层巡逻各消费一次更新恢复。
+    states = iter([False, True, False, False])
+    flow.recover_game_update_stream = lambda: iter_return(next(states))
+    verdict = run_verdict(flow, max_floors=1)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 目标层数完成"
+
+
+def test_verdict_goal_reached_is_green():
+    flow = OsakaFlow([True])
+    verdict = run_verdict(flow, max_floors=1)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 目标层数完成"
+
+
+def test_verdict_goal_return_failure_is_fail():
+    flow = OsakaFlow([True])
+    flow._return_home_from_march = lambda cfg: False
+    verdict = run_verdict(flow, max_floors=1)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 没能确认返回本丸"
+
+
+def test_verdict_expedition_takeover_is_green_and_reports_remaining():
+    flow = OsakaFlow([True])
+    flow._expedition_takeover_requested = lambda now=None: True
+    verdict = run_verdict(flow, max_floors=90)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 远征排班请求接管：安全收工"
+    assert flow._expedition_takeover_remaining == 89
+
+
+def test_verdict_stuck_floor_end_screen_is_fail():
+    flow = OsakaFlow([True] * 40)
+    flow.wait_march_result = None
+    flow.find_march_seq = []
+    verdict = run_verdict(flow, max_floors=90)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 层末结算页 30 秒没动静"
+
+
+def test_verdict_idle_watchdog_is_fail():
+    flow = OsakaFlow([])
+    verdict = run_verdict(flow)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 连续 300 次没有识别到阵形、行军或层末"
+
+
+@pytest.mark.parametrize("reason,status", [
+    ("policy_stop", "✓ 已达到停止条件，按设置收工"),
+    ("repair_stop", "✓ 手入已安排，按设置收工"),
+])
+def test_verdict_injury_policy_stop_keeps_legacy_green(reason, status):
+    flow = OsakaFlow([])
+
+    def depart(cfg, team_no, tag, **kwargs):
+        kwargs["departure_state"]["blocked_injury"] = "轻伤"
+        return iter_return((False, False))
+
+    def recover(agent, **kwargs):
+        yield "[挖地] 已达到停止条件，按设置不进行手入，收工"
+        return RecoveryOutcome(False, 3, reason,
+                               attempted=True, repaired=1, speedups=0)
+
+    flow._safe_depart_stream = depart
+    with patch("touken.flows.osaka.recover_injury_stream", recover):
+        verdict = run_verdict(flow, max_floors=3, injury_action="stop")
+    assert verdict.ok is True
+    assert verdict.status == status
+
+
+def test_verdict_maintenance_resume_relays_final_result():
+    flow = OsakaFlow([True, True])
+    facts = iter([
+        {"fatigue": None, "equipment": {"1": (True, True, True)}},
+        {"fatigue": None, "equipment": {"1": (False, True, True)}},
+        {"fatigue": None, "equipment": {"1": (True, True, True)}},
+    ])
+    flow._osaka_maintenance_facts = lambda team_no: next(facts)
+    flow._safe_depart_stream = lambda cfg, team_no, tag, **kwargs: iter_return(
+        (True, True))
+    flow._return_home_from_march = lambda cfg: True
+    verdict = run_verdict(flow, max_floors=2, auto_equip=True)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 目标层数完成"
+    assert flow._osaka_floors_total == 2
+
+
+def test_verdict_heavy_injury_warning_aborts():
+    flow = OsakaFlow([])
+    flow._deny_heavy_injury_warning = lambda cfg: True
+    with pytest.raises(FlowAborted, match="重伤警告已拦截"):
+        run_verdict(flow, max_floors=3)
 
 
 if __name__ == "__main__":

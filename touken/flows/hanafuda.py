@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 from ..device_adapter import roi_4to4
+from .report_judge import Verdict, _is_fail
 
 _DIFFICULTY_LABELS = {1: "易", 2: "普", 3: "难", 4: "超难"}
 
@@ -66,7 +67,7 @@ class HanafudaMixin:
         cfg = self.config.get("hanafuda", {})
         if not cfg:
             yield "[花札] 未配置秘宝之里活动"
-            return
+            return Verdict(False, "✗ 未配置秘宝之里活动")
 
         team_no = team_no if team_no is not None else cfg.get("team_no", 3)
         if difficulty is None:
@@ -88,13 +89,13 @@ class HanafudaMixin:
         card = cfg.get("difficulty_cards", {}).get(str(difficulty))
         if not card:
             yield f"[花札] 配置里没有难度{difficulty}的坐标"
-            return
+            return Verdict(False, f"✗ 配置里没有难度{difficulty}的坐标")
         label = _DIFFICULTY_LABELS.get(difficulty, str(difficulty))
 
         teams = self.config.get("team_select", {}).get("teams", {})
         if str(team_no) not in teams:
             yield f"[花札] 配置里没有部队{team_no}的坐标"
-            return
+            return Verdict(False, f"✗ 配置里没有部队{team_no}的坐标")
 
         # ========== 1. 导航到出阵 ==========
         yield "[花札] 正在导航到出阵…"
@@ -102,7 +103,7 @@ class HanafudaMixin:
             yield nav_msg
         if self.current_location != "出阵":
             yield "[花札] 到达出阵失败"
-            return
+            return Verdict(False, "✗ 到达出阵失败")
 
         # ========== 2. 进入活动界面 ==========
         entered = False
@@ -118,8 +119,10 @@ class HanafudaMixin:
             else:
                 time.sleep(1.0)
         if not entered:
+            # 旧口径：「进不去活动界面」不在翻车词表里，词表判绿（假绿存疑，
+            # 汇报待定夺）；本批照旧口径自报，不改色。
             yield "[花札] 进不去活动界面（秘宝之里过季了？）"
-            return
+            return Verdict(True)
         yield "[花札] 到达秘宝之里入口"
         self.set_progress("hanafuda")
 
@@ -128,6 +131,7 @@ class HanafudaMixin:
         runs_done = 0
         total_tama = 0
         team_record_saved = False
+        abort_status = None  # 红出口的自报状态；None = 正常收工
         while True:
             if max_runs > 0 and runs_done >= max_runs:
                 yield f"[花札] 已达最大圈数 {max_runs}，收工"
@@ -148,12 +152,27 @@ class HanafudaMixin:
                 rotate_captain_margin=rotate_captain_margin)
             if not entered:
                 yield "[花札] 没能进图，安全收工"
+                abort_status = "✗ 没能进图，安全收工"
                 break
 
-            ok = yield from self._watch_round_stream(cfg, debug_dir)
-            if not ok:
+            # 内层监控流还没迁 Verdict（不归本节点自报），这里把旧翻车词表接力
+            # 过来判色：断网没救回来等话术判红；重伤警告/断网回本丸/没进图/卡住
+            # 等话术不在词表里（假绿存疑，汇报待定夺），本批照旧口径自报，不改色。
+            watch_fail = False
+            watch_runner = self._watch_round_stream(cfg, debug_dir)
+            while True:
+                try:
+                    msg = next(watch_runner)
+                except StopIteration as stop:
+                    round_ok = stop.value
+                    break
+                yield msg
+                if not watch_fail and _is_fail(str(msg)):
+                    watch_fail = True
+            if not round_ok:
                 yield "[花札] 本圈异常，已停手；游戏画面你去看一眼"
-                return
+                return Verdict(not watch_fail,
+                               "✗ 本圈异常，已停手" if watch_fail else None)
 
             runs_done += 1
             tama_after = self._read_tama_total(cfg)
@@ -181,6 +200,9 @@ class HanafudaMixin:
                     yield f"[花札] ✓ 第 {runs_done} 圈收工（玉数没读出来，不碍事）"
 
         yield f"[花札] 收工，跑了 {runs_done} 圈，合计带回 {total_tama} 个玉"
+        if abort_status is not None:
+            return Verdict(False, abort_status)
+        return Verdict(True, f"✓ 跑了 {runs_done} 圈，合计带回 {total_tama} 个玉")
 
     # ---------- 内部：入场 → 地图 ----------
 

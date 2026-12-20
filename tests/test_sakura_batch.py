@@ -281,3 +281,149 @@ def test_fresh_setsword_response_supplies_serial_but_old_roster_does_not(tmp_pat
                 patch.object(youzu_log, 'parse_events', return_value=[event]), \
                 patch.object(youzu_log, '_event_epoch', return_value=timestamp):
             assert host._sakura_selected_serial(1) == expected
+
+
+# ========== Verdict 自报（成绩单治本 K5：认自报不认话术）==========
+
+def run_verdict(host, **kwargs):
+    from touken.flows.report_judge import Verdict
+    gen = host.sakura_stream(**kwargs)
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            verdict = stop.value
+            break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def test_verdict_batch_complete_is_green():
+    verdict = run_verdict(Batch(), sword_count=2)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 已完成 2 振，本次数量已达，收工"
+
+
+def test_verdict_no_candidate_is_green():
+    verdict = run_verdict(Batch(selections=(False,)), sword_count=2)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 没有可选的疲劳≤49刀剑，已完成 0 振，收工"
+
+
+def test_verdict_selection_unknown_is_red():
+    # 生产里换人 None（没核实出来）必伴随红色收尾消息（名单扫不到/返回未确认）
+    class UnknownBatch(Batch):
+        def _swap_tired_in(self, slot, threshold):
+            yield "[刷花·换人] 名单扫描达到上限，停止；未确认全本丸都已飘花"
+            return None
+
+    verdict = run_verdict(UnknownBatch())
+    assert verdict.ok is False
+    assert verdict.status is None
+
+
+def test_verdict_invalid_params_are_red():
+    verdict = run_verdict(Batch(), sword_count=0)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 本次刷花数量或圈数上限无效，停止"
+    verdict = run_verdict(Batch(), repair_threshold="invalid")
+    assert verdict.ok is False
+    assert verdict.status == "✗ 伤势停止条件无效，未清队"
+
+
+def test_verdict_takeover_is_green_by_wordtable():
+    # 口径：接管收工消息词表放行（工作流层另有接管强红兜底），
+    # 自报与词表迁移前颜色一致。
+    class TakeoverBatch(Batch):
+        def _expedition_takeover_requested(self):
+            return True
+
+    verdict = run_verdict(TakeoverBatch())
+    assert verdict.ok is True
+    assert verdict.status == "✓ 远征排班请求接管，不开新圈，安全收工"
+
+
+def test_verdict_pending_restore_is_green_by_wordtable(monkeypatch):
+    # 口径存疑守卫：「✗ 远征补花队伍尚未恢复」夹在 [刷花] 前缀后面，
+    # 现行的词表与「✗ 开头」判定都抓不到它（判绿），迁移保持原色；
+    # 若日后把该消息改红，这里会提醒同步自报。
+    from touken import expedition_sakura
+    monkeypatch.setattr(expedition_sakura, "pending_restore", lambda: True)
+    verdict = run_verdict(Batch())
+    assert verdict.ok is True
+    assert verdict.status is None
+
+
+def test_verdict_prepare_fail_is_red():
+    class PrepareFail(Batch):
+        def _prepare_sakura_team(self, team):
+            yield "[刷花] 目标部队未确认，停止"
+            return False
+
+    verdict = run_verdict(PrepareFail())
+    assert verdict.ok is False
+    assert verdict.status is None
+
+
+def test_verdict_swap_in_fatigue_not_confirmed_is_red():
+    verdict = run_verdict(Batch(fatigue=(50,)))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 换入后未确认疲劳≤49，停止"
+
+
+def test_verdict_team_not_solo_is_red():
+    host = Batch()
+    host.single = False
+    verdict = run_verdict(host)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未确认队伍只有队长一人，停止"
+
+
+def test_verdict_equip_fail_is_red():
+    class EquipFail(Batch):
+        def _auto_equip(self, slot):
+            yield "[刷花] 自动装备刀装按钮未确认，停止"
+            return False
+
+    verdict = run_verdict(EquipFail())
+    assert verdict.ok is False
+    assert verdict.status is None
+
+
+def test_verdict_round_stopped_is_red():
+    host = Batch()
+    host.round_ok = False
+    verdict = run_verdict(host)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 这圈未完成或被安全规矩拦下，停止刷花"
+
+
+def test_verdict_fatigue_unreadable_after_round_is_red():
+    verdict = run_verdict(Batch(fatigue=(49, None)))
+    assert verdict.ok is False
+    assert verdict.status == "✗ 打完一圈读不到疲劳，停止"
+
+
+def test_verdict_unequip_fail_is_red():
+    class UnequipFail(Batch):
+        def _sakura_unequip(self):
+            yield "[刷花] 全部卸装按钮未确认，停止"
+            return False
+
+    verdict = run_verdict(UnequipFail(fatigue=(49, 100)))
+    assert verdict.ok is False
+    assert verdict.status is None
+
+
+def test_verdict_round_limit_is_green_by_wordtable():
+    # 口径存疑守卫：「安全上限收工」当前词表判绿，迁移保持原色。
+    verdict = run_verdict(Batch(fatigue=(49, 80)), sword_count=2, max_rounds=1)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 已达安全上限收工，已完成 0 振"
+
+
+def test_verdict_repeated_serial_is_red():
+    verdict = run_verdict(Batch(fatigue=(49, 100, 49), serials=(1, 1)),
+                          sword_count=2)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 游戏记录显示这振本轮已完成，停止，未重复计数"

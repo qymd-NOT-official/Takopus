@@ -35,6 +35,7 @@ import time
 
 from .. import sword_db
 from ..device_adapter import roi_4to4, Point
+from .report_judge import Verdict, _equip_warning_status, _is_fail
 
 _TEAM_TAB = {1: (154, 91), 2: (274, 91), 3: (394, 91), 4: (516, 91), 5: (638, 91)}
 _ROW_CY = [160, 258, 357, 455, 553, 652]
@@ -95,55 +96,95 @@ class SakuraMixin:
                       target: int = 100, max_rounds: int = 40,
                       auto_swap: bool = True, swap_threshold: int = 50,
                       sword_count: int = 1, repair_threshold: str = "light"):
-        """全本丸轮刷：单人队长，疲劳≤49入选，100卸装换人。"""
+        """全本丸轮刷：单人队长，疲劳≤49入选，100卸装换人。
+
+        成绩单治本（K5）：消息原样透传，边透传边按翻车词表 + 刀装未满
+        专项判分累计全局口径，与跑圈对整条消息流的判法逐条对齐——内层
+        每个出口只自报 status 文案，红绿由这里按词表定，迁移前后一致。"""
+        equip_status = None
+        fail_smell = None
+        runner = self._sakura_stream_impl(
+            team_no=team_no, slot=slot, target=target,
+            max_rounds=max_rounds, auto_swap=auto_swap,
+            swap_threshold=swap_threshold, sword_count=sword_count,
+            repair_threshold=repair_threshold)
+        while True:
+            try:
+                msg = next(runner)
+            except StopIteration as stop:
+                status = stop.value
+                break
+            yield msg
+            equip_status = _equip_warning_status(msg, equip_status)
+            if fail_smell is None and (_is_fail(msg)
+                                       or str(msg).lstrip().startswith("✗")):
+                fail_smell = msg
+        if equip_status is not None:
+            # 刀装未满专项判分口径：⚠ 已取消出阵并跳过不算翻车，
+            # ✗ 取消整备失败才算翻车。
+            return Verdict(not equip_status.lstrip().startswith("✗"),
+                           equip_status)
+        ok = fail_smell is None
+        if ok != bool(str(status or "").lstrip().startswith("✓")):
+            status = None  # 自报 status 与全局判分冲突时以词表为准，✓/✗ 交给调用方
+        return Verdict(ok, status)
+
+    def _sakura_stream_impl(self, team_no: int = 5, slot: int = 1,
+                            target: int = 100, max_rounds: int = 40,
+                            auto_swap: bool = True, swap_threshold: int = 50,
+                            sword_count: int = 1,
+                            repair_threshold: str = "light"):
+        """刷花循环本体：消息文案一字不改，每个出口 return 成绩单 status
+        （None 表示不指定，✓/✗ 由外层按翻车词表定）。"""
         if team_no not in _TEAM_TAB or slot != 1:
             yield "[刷花] 请指定部队1-5的队长位，单人刷花不支持其他位置"
-            return
+            return None
         if not 1 <= sword_count <= 1000 or max_rounds < 1:
             yield "[刷花] 本次刷花数量或圈数上限无效，停止"
-            return
+            return "✗ 本次刷花数量或圈数上限无效，停止"
         if repair_threshold not in ('light', 'medium', 'heavy'):
             yield "[刷花] 伤势停止条件无效，未清队"
-            return
+            return "✗ 伤势停止条件无效，未清队"
         self._sakura_active_team = team_no
         target, swap_threshold = 100, 50
         from ..expedition_sakura import pending_restore
         if pending_restore():
             yield '[刷花] ✗ 远征补花队伍尚未恢复，请先执行远征管理恢复队伍'
-            return
+            return None
         yield f"[刷花] 部队{team_no}，本次最多刷 {sword_count} 振，只选上锁、等级>1、疲劳≤49的刀"
         if not (yield from self._prepare_sakura_team(team_no)):
-            return
+            return None
         completed = 0
         completed_serials = set()
         for index in range(sword_count):
             if self._expedition_takeover_requested():
                 yield "[刷花] 🚩 远征排班请求接管：不开新圈，安全收工"
-                return
+                return "✓ 远征排班请求接管，不开新圈，安全收工"
             selected = yield from self._swap_tired_in(1, 50)
             if selected is not True:
                 if selected is False:
                     yield f"[刷花] 没有可选的疲劳≤49刀剑，已完成 {completed} 振，收工"
-                return
+                    return f"✓ 没有可选的疲劳≤49刀剑，已完成 {completed} 振，收工"
+                return None
             fatigue = yield from self._check_fatigue(team_no, 1, in_place=True)
             if fatigue is None or not 0 <= fatigue <= 49:
                 yield "[刷花] 换入后未确认疲劳≤49，停止"
-                return
+                return "✗ 换入后未确认疲劳≤49，停止"
             slots = self._read_team_page()
             if (len(slots) != 6 or slots[0]['slot_status'] != 'occupied'
                     or any(row['slot_status'] != 'empty' for row in slots[1:])):
                 yield "[刷花] 未确认队伍只有队长一人，停止"
-                return
+                return "✗ 未确认队伍只有队长一人，停止"
             serial = self._sakura_selected_serial(team_no)
             if serial is not None and serial in completed_serials:
                 yield "[刷花] 游戏记录显示这振本轮已完成，停止，未重复计数"
-                return
+                return "✗ 游戏记录显示这振本轮已完成，停止，未重复计数"
             if not (yield from self._auto_equip(1)):
-                return
+                return None
             for rd in range(1, max_rounds + 1):
                 if self._expedition_takeover_requested():
                     yield "[刷花] 🚩 远征排班请求接管：不开新圈，安全收工"
-                    return
+                    return "✓ 远征排班请求接管，不开新圈，安全收工"
                 yield f"[刷花] 第 {index + 1}/{sword_count} 振，第 {rd} 圈（疲劳 {fatigue}/100）"
                 round_done = stop = False
                 for msg in self.sortie_stream(chapter=1, map_no=1, team_no=team_no,
@@ -157,14 +198,14 @@ class SakuraMixin:
                     stop |= any(word in msg for word in ("绝不出阵", "强制停", "行军中断"))
                 if stop or not round_done:
                     yield "[刷花] 这圈未完成或被安全规矩拦下，停止刷花"
-                    return
+                    return "✗ 这圈未完成或被安全规矩拦下，停止刷花"
                 fatigue = yield from self._check_fatigue(team_no, 1)
                 if fatigue is None or not 0 <= fatigue <= 100:
                     yield "[刷花] 打完一圈读不到疲劳，停止"
-                    return
+                    return "✗ 打完一圈读不到疲劳，停止"
                 if fatigue >= 100:
                     if not (yield from self._sakura_unequip()):
-                        return
+                        return None
                     if serial is not None:
                         completed_serials.add(serial)
                     completed += 1
@@ -172,8 +213,9 @@ class SakuraMixin:
                     break
             else:
                 yield f"[刷花] 这振刷了 {max_rounds} 圈还没到100，已完成 {completed} 振，安全上限收工"
-                return
+                return f"✓ 已达安全上限收工，已完成 {completed} 振"
         yield f"[刷花] 已完成 {completed} 振，本次数量已达，收工"
+        return f"✓ 已完成 {completed} 振，本次数量已达，收工"
 
     def _sakura_selected_serial(self, team_no):
         """只用本次换人之后的客户端部队响应辅助去重，旧名单不冒充现场。"""

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -484,6 +484,160 @@ class SnapshotStreamTests(unittest.TestCase):
             list(flow.naihanka_snapshot_stream())
             state = json.loads((Path(td) / "naihanka.json").read_text("utf-8"))
             self.assertEqual(state["cultivation_evidence"]["24:1"]["生存"], 56)
+
+
+# ========== Verdict 自报（成绩单治本：认自报不认话术）==========
+
+def run_verdict_collect(stream):
+    from touken.flows.report_judge import Verdict
+    messages = []
+    while True:
+        try:
+            messages.append(next(stream))
+        except StopIteration as stop:
+            verdict = stop.value
+            break
+    assert isinstance(verdict, Verdict)
+    return messages, verdict
+
+
+class _StreamHost(NaihankaMixin):
+    """naihanka_stream/skip_dialogue_stream 判定测试的最小宿主。"""
+
+    def __init__(self, location="内番", match=None):
+        self.config = {"naihanka": {
+            "running_marker": {"template": "内番中.png"},
+            "ui_title": {"template": "ui内番.png"},
+            "cancel_button": {"template": "通用_取消.png"},
+            "start_button": {"template": "开始.png"},
+            "confirm_button": {"template": "确定.png"},
+            "skip_tap": [993, 690],
+        }}
+        self.current_location = location
+        plan = match or {}
+        self.device = Mock()
+        self.device.template_match.side_effect = (
+            lambda template, *args, **kwargs: plan.get(template))
+        self.device.ocr.return_value = None
+        self.navigate_to_stream = lambda target: iter(())
+        self.naihanka_observe_stream = lambda: iter(())
+        self.naihanka_snapshot_stream = lambda: iter(())
+        self._click_point = Mock()
+
+
+class NaihankaVerdictTests(unittest.TestCase):
+    def test_unconfigured_is_red(self):
+        host = _StreamHost()
+        host.config = {}
+        _messages, verdict = run_verdict_collect(host.naihanka_stream())
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 未配置内番")
+
+    def test_navigation_failure_is_red(self):
+        host = _StreamHost(location="本丸")
+        with patch("touken.flows.naihanka.time.sleep"):
+            _messages, verdict = run_verdict_collect(host.naihanka_stream())
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 到达内番失败")
+
+    def test_already_running_by_game_data_is_green(self):
+        host = _StreamHost(match={"内番中.png": None})
+        with patch("touken.flows.naihanka.time.sleep"), \
+                patch("touken.flows.naihanka.available_events", return_value=[]), \
+                patch("touken.flows.naihanka.duty_state",
+                      return_value={"running": True}):
+            messages, verdict = run_verdict_collect(host.naihanka_stream())
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 已经在内番中")
+        self.assertTrue(any("已经在内番中" in m for m in messages))
+        host.device.click.assert_not_called()
+
+    def test_already_running_by_marker_is_green(self):
+        host = _StreamHost(match={"内番中.png": Point(1, 1)})
+        with patch("touken.flows.naihanka.time.sleep"), \
+                patch("touken.flows.naihanka.available_events", return_value=[]), \
+                patch("touken.flows.naihanka.duty_state", return_value=None):
+            _messages, verdict = run_verdict_collect(host.naihanka_stream())
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 已经在内番中（画面标记）")
+
+    def test_no_start_button_no_marker_is_red(self):
+        host = _StreamHost(match={})
+        with patch("touken.flows.naihanka.time.sleep"), \
+                patch("touken.flows.naihanka.available_events", return_value=[]), \
+                patch("touken.flows.naihanka.duty_state", return_value=None):
+            messages, verdict = run_verdict_collect(host.naihanka_stream())
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 既没看到内番开始按钮也没看到内番中标记")
+        self.assertTrue(any("画面不对劲，停" in m for m in messages))
+
+    def test_confirm_popup_missing_is_red(self):
+        host = _StreamHost(match={"开始.png": Point(1, 1)})
+        with patch("touken.flows.naihanka.time.sleep"), \
+                patch("touken.flows.naihanka.available_events", return_value=[]), \
+                patch("touken.flows.naihanka.duty_state", return_value=None):
+            messages, verdict = run_verdict_collect(host.naihanka_stream())
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 二次确认弹窗没出现")
+        self.assertTrue(any("二次确认弹窗没出现" in m for m in messages))
+
+    def test_start_success_relays_skip_dialogue_verdict(self):
+        host = _StreamHost(match={"开始.png": Point(1, 1),
+                                  "确定.png": Point(1, 1),
+                                  "ui内番.png": Point(1, 1)})
+        clock = iter(range(1000))
+        with patch("touken.flows.naihanka.time.sleep"), \
+                patch("touken.flows.naihanka.time.time", lambda: next(clock)), \
+                patch("touken.flows.naihanka.available_events", return_value=[]), \
+                patch("touken.flows.naihanka.begin_operation", return_value=None), \
+                patch("touken.flows.naihanka.duty_state", side_effect=[None,
+                                                                       {"running": True}]):
+            messages, verdict = run_verdict_collect(host.naihanka_stream())
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 内番开始成功")
+        self.assertTrue(any("内番开始成功" in m for m in messages))
+
+
+class SkipDialogueVerdictTests(unittest.TestCase):
+    def test_game_rejects_start_is_red(self):
+        host = _StreamHost()
+        host._duty_boundary = {"result_at": 1000}
+        with patch("touken.flows.naihanka.time.sleep"), \
+                patch("touken.flows.naihanka.available_events", return_value=[]), \
+                patch("touken.flows.naihanka.confirm_operation", return_value=False):
+            messages, verdict = run_verdict_collect(host.skip_dialogue_stream())
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 游戏拒绝本次内番开始")
+        self.assertTrue(any("游戏拒绝本次内番开始" in m for m in messages))
+
+    def test_timeout_with_running_is_green_by_wordlist(self):
+        # 「内番已开始；对话页面暂未回到内番页」不在翻车词表（旧口径绿），
+        # 照旧报绿、status 如实标注——语义偏黄，口径存疑已记入汇报
+        host = _StreamHost(match={"ui内番.png": Point(1, 1)})
+        host._duty_boundary = {"result_at": 1000}
+        with tempfile.TemporaryDirectory() as td, \
+                patch("touken.flows.naihanka.STATUS_DIR", Path(td)), \
+                patch("touken.flows.naihanka.time.sleep"), \
+                patch("touken.flows.naihanka.time.time", lambda: 1000), \
+                patch("touken.flows.naihanka.available_events", return_value=[]), \
+                patch("touken.flows.naihanka.confirm_operation", return_value=True), \
+                patch("touken.flows.naihanka.duty_state",
+                      return_value={"running": True}):
+            messages, verdict = run_verdict_collect(host.skip_dialogue_stream())
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 内番已开始（对话页面暂未回内番页）")
+        self.assertTrue(any("请检查画面" in m for m in messages))
+
+    def test_timeout_without_running_is_red(self):
+        host = _StreamHost(match={"ui内番.png": Point(1, 1)})
+        with patch("touken.flows.naihanka.time.sleep"), \
+                patch("touken.flows.naihanka.time.time", lambda: 1000), \
+                patch("touken.flows.naihanka.available_events", return_value=[]), \
+                patch("touken.flows.naihanka.duty_state", return_value=None):
+            messages, verdict = run_verdict_collect(host.skip_dialogue_stream())
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 跳动画超时还没看到内番中")
+        self.assertTrue(any("你去看看卡哪了" in m for m in messages))
 
 
 if __name__ == "__main__":

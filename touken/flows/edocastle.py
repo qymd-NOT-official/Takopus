@@ -26,6 +26,7 @@ from pathlib import Path
 from ..edo_route import EDOCASTLE_TOUR, decide_next, load_archive
 from ..flow_control import FlowAborted
 from ..device_adapter import roi_4to4
+from .report_judge import Verdict, _is_fail
 
 
 # 2026-10-31 DeviceAdapter 显存运行帧 auto-details.png，江户城专属四项。
@@ -74,7 +75,7 @@ class EdocastleMixin:
         cfg = self.config.get("edocastle", {})
         if not cfg:
             yield "[江户城] 未配置江户城潜入调查"
-            return
+            return Verdict(False, "✗ 未配置江户城潜入调查")
 
         team_no = team_no if team_no is not None else cfg.get("team_no", 3)
         if use_koban_refill is None:
@@ -91,14 +92,14 @@ class EdocastleMixin:
         teams = self.config.get("team_select", {}).get("teams", {})
         if str(team_no) not in teams:
             yield f"[江户城] 配置里没有部队{team_no}的坐标"
-            return
+            return Verdict(False, f"✗ 配置里没有部队{team_no}的坐标")
 
         archive = {}
         if not auto_march:
             archive_path = cfg.get("map_archive")
             if not archive_path:
                 yield "[江户城] 未配置地图档案路径"
-                return
+                return Verdict(False, "✗ 未配置地图档案路径")
             archive_path = Path(archive_path)
             if not archive_path.is_absolute():
                 # 地图档案是程序资源（跟模板图一样捆在 bundle 里），
@@ -109,7 +110,7 @@ class EdocastleMixin:
                 archive = load_archive(archive_path)
             except Exception as exc:
                 yield f"[江户城] 加载地图档案失败：{exc}"
-                return
+                return Verdict(False, "✗ 加载地图档案失败")
 
         tour = cfg.get("tour", EDOCASTLE_TOUR)
         boss = archive.get("boss", 2)
@@ -128,15 +129,34 @@ class EdocastleMixin:
 
         self._preserve_game_scene = False
         if not (yield from self._open_edocastle_entry(cfg)):
-            return
+            # 出口话术「到达出阵失败」「进不去活动界面，停」词表都判红。
+            return Verdict(False, "✗ 没能进入江户城活动界面")
         self.set_progress("edocastle")
 
         # ========== 3. 主循环：一圈一圈跑 ==========
         runs_done = 0
         total_keys = 0
         team_record_saved = False
+        abort_status = None  # 红出口的自报状态；None = 正常收工
         yield ("[江户城] 本次使用游戏自动行军，脚本观察行军与结算"
                if auto_march else "[江户城] 本次使用脚本巡游")
+
+        def relay(stream):
+            """透传内层流消息，并把旧翻车词表接力判色累计进 round_fail。
+
+            内层巡游/撤退流还没迁 Verdict（不归本节点自报）；本批照旧口径
+            接力判色，迁完内层后本函数可换回裸 yield from。
+            """
+            nonlocal round_fail
+            while True:
+                try:
+                    msg = next(stream)
+                except StopIteration as stop:
+                    return stop.value
+                yield msg
+                if not round_fail and _is_fail(str(msg)):
+                    round_fail = True
+
         while True:
             if max_runs > 0 and runs_done >= max_runs:
                 yield f"[江户城] 已达最大圈数 {max_runs}，收工"
@@ -148,7 +168,7 @@ class EdocastleMixin:
 
             if self.current_location == "本丸":
                 if not (yield from self._open_edocastle_entry(cfg)):
-                    return
+                    return Verdict(False, "✗ 没能重开江户城入口")
 
             self._edocastle_settlement = None
             # 读入场屏钥匙总数（本圈 before）
@@ -176,20 +196,22 @@ class EdocastleMixin:
                 yield "[江户城] 没能进地图，安全收工"
                 if auto_march:
                     self._abort_edocastle_scene("江户城自动行军出发未确认，保留现场")
+                abort_status = "✗ 没能进地图，安全收工"
                 break
 
             # ========== 4. 地图巡游 ==========
+            round_fail = False  # 本圈段内有没有翻车话术（relay 接力累计）
             if auto_march:
                 run_keys, ok = yield from self._watch_edocastle_auto_march(cfg)
                 if not ok:
                     yield "[江户城] 自动行军未确认完成，停止任务，请手动查看游戏"
                     self._abort_edocastle_scene("江户城自动行军结果未确认，保留现场")
             else:
-                run_keys, ok = yield from self._map_run_stream(
+                run_keys, ok = yield from relay(self._map_run_stream(
                     cfg, archive, tour, boss, skip_point,
                     formation_mode, formation,
                     debug_dir,
-                )
+                ))
 
             # 无论正常结算还是败北/意外回城，都先尝试回到入场屏记账
             if not ok:
@@ -197,7 +219,7 @@ class EdocastleMixin:
                 recovered = False
                 if self._in_map(cfg):
                     yield "[江户城] 还站在地图里，走「返回本丸」撤退"
-                    recovered = yield from self._bail_out_stream(cfg)
+                    recovered = yield from relay(self._bail_out_stream(cfg))
                 elif self._formation_mode_state() is not None:
                     # 卡在阵型选择页：战斗里没有撤退按钮，只能打完再走撤退。
                     # 这会页面早过了进场动画，再试一次选阵型通常能成。
@@ -206,7 +228,7 @@ class EdocastleMixin:
                             cfg, formation_mode,
                             formation, skip_point):
                         if self._wait_map_landmark(cfg, timeout_s=30):
-                            recovered = yield from self._bail_out_stream(cfg)
+                            recovered = yield from relay(self._bail_out_stream(cfg))
                         else:
                             yield "[江户城] 战斗打完没回到地图，停"
                     else:
@@ -220,7 +242,12 @@ class EdocastleMixin:
                     # 安全区盲点（2026-09-09：盲点把撤退点击全打进了战斗
                     # 结算页，还谎报「已回城」）。
                     yield "[江户城] 本圈收不回已知状态，已停手，请手动看一眼游戏"
-                    return
+                    # 旧口径：巡游/撤退话术带翻车词判红；「点完节点认不出现场」
+                    # 「收不回已知状态」等不在词表里（假绿存疑，汇报待定夺），
+                    # 本批照旧口径自报，不改色。
+                    return Verdict(not round_fail,
+                                   "✗ 本圈收不回已知状态，已停手"
+                                   if round_fail else None)
 
             self._preserve_game_scene = True
             settlement = getattr(self, '_edocastle_settlement', None)
@@ -283,6 +310,10 @@ class EdocastleMixin:
         yield (
             f"[江户城] 收工，跑了 {runs_done} 圈，已确认带回 {total_keys} 把钥匙"
         )
+        if abort_status is not None:
+            return Verdict(False, abort_status)
+        return Verdict(True,
+                       f"✓ 跑了 {runs_done} 圈，已确认带回 {total_keys} 把钥匙")
 
     def _open_edocastle_entry(self, cfg):
         """打开江户城入口；新结算先回本丸，下一圈仍从相同入口重新验收。"""

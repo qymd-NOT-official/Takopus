@@ -27,6 +27,7 @@ from ..runtime_paths import STATUS_DIR
 
 from ..device_adapter import roi_4to4, Point
 from .. import sword_db
+from .report_judge import Verdict
 
 _SLOT_CY = [205, 345, 475]
 _ROW_TOP = 147
@@ -44,6 +45,22 @@ _FLAGS_PATH = _STATUS_DIR / "daily_flags.json"
 # 点火配方四资源的名称（顺序固定，对应配置 forge.recipe 的四个数）
 _FORGE_RES = ("木炭", "玉钢", "冷却材", "砥石")
 _DEFAULT_RECIPE = [700, 700, 700, 700]
+
+
+def _relay_last(gen):
+    """接力内层生成器：消息原样透传，返回 (内层 return 值, 末条消息)。
+
+    内层各出口话术不同（比如限锻活动核对的两句 ✗），自报 status 要沿用它
+    自己刚说出的那一句，不能只凭 return 值猜。
+    """
+    tail = None
+    while True:
+        try:
+            tail = next(gen)
+        except StopIteration as stop:
+            return stop.value, tail
+        yield tail
+
 # 选中一把刀后，首行切成四资源收益预览；这些 ROI 来自
 # DeviceAdapter.screenshot(force=True) 的 1280×720 MuMu 同源运行帧。
 _DISMANTLE_RESOURCE_ROIS = (
@@ -145,14 +162,18 @@ class SmithMixin:
             yield nav_msg
         if self.current_location != "锻刀":
             yield "[锻刀] 到达锻刀失败"
-            return
+            return Verdict(False, "✗ 到达锻刀失败")
         time.sleep(1.0)
 
-        if event_recipe and not (yield from self._check_event_available(10 if ten else 1)):
-            return
+        if event_recipe:
+            available, why = yield from _relay_last(
+                self._check_event_available(10 if ten else 1))
+            if not available:
+                return Verdict(False, why.removeprefix("[锻刀] "))
         forged = 0
         handled = set()
         slot_durations = {}  # 炉号 → 点火时的倒计时文本（本轮点火的才有；跨轮收的炉时长在昨天的 forge.started 里）
+        fail_status = None   # 出错收工的自报红句；None = 正常收工
         # 三座炉可能都需要腾位后再收。
         for _ in range(times + 2 * len(_SLOT_CY)):
             if forged >= times:
@@ -168,14 +189,18 @@ class SmithMixin:
                 collected, sword = self._collect_slot(cy)
                 if collected is None:
                     yield "[锻刀] ✗ 未确认收炉结果，停止后续操作"
+                    fail_status = "✗ 未确认收炉结果，停止后续操作"
                     break
                 if not collected:
                     # 已完成的炉可能来自其他任务，不按当前所选模式猜需要腾几格。
                     if capacity_action not in ("dismantle", "sugar") or cy in handled:
                         yield "[锻刀] ✗ 刀位不足，停止收炉"
+                        fail_status = "✗ 刀位不足，停止收炉"
                         break
                     handled.add(cy)
                     if not (yield from self._ensure_forge_capacity(1, capacity_action)):
+                        # 腾位失败的各句话术（读不出来/收摊/回不到）不在翻车词表，
+                        # 旧成绩单此处即绿——自报沿用同口径，不另设红句
                         break
                 else:
                     if sword:
@@ -197,6 +222,7 @@ class SmithMixin:
                     counts = self._read_sidebar_counts()
                     if (counts.get("委托符") or 0) < 9:
                         yield "[锻刀] ✗ 未确认有 9 张委托符，停止十连"
+                        fail_status = "✗ 未确认有 9 张委托符，停止十连"
                         break
                 if self._start_forge(cy, recipe, ten=ten, event_recipe=event_recipe):
                     forged += 1
@@ -233,6 +259,7 @@ class SmithMixin:
                             pass
                 else:
                     yield "[锻刀] ✗ 未确认配方、加速符状态或点火结果，停止且不补点"
+                    fail_status = "✗ 未确认配方、加速符状态或点火结果，停止且不补点"
                     break
                 continue
 
@@ -241,6 +268,9 @@ class SmithMixin:
         # 拍歪了也不耽误正事：顶栏数字不够 4 个 _capture_inventory 自己会吱声。
         for msg in self._capture_inventory(phase="forge"):
             yield msg
+        if fail_status is not None:
+            return Verdict(False, fail_status)
+        return Verdict(True, f"✓ 收工：点了 {forged} 炉")
 
     def _scan_slots(self):
         """扫三炉状态，返回 (状态, y心)。优先收完成，其次点空闲。
@@ -663,7 +693,7 @@ class SmithMixin:
         recipe = self._forge_recipe(recipe)
         if batch_size not in (1, 10) or not 1 <= int(total) <= 200:
             yield "[限锻] ✗ 锻刀数量无效"
-            return
+            return Verdict(False, "✗ 锻刀数量无效")
         batches = (int(total) + batch_size - 1) // batch_size
         tickets = 9 if batch_size == 10 else 1
         mode = "十连" if batch_size == 10 else "单锻"
@@ -685,35 +715,46 @@ class SmithMixin:
             yield nav_msg
         if self.current_location != "锻刀":
             yield "[限锻] ✗ 到达锻刀失败"
-            return
+            return Verdict(False, "✗ 到达锻刀失败")
         time.sleep(1.0)
 
         # 加速符不可再生：开跑前核库存，读不出来宁可不跑
         counts = self._read_sidebar_counts()
         if counts.get("委托符") is None or counts.get("加速符") is None:
             yield "[限锻] ✗ 库存读不出来（委托符/加速符），不敢动手"
-            return
+            # 话术不在翻车词表（「读不出来」「不敢动手」均不判红），旧成绩单
+            # 此处即绿——自报沿用同口径；要改红属判分口径调整，另案处理
+            return Verdict(True)
         yield (f"[限锻] 库存：委托符 {counts['委托符']}、加速符 {counts['加速符']}")
         if counts["委托符"] < tickets * batches or counts["加速符"] < batch_size * batches:
             yield (f"[限锻] ✗ 库存不够：需要委托符 {tickets * batches}、加速符 "
                    f"{batch_size * batches}，差得远呢，收摊")
-            return
+            # 同上：「库存不够」「收摊」不在翻车词表，旧成绩单此处即绿
+            return Verdict(True)
 
-        if event_recipe and not (yield from self._check_event_available(batch_size)):
-            return
+        if event_recipe:
+            available, why = yield from _relay_last(
+                self._check_event_available(batch_size))
+            if not available:
+                return Verdict(False, why.removeprefix("[锻刀] "))
         done = 0
         got = []           # 出货名单（认出来的才进，认不出不耽误锻）
         hit_names = []
+        fail_status = None  # 出错收工的自报红句；None = 正常/词表不判红的收工
 
         for batch in range(batches):
             cap = yield from self._ensure_forge_capacity(batch_size, capacity_action)
             if not cap:
+                # 腾位失败的各句话术（读不出来/收摊/回不到）不在翻车词表，
+                # 旧成绩单此处即绿——自报沿用同口径，不另设红句
                 break
             if not self._enter_fast_forge(batch_size):
                 yield "[限锻] ✗ 没有确认空闲炉和锻刀方式（炉子都在烧？），收摊"
+                # 这句带 ✗ 但「没有确认」「收摊」都不在翻车词表，旧成绩单即绿
                 break
             if not self._prepare_forge(recipe, event_recipe, True, batch_size):
                 yield "[限锻] ✗ 未确认配方或加速符设置，停止点火"
+                fail_status = "✗ 未确认配方或加速符设置，停止点火"
                 yield from self._leave_tenren(0, [])
                 break
 
@@ -724,6 +765,7 @@ class SmithMixin:
             boundary = begin_operation(self.device)
             if event_recipe and not self._event_confirmed():
                 yield "[限锻] ✗ 点火前限锻配方状态已变化，停止点火"
+                fail_status = "✗ 点火前限锻配方状态已变化，停止点火"
                 break
             boundary["forge_count"] = batch_size
             for msg in self._fast_batch(cap, out, batch_size):
@@ -753,6 +795,8 @@ class SmithMixin:
                         yield from self._leave_tenren(0, [])
                     yield ("[限锻] ✗ 无法确认这一发是否点成，已停手；"
                            "请看游戏现场和库存，绝不自动补点")
+                    fail_status = ("✗ 无法确认这一发是否点成，已停手；"
+                                   "请看游戏现场和库存，绝不自动补点")
                     break
             if not left_status:
                 pending = 0 if out["board_seen"] else 1
@@ -786,6 +830,7 @@ class SmithMixin:
                     self._emit_forge_costs(event_id, recipe, speedup=True)
             if batch_size == 1 and len(swords) != 1 and watch_raw and stop_on_hit:
                 yield "[限锻] ✗ 未认出单锻结果，停止后续批次，请核对刀帐"
+                fail_status = "✗ 未认出单锻结果，停止后续批次，请核对刀帐"
                 break
             hits = [s for s in swords if self._watch_name_hit(s, watch_ids, watch_raw)]
             if hits:
@@ -804,13 +849,18 @@ class SmithMixin:
                     break
             if not left_status:
                 yield "[限锻] ✗ 这一发完成了，但没能安全回到锻刀状况，停止后续批次"
+                fail_status = "✗ 这一发完成了，但没能安全回到锻刀状况，停止后续批次"
                 break
 
         names = "、".join(f"【{s}】" for s in hit_names)
-        yield (f"[限锻] 收工：锻了 {done * batch_size} 把（{done} 发{mode}），"
-               f"认出 {len(got)} 把" + (f"，目标命中 {names}" if hit_names else ""))
+        summary = (f"锻了 {done * batch_size} 把（{done} 发{mode}），认出 {len(got)} 把"
+                   + (f"，目标命中 {names}" if hit_names else ""))
+        yield f"[限锻] 收工：{summary}"
         for msg in self._capture_inventory(phase="forge"):
             yield msg
+        if fail_status is not None:
+            return Verdict(False, fail_status)
+        return Verdict(True, f"✓ 收工：{summary}")
 
     @staticmethod
     def _resolve_watch_names(watch_names):
@@ -1084,7 +1134,7 @@ class SmithMixin:
                 yield nav_msg
             if self.current_location != "锻刀":
                 yield "[刀解] 到达锻刀失败"
-                return
+                return Verdict(False, "✗ 到达锻刀失败")
             time.sleep(1.0)
 
         # 切到刀解标签
@@ -1093,7 +1143,7 @@ class SmithMixin:
         self.device.screenshot(force=True)
         if not self.device.ocr("刀解选择", roi_4to4(450, 45, 830, 110)):
             yield "[刀解] 没进到刀解选择界面，放弃"
-            return
+            return Verdict(False, "✗ 没进到刀解选择界面，放弃")
 
         dismantled = 0
         for page in range(8):  # 翻页安全上限
@@ -1110,7 +1160,7 @@ class SmithMixin:
             yield f"[刀解] 选中白名单: {name}"
             if dry_run:
                 yield "[刀解] （演习模式：不点确认）"
-                return
+                return Verdict(True, f"✓ 演习模式：选中白名单 {name}，未真解")
 
             self.device.click(Point(1046, cy))  # 该行选择
             time.sleep(1.5)
@@ -1120,7 +1170,7 @@ class SmithMixin:
             self.device.screenshot(force=True)
             if not self.device.ocr("是否确认", roi_4to4(350, 100, 930, 160)):
                 yield "[刀解] 确认弹窗没出现，放弃"
-                return
+                return Verdict(False, "✗ 确认弹窗没出现，放弃")
             from ..game_state import begin_operation, confirm_operation
             boundary = begin_operation(self.device)
             self.device.click(Point(785, 630))  # 确认
@@ -1128,7 +1178,7 @@ class SmithMixin:
             outcome = confirm_operation(self.device, boundary, "dismantle")
             if outcome is not True:
                 yield "[刀解] 未确认刀解结果，本次停止，不再重复消耗刀剑" if outcome is None else "[刀解] 游戏拒绝本次刀解，本次停止"
-                return
+                return Verdict(False, "✗ 未确认刀解结果，本次停止，不再重复消耗刀剑" if outcome is None else "✗ 游戏拒绝本次刀解，本次停止")
             dismantled += len(boundary.get("serial_ids", [None]))
             _mark_dismantled_today()
             if hasattr(self, "record_event"):
@@ -1139,10 +1189,12 @@ class SmithMixin:
                 self._emit_dismantle_resources(resource_preview, completed_id)
             yield f"[刀解] 分解完成: {name}（{dismantled}/{max_dismantle}）"
             if dismantled >= max_dismantle:
-                return
+                return Verdict(True, f"✓ 分解完成 {dismantled} 把")
             # 列表顶上来了，重扫（不翻页）
 
-        yield f"[刀解] 收工：解了 {dismantled} 把" + ("（没找到够的白名单）" if dismantled < max_dismantle else "")
+        tail = f"解了 {dismantled} 把" + ("（没找到够的白名单）" if dismantled < max_dismantle else "")
+        yield f"[刀解] 收工：{tail}"
+        return Verdict(False, f"✗ 收工：{tail}")
 
     def _read_dismantle_resources(self):
         """读取选中刀后首行的四资源收益预览；读不出的位置保留 None。"""

@@ -702,7 +702,7 @@ def _build_raid(agent, config_path, params):
     if team_no is None:
         return
     runs = _run_count(params, 3, "rounds")
-    yield from agent.raid_stream(
+    return (yield from agent.raid_stream(
         max_rounds=runs,
         team_no=team_no,
         difficulty_no=_i(params, "map_no", 4),
@@ -710,7 +710,7 @@ def _build_raid(agent, config_path, params):
         max_buys=runs,
         auto_march=_bool(params.get("auto_march", True)),
         rotate_captain=_bool(params.get("rotate_captain", False)),
-        rotate_captain_margin=_i(params, "rotate_captain_margin", 10))
+        rotate_captain_margin=_i(params, "rotate_captain_margin", 10)))
 
 
 def _build_pumpkin(agent, config_path, params):
@@ -720,14 +720,14 @@ def _build_pumpkin(agent, config_path, params):
     difficulty = _i(params, "difficulty", 0)
     watch = _sword_names(params.get("watch"))
     runs = _run_count(params, 4, "max_skips")
-    yield from agent.pumpkin_stream(
+    return (yield from agent.pumpkin_stream(
         team_no=team_no,
         difficulty=difficulty or None,
         watch_names=watch or None,
         max_skips=runs,
         # 南瓜新版的更新令牌购买确认后不会刷新数量、也不会自动关闭弹窗。
         # 前端先保留占位，流程端始终禁用，避免误消费小判后卡死。
-        auto_refill=False)
+        auto_refill=False))
 
 
 def _build_edocastle(agent, config_path, params):
@@ -737,13 +737,13 @@ def _build_edocastle(agent, config_path, params):
     refill = _bool(params.get("use_koban_refill", False))
     runs = _positive_run_count(
         params, 6, "max_runs", "refill_run_limit")
-    yield from agent.edocastle_stream(
+    return (yield from agent.edocastle_stream(
         team_no=team_no,
         auto_march=_bool(params.get("auto_march", True)),
         use_koban_refill=refill,
         max_runs=runs,
         formation_mode=params.get("formation_mode") or "manual",
-        formation=params.get("formation") or "鱼鳞阵")
+        formation=params.get("formation") or "鱼鳞阵"))
 
 
 def _build_hanafuda(agent, config_path, params):
@@ -753,28 +753,27 @@ def _build_hanafuda(agent, config_path, params):
     refill = _bool(params.get("use_koban_refill", False))
     runs = _positive_run_count(
         params, 6, "max_runs", "refill_run_limit")
-    yield from agent.hanafuda_stream(
+    return (yield from agent.hanafuda_stream(
         team_no=team_no,
         difficulty=_i(params, "difficulty", 4),
         max_runs=runs,
         auto_refill=refill,
         rotate_captain=_bool(params.get("rotate_captain", False)),
-        rotate_captain_margin=_i(params, "rotate_captain_margin", 10))
+        rotate_captain_margin=_i(params, "rotate_captain_margin", 10)))
 
 
 def _build_sortie(agent, config_path, params):
     if params.get("training_party"):
         from .training_plan import run
-        yield from run(agent, config_path, params, _run_sortie)
-    else:
-        yield from _run_sortie(agent, config_path, params)
+        return (yield from run(agent, config_path, params, _run_sortie))
+    return (yield from _run_sortie(agent, config_path, params))
 
 
 def _run_sortie(agent, config_path, params):
     team_no = yield from _team_with_preset_stream(agent, params)
     if team_no is None:
         return
-    yield from agent.sortie_stream(
+    return (yield from agent.sortie_stream(
         chapter=_i(params, "chapter", 1),
         map_no=_i(params, "map_no", 1),
         team_no=team_no,
@@ -788,22 +787,21 @@ def _run_sortie(agent, config_path, params):
         auto_equip=_bool(params.get("auto_equip", True)),
         retreat_before_boss=_bool(params.get("retreat_before_boss", False)),
         rotate_captain=_bool(params.get("rotate_captain", False)),
-        rotate_captain_margin=_i(params, "rotate_captain_margin", 10))
+        rotate_captain_margin=_i(params, "rotate_captain_margin", 10)))
 
 
 def _build_yosari(agent, config_path, params):
     if params.get("delegate_fallback") is True:
         from .yosari_delegate import run
-        yield from run(agent, config_path, params, _run_yosari)
-    else:
-        yield from _run_yosari(agent, config_path, params)
+        return (yield from run(agent, config_path, params, _run_yosari))
+    return (yield from _run_yosari(agent, config_path, params))
 
 
 def _run_yosari(agent, config_path, params):
     team_no = yield from _team_with_preset_stream(agent, params)
     if team_no is None:
         return
-    yield from agent.yosari_stream(
+    return (yield from agent.yosari_stream(
         map_no=_i(params, "map_no", 1),
         team_no=team_no,
         auto_march=_bool(params.get("auto_march", True)),
@@ -816,22 +814,22 @@ def _run_yosari(agent, config_path, params):
         injury_action=params.get("repair_on_injury") or "continue",
         auto_equip=_bool(params.get("auto_equip", True)),
         rotate_captain=_bool(params.get("rotate_captain", False)),
-        rotate_captain_margin=_i(params, "rotate_captain_margin", 10))
+        rotate_captain_margin=_i(params, "rotate_captain_margin", 10)))
 
 
 def _build_kyouka(agent, config_path, params):
     # 强化训练活动限定第一部队出阵（游戏机制），流程内部固定，这里没有部队字段。
-    yield from agent.kyouka_stream(
+    return (yield from agent.kyouka_stream(
         difficulty=_i(params, "difficulty", 3),
         max_rounds=_run_count(params, 1),
         auto_refill=_bool(params.get("auto_refill", False)),
-        stop_on_fatigue=_bool(params.get("stop_on_fatigue", True)))
+        stop_on_fatigue=_bool(params.get("stop_on_fatigue", True))))
 
 
 def _build_hyakki(agent, config_path, params, *, preserve_scene_on_failure=True):
     from touken.flow_control import FlowAborted
     try:
-        yield from agent.hyakki_stream(
+        return (yield from agent.hyakki_stream(
             auto_equip=_bool(params.get("auto_equip", False)),
             route=params.get("route", "低"),
             enemy=params.get("enemy", "丙"),
@@ -839,7 +837,7 @@ def _build_hyakki(agent, config_path, params, *, preserve_scene_on_failure=True)
             stop_on_fatigue=_bool(params.get("stop_on_fatigue", True)),
             rotate_captain=_bool(params.get("rotate_captain", False)),
             rotate_captain_margin=_i(params, "rotate_captain_margin", 10),
-            auto_refill=_bool(params.get("auto_refill", False)))
+            auto_refill=_bool(params.get("auto_refill", False))))
     except FlowAborted:
         if preserve_scene_on_failure:
             agent._preserve_game_scene = True
@@ -850,7 +848,7 @@ def _build_osaka(agent, config_path, params):
     team_no = yield from _team_with_preset_stream(agent, params)
     if team_no is None:
         return
-    yield from agent.osaka_stream(
+    return (yield from agent.osaka_stream(
         max_floors=_run_count(params, 1, "floors"),
         team_no=team_no,
         select_floor=_bool(params.get("select_floor", False)),
@@ -861,21 +859,21 @@ def _build_osaka(agent, config_path, params):
         injury_action=params.get("repair_on_injury") or "continue",
         auto_equip=_bool(params.get("auto_equip", True)),
         rotate_captain=_bool(params.get("rotate_captain", False)),
-        rotate_captain_margin=_i(params, "rotate_captain_margin", 10))
+        rotate_captain_margin=_i(params, "rotate_captain_margin", 10)))
 
 
 def _build_sakura(agent, config_path, params):
     if str(params.get("team_no", "1")) not in ("1", "2", "3", "4", "5"):
         yield "[刷花] 请先选择部队一到五；全本丸轮刷不使用预设名单，未清队"
         return
-    yield from agent.sakura_stream(
+    return (yield from agent.sakura_stream(
         team_no=_i(params, "team_no", 1),
         slot=1, sword_count=_i(params, "sword_count", 1),
-        repair_threshold=params.get("repair_threshold") or "light")
+        repair_threshold=params.get("repair_threshold") or "light"))
 
 
 def _build_sword_inventory(agent, config_path, params):
-    yield from agent.sword_inventory_stream()
+    return (yield from agent.sword_inventory_stream())
 
 
 def _build_forge(agent, config_path, params):
@@ -897,8 +895,7 @@ def _build_forge(agent, config_path, params):
         yield "[锻刀] ✗ 加速符设置不明确，未点火"
         return
     if speedup:
-        yield from _build_forge_limited(agent, config_path, params, ten=ten)
-        return
+        return (yield from _build_forge_limited(agent, config_path, params, ten=ten))
     watch_raw = params.get("watch") or ""
     if isinstance(watch_raw, list):
         # Agent 网关传的是数组 ["03:20:00", ...]
@@ -906,10 +903,10 @@ def _build_forge(agent, config_path, params):
     else:
         # 面板传的是字符串 "03:20:00, 04:00:00"
         watch = [w.strip() for w in re.split(r"[，,、;；\s]+", str(watch_raw)) if w.strip()]
-    yield from agent.forge_stream(
+    return (yield from agent.forge_stream(
         times=int(amount), watch=watch, recipe=None if params.get("event_recipe") else recipe_from_params(params),
         event_recipe=params.get("event_recipe", False),
-        capacity_action=params.get("capacity_action", "stop"), ten=ten)
+        capacity_action=params.get("capacity_action", "stop"), ten=ten))
 
 
 def _build_forge_limited(agent, config_path, params, *, ten=True):
@@ -919,13 +916,13 @@ def _build_forge_limited(agent, config_path, params, *, ten=True):
         names = [str(w).strip() for w in names_raw if str(w).strip()]
     else:
         names = [w.strip() for w in re.split(r"[，,、;；\s]+", str(names_raw)) if w.strip()]
-    yield from agent.limited_forge_stream(
+    return (yield from agent.limited_forge_stream(
         total=int(params.get("ten_batches", 1)) * 10 if ten else int(params.get("times", 3)),
         batch_size=10 if ten else 1, event_recipe=params.get("event_recipe", False),
         recipe=None if params.get("event_recipe") else recipe_from_params(params),
         watch_names=names,
         stop_on_hit=_bool(params.get("stop_on_hit", True)),
-        capacity_action=str(params.get("capacity_action") or "stop"))
+        capacity_action=str(params.get("capacity_action") or "stop")))
 
 
 def _build_repair(agent, config_path, params):
@@ -934,9 +931,9 @@ def _build_repair(agent, config_path, params):
     speedup_teams = None
     if isinstance(raw_teams, list):
         speedup_teams = [team_names[x] for x in raw_teams if x in team_names]
-    yield from agent.repair_stream(
+    return (yield from agent.repair_stream(
         dry_run=_bool(params.get("dry_run", False)),
-        speedup_teams=speedup_teams)
+        speedup_teams=speedup_teams))
 
 
 def _write_dispatch_result(key: str, outcome: str, detail: str = ""):

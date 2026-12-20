@@ -12,6 +12,7 @@ from ..team_state import maintenance_reasons
 from .. import youzu_log
 from ..injury_recovery import recover_injury_stream
 from ..flow_control import BattleProgress, FlowAborted
+from .report_judge import Verdict, _equip_warning_status
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,7 @@ class OsakaMixin:
                 if not isinstance(result, _OsakaResume):
                     break
                 params.update(result.params)
+            return result
         finally:
             if outermost:
                 self._osaka_koban_open = False
@@ -160,17 +162,17 @@ class OsakaMixin:
         cfg = self.config.get("osaka", {})
         if not cfg:
             yield "[挖地] 未配置大阪城"
-            return
+            return Verdict(False, "✗ 未配置大阪城")
         teams = self.config.get("team_select", {}).get("teams", {})
         if str(team_no) not in teams:
             yield f"[挖地] 配置里没有部队{team_no}的坐标"
-            return
+            return Verdict(False, f"✗ 配置里没有部队{team_no}的坐标")
 
         # 任务启动时也可能正好停在更新框（例如上一次任务已被更新中断）。
         self.device.screenshot(force=True)
         startup_update = yield from self.recover_game_update_stream()
         if startup_update is None:
-            return
+            return Verdict(False, "✗ 更新恢复失败")
         if startup_update:
             yield "[挖地] 更新恢复完成，从活动入口重新开始"
 
@@ -179,27 +181,27 @@ class OsakaMixin:
             yield msg
         if self.current_location != "出阵":
             yield "[挖地] 到达出阵失败"
-            return
+            return Verdict(False, "✗ 到达出阵失败")
 
         if not self._open_osaka(cfg):
             yield "[挖地] 没找到大阪城活动入口"
-            return
+            return Verdict(False, "✗ 没找到大阪城活动入口")
         if select_floor:
             target_floor = max(1, min(99, int(target_floor)))
             current_floor = self._read_osaka_floor(cfg)
             if current_floor is None:
                 yield "[挖地] 没读到活动页左上角的当前层数，未点击层数箭头"
-                return
+                return Verdict(False, "✗ 没读到活动页左上角的当前层数")
             yield f"[挖地] 当前选择第 {current_floor} 层，准备切换到第 {target_floor} 层"
             selected_floor = self._select_osaka_floor(cfg, target_floor)
             if selected_floor != target_floor:
                 shown = "无法识别" if selected_floor is None else f"第 {selected_floor} 层"
                 yield f"[挖地] 层数没有成功切到目标（现在是{shown}），已停止出阵"
-                return
+                return Verdict(False, f"✗ 层数没有成功切到目标（现在是{shown}）")
             yield f"[挖地] 已确认指定第 {target_floor} 层"
         if not self._wait_for_team_select(cfg, attempts=15, open_after=5):
             yield "[挖地] 部队选择界面没打开"
-            return
+            return Verdict(False, "✗ 部队选择界面没打开")
 
         def recover_and_resume(injury, completed):
             nonlocal _repair_count, _speedups_used
@@ -218,9 +220,13 @@ class OsakaMixin:
                        f"使用加速符 {recovery.speedups} 个；累计使用 {_speedups_used} 个")
             if not recovery.resume:
                 recovery.raise_if_failed("[挖地]", "层")
-                return
+                if recovery.reason == "complete":
+                    return Verdict(True, "✓ 目标已完成")
+                if recovery.reason == "repair_stop":
+                    return Verdict(True, "✓ 手入已安排，按设置收工")
+                return Verdict(True, "✓ 已达到停止条件，按设置收工")
             yield f"[挖地] 当前总进度 {completed}/{_target_floors}，继续剩余 {recovery.remaining} 层"
-            yield from self.osaka_stream(
+            return (yield from self.osaka_stream(
                 max_floors=recovery.remaining, team_no=team_no,
                 select_floor=select_floor, target_floor=target_floor,
                 formation_mode=formation_mode, formation=formation,
@@ -229,7 +235,7 @@ class OsakaMixin:
                 rotate_captain=rotate_captain, rotate_captain_margin=rotate_captain_margin,
                 _completed_floors=completed, _repair_count=_repair_count,
                 _speedups_used=_speedups_used, _team_record_saved=_team_record_saved,
-                _auto_equip_active=_auto_equip_active, _equipment_baseline=_equipment_baseline)
+                _auto_equip_active=_auto_equip_active, _equipment_baseline=_equipment_baseline))
 
         def rotate_after_equipment():
             # 使用记录一可能恢复旧队长顺序，必须在刀装恢复后重新验收轮换。
@@ -257,26 +263,37 @@ class OsakaMixin:
             yield f"[挖地] 道中检测到{injury}，不再继续行军"
             if not self._return_home_from_march(cfg):
                 yield "[挖地] 没能确认返回本丸；已停止点击，请手动查看"
-                return True
+                return Verdict(False, "✗ 没能确认返回本丸")
             self.current_location = "本丸"
             yield "[挖地] ✓ 已安全返回本丸"
-            yield from recover_and_resume(injury, completed)
-            return True
+            return (yield from recover_and_resume(injury, completed))
 
         departure_state = {}
-        ok, _team_record_saved = yield from self._safe_depart_stream(
+        equip_status = None
+        depart_runner = self._safe_depart_stream(
             cfg, team_no, "[挖地]",
             repair_threshold=repair_threshold,
             auto_equip=_auto_equip_active,
             rotate_captain=rotate_captain, rotate_captain_margin=rotate_captain_margin,
             team_record_saved=_team_record_saved, departure_state=departure_state,
             after_equipment_stream=rotate_after_equipment)
+        while True:
+            try:
+                depart_msg = next(depart_runner)
+            except StopIteration as stop:
+                ok, _team_record_saved = stop.value
+                break
+            yield depart_msg
+            equip_status = _equip_warning_status(str(depart_msg), equip_status)
+        if equip_status:
+            return Verdict(False, equip_status)
         if not ok:
             if departure_state.get("blocked_injury"):
-                yield from recover_and_resume(departure_state["blocked_injury"], _completed_floors)
-            elif _maintenance_pending:
+                return (yield from recover_and_resume(
+                    departure_state["blocked_injury"], _completed_floors))
+            if _maintenance_pending:
                 raise FlowAborted(f"[挖地] 层末整理后未通过安全出阵检查；剩余 {max_floors} 层未完成")
-            return
+            return Verdict(False, "✗ 安全出阵检查未通过")
 
         facts = self._osaka_maintenance_facts(team_no) if (rotate_captain or auto_equip) else None
         if _equipment_baseline is None and facts is not None:
@@ -293,7 +310,7 @@ class OsakaMixin:
         # 大阪城没有手形，也没有自动行军；即刻出阵后只有普通二次确认。
         if not self._confirm_departure(cfg):
             yield "[挖地] 没看到出阵二次确认，停止点击"
-            return
+            return Verdict(False, "✗ 没看到出阵二次确认")
         # 圈速从出阵确认起表：导航、选层、部队准备都不算进第一层；手入/
         # 整理后的递归续跑会重进本函数，在这里重新起表。
         floor_started_at = time.time()
@@ -323,13 +340,13 @@ class OsakaMixin:
             # 必须按已结算层数从活动入口重开，不能接着在原坐标上盲点。
             update_recovered = yield from self.recover_game_update_stream()
             if update_recovered is None:
-                return
+                return Verdict(False, "✗ 更新恢复失败")
             if update_recovered:
                 total_completed = _completed_floors + floors
                 remaining = _target_floors - total_completed
                 yield (f"[挖地] 更新完成，原战斗已被重置；保留进度 "
                        f"{total_completed}/{_target_floors}，重新进场继续剩余 {remaining} 层")
-                yield from self.osaka_stream(
+                return (yield from self.osaka_stream(
                     max_floors=remaining,
                     team_no=team_no,
                     select_floor=select_floor,
@@ -347,20 +364,19 @@ class OsakaMixin:
                     _team_record_saved=_team_record_saved,
                     _auto_equip_active=_auto_equip_active,
                     _equipment_baseline=_equipment_baseline,
-                )
-                return
+                ))
 
             # 网络超时弹窗（MuMu 断网）。续打成功画面会回到断点（比如阵形选择），
             # 下面的巡逻判定会自然接上；落在本丸则跟更新恢复一样从入口重开。
             net_recovered = yield from self.recover_network_stream()
             if net_recovered is None:
-                return
+                return Verdict(False, "✗ 断网恢复失败")
             if net_recovered == "home":
                 total_completed = _completed_floors + floors
                 remaining = _target_floors - total_completed
                 yield (f"[挖地] 断网恢复后落在本丸，原战斗已被重置；保留进度 "
                        f"{total_completed}/{_target_floors}，重新进场继续剩余 {remaining} 层")
-                yield from self.osaka_stream(
+                return (yield from self.osaka_stream(
                     max_floors=remaining,
                     team_no=team_no,
                     select_floor=select_floor,
@@ -378,8 +394,7 @@ class OsakaMixin:
                     _team_record_saved=_team_record_saved,
                     _auto_equip_active=_auto_equip_active,
                     _equipment_baseline=_equipment_baseline,
-                )
-                return
+                ))
             if net_recovered == "resumed":
                 idle_checks = 0
                 yield "[挖地] 断网续打成功，接着巡逻"
@@ -398,11 +413,12 @@ class OsakaMixin:
                 if floor_end_stuck >= 30:
                     yield ("[挖地] ⚠️ 层末结算页 30 秒没动静，"
                            "停止点击，请查看卡在哪个画面")
-                    return
+                    return Verdict(False, "✗ 层末结算页 30 秒没动静")
                 march = self._find_osaka_march(cfg)
                 if march:
-                    if (yield from stop_before_march(_completed_floors + floors)):
-                        return
+                    stop_result = yield from stop_before_march(_completed_floors + floors)
+                    if stop_result:
+                        return stop_result
                     self.device.click(march)
                     time.sleep(1.2)
                 else:
@@ -457,19 +473,18 @@ class OsakaMixin:
                         yield "[挖地] ✓ 已安全返回本丸"
                     else:
                         yield "[挖地] 没能确认返回本丸；已停止点击，请手动查看"
-                        return
+                        return Verdict(False, "✗ 没能确认返回本丸")
                     if goal_reached:
                         yield (f"[挖地] 目标层数完成，收工；期间手入 {_repair_count} 次，"
                                f"累计使用加速符 {_speedups_used} 个")
-                        return
+                        return Verdict(True, "✓ 目标层数完成")
                     if takeover:
                         if not injury_reached:
                             self._expedition_takeover_remaining = _target_floors - total_completed
                         yield "[挖地] 🚩 远征排班请求接管：不开新层，安全收工"
-                        return
+                        return Verdict(True, "✓ 远征排班请求接管：安全收工")
 
-                    yield from recover_and_resume(injury, total_completed)
-                    return
+                    return (yield from recover_and_resume(injury, total_completed))
                 facts = self._osaka_maintenance_facts(team_no) if (rotate_captain or auto_equip) else None
                 if facts and facts["equipment"] is not None:
                     if _equipment_baseline is None or facts["equipment"].keys() != _equipment_baseline.keys():
@@ -497,8 +512,9 @@ class OsakaMixin:
                     yield ("[挖地] 层末画面先跑了（多半进了下一场），"
                            "回巡逻位继续观察（不中止本次任务）")
                     continue
-                if (yield from stop_before_march(total_completed)):
-                    return
+                stop_result = yield from stop_before_march(total_completed)
+                if stop_result:
+                    return stop_result
                 self.device.click(march)
                 time.sleep(1.2)
                 continue
@@ -532,8 +548,9 @@ class OsakaMixin:
                 idle_checks = 0
                 # 大阪城没有自动行军：每次战斗结果页出现“行军”时都先查伤势。
                 # 达到停止条件就绝不点击行军，避免拖到整层结束才发现伤员。
-                if (yield from stop_before_march(_completed_floors + floors)):
-                    return
+                stop_result = yield from stop_before_march(_completed_floors + floors)
+                if stop_result:
+                    return stop_result
                 yield "[挖地] 行军，继续向下挖"
                 self.device.click(march)
                 time.sleep(1.0)
@@ -580,6 +597,7 @@ class OsakaMixin:
         yield (f"[挖地] 连续 {idle_checks} 次没有识别到阵形、行军或层末"
                f"（总进度 {_completed_floors + floors}/{_target_floors}），"
                f"停止点击，请查看卡在哪个画面")
+        return Verdict(False, f"✗ 连续 {idle_checks} 次没有识别到阵形、行军或层末")
 
     def _open_osaka(self, cfg: dict) -> bool:
         activity = cfg.get("activity_entry", {})

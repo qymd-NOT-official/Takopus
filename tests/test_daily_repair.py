@@ -261,5 +261,49 @@ class DailyRepairLoopIntegrationTests(unittest.TestCase):
         self.assertEqual(host.last_repair_stats["skipped"], 1)
 
 
+# ========== 节点级 Verdict 自报（成绩单治本：认自报不认话术）==========
+# 出口颜色对照迁移前词表+专项判分：名单没配=绿跳过（老口径成绩单行就是
+# 「✓」，无专项文案，status 留 None 由跑圈按 ok 给默认）；内层 repair_stream
+# 自报什么色就接力什么色。
+
+from touken.flows.report_judge import Verdict  # noqa: E402
+
+
+def _run_verdict(gen):
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            verdict = stop.value
+            break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def _verdict_gen(verdict):
+    # 已迁移内层的最小替身：一条消息不出，直接自报 Verdict
+    if False:
+        yield None
+    return verdict
+
+
+def test_daily_repair_step_unconfigured_reports_green_verdict():
+    host = DailyHost()
+    host._repair_config = lambda: None
+    host.repair_stream = Mock(return_value=iter(()))
+    verdict = _run_verdict(host._daily_repair_step())
+    assert verdict.ok is True
+    assert verdict.status is None
+
+
+def test_daily_repair_step_relays_inner_verdict():
+    host = DailyHost()
+    host.repair_stream = Mock(return_value=_verdict_gen(
+        Verdict(False, "✗ 到达修复失败")))
+    verdict = _run_verdict(host._daily_repair_step())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 到达修复失败"
+
+
 if __name__ == "__main__":
     unittest.main()

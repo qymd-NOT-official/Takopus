@@ -157,3 +157,66 @@ def test_failed_sortie_can_return_loan_without_touching_other_slots(monkeypatch,
                                           lambda _: fresh_agent, delegation_limits={}))
     assert any("已还原部队2" in m for m in messages)
     assert not aa._pending() and aa._lineup(state, 2) == lineup
+
+
+def _collect(gen):
+    messages = []
+    while True:
+        try:
+            messages.append(next(gen))
+        except StopIteration as stop:
+            return stop.value, messages
+
+
+def test_run_relays_dispatch_verdict(monkeypatch):
+    # wrapper 接力：原队健康时直通内层，内层自报的 Verdict 原样上交
+    from touken.flows.report_judge import Verdict
+    def fresh(*args):
+        yield from ()
+        return body()
+    monkeypatch.setattr(aa, "_pending", lambda: None)
+    monkeypatch.setattr(auto, "fresh_body_stream", fresh)
+
+    def dispatch(a, p, s):
+        yield "inner"
+        return Verdict(False, "✗ 内层自报")
+
+    settings = {"team_no": 2, "map_no": 4}
+    host = SimpleNamespace(config={})
+    value, messages = _collect(auto.run(host, "", settings, dispatch))
+    assert messages == ["inner"]
+    assert isinstance(value, Verdict)
+    assert value.ok is False and value.status == "✗ 内层自报"
+
+
+def test_run_relays_execute_lineup_value(monkeypatch):
+    # wrapper 接力：替补路径把 execute_lineup 的返回值原样上交。
+    # （生产 execute_lineup 目前不透传内层 dispatch 的 Verdict——
+    #   那个中间层不在本批范围，见批次汇报；这里验证本层接力语义。）
+    from touken.flows.report_judge import Verdict
+    expected = Verdict(True, "✓ 接力成功")
+    state = body()
+    state["sword"]["1"]["hp"] = 15
+
+    def fresh(*args):
+        yield from ()
+        return state
+
+    def execute_lineup(a, p, call, script, settings, path):
+        yield "lineup"
+        return expected
+
+    monkeypatch.setattr(aa, "_pending", lambda: None)
+    monkeypatch.setattr(auto, "fresh_body_stream", fresh)
+    monkeypatch.setattr(auto.youzu_log, "_sword_name", lambda *args: "鹤丸国永·极")
+    monkeypatch.setattr(auto, "choose", lambda *a: {"team": 4, "reason": "替补"})
+    monkeypatch.setattr(auto.training_history, "recent", lambda: [])
+    monkeypatch.setattr(auto.sword_archive, "get_sword_archive", lambda: {})
+    monkeypatch.setattr(auto.scheduler, "managed_teams", set)
+    monkeypatch.setattr(aa, "execute_lineup", execute_lineup)
+    settings = dict(team_no=2, map_no=4)
+    host = SimpleNamespace(config={"repair": {"blacklist": ["鹤丸国永"]}})
+    value, messages = _collect(auto.run(host, "", settings,
+                                        lambda a, p, s: iter(())))
+    assert any("原队不宜出阵" in m for m in messages)
+    assert value is expected

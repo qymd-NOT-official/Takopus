@@ -764,5 +764,381 @@ class PanelLimitedFieldTests(unittest.TestCase):
                                              "recipe": None}}])
 
 
+# ========== Verdict 自报（成绩单治本：认自报不认话术）==========
+
+def run_verdict(gen):
+    """把流式生成器跑到头，断言自报了 Verdict 并返回它。"""
+    from touken.flows.report_judge import Verdict
+    with patch("touken.flows.smith.time.sleep"):
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                assert isinstance(stop.value, Verdict), f"未自报 Verdict: {stop.value!r}"
+                return stop.value
+
+
+class _VerdictDevice:
+    """刀解/锻刀自报测试用的极简设备：ocr 按剧本应答，其余 no-op。"""
+
+    def __init__(self, *, tab_ok=True, popup=True):
+        self.tab_ok = tab_ok
+        self.popup = popup
+        self.swipes = 0
+
+    def screenshot(self, force=False):
+        pass
+
+    def click(self, pt):
+        pass
+
+    def swipe(self, *args):
+        self.swipes += 1
+
+    def ocr_all(self, roi):
+        return []
+
+    def ocr(self, expected, roi, match_mode="exact"):
+        if expected == "刀解选择":
+            return Point(1, 1) if self.tab_ok else None
+        if expected == "是否确认":
+            return Point(1, 1) if self.popup else None
+        return None
+
+
+class _DismantleVerdictHost(SmithMixin):
+    """刀解流水的测试宿主：导航/列表扫描按剧本走，不碰真设备。"""
+
+    def __init__(self, device, *, nav_ok=True, rows=("今剑", 195)):
+        self.device = device
+        self.current_location = "锻刀" if nav_ok else None
+        self.config = {}
+        self.rows = rows
+
+    def navigate_to_stream(self, loc):
+        yield f"导航到{loc}"
+
+    def _scan_whitelist_row(self, whitelist_ids):
+        return self.rows
+
+
+class DismantleVerdictTests(unittest.TestCase):
+    def _run(self, host, **kw):
+        return run_verdict(host.dismantle_stream(**kw))
+
+    def test_nav_fail_reports_red(self):
+        host = _DismantleVerdictHost(_VerdictDevice(), nav_ok=False)
+        v = self._run(host)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 到达锻刀失败")
+
+    def test_tab_missing_reports_red(self):
+        host = _DismantleVerdictHost(_VerdictDevice(tab_ok=False))
+        v = self._run(host)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 没进到刀解选择界面，放弃")
+
+    def test_dry_run_reports_green(self):
+        host = _DismantleVerdictHost(_VerdictDevice())
+        v = self._run(host, dry_run=True)
+        self.assertTrue(v.ok)
+        self.assertEqual(v.status, "✓ 演习模式：选中白名单 今剑，未真解")
+
+    def test_popup_missing_reports_red(self):
+        host = _DismantleVerdictHost(_VerdictDevice(popup=False))
+        v = self._run(host)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 确认弹窗没出现，放弃")
+
+    def test_unconfirmed_outcome_reports_red(self):
+        host = _DismantleVerdictHost(_VerdictDevice())
+        with patch("touken.game_state.begin_operation",
+                   lambda device: {"serial_ids": ["s1"]}), \
+             patch("touken.game_state.confirm_operation", lambda *a, **k: None), \
+             patch("touken.flows.smith._mark_dismantled_today"):
+            v = self._run(host)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 未确认刀解结果，本次停止，不再重复消耗刀剑")
+
+    def test_rejected_outcome_reports_red(self):
+        host = _DismantleVerdictHost(_VerdictDevice())
+        with patch("touken.game_state.begin_operation",
+                   lambda device: {"serial_ids": ["s1"]}), \
+             patch("touken.game_state.confirm_operation", lambda *a, **k: False), \
+             patch("touken.flows.smith._mark_dismantled_today"):
+            v = self._run(host)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 游戏拒绝本次刀解，本次停止")
+
+    def test_success_reports_green(self):
+        host = _DismantleVerdictHost(_VerdictDevice())
+        with patch("touken.game_state.begin_operation",
+                   lambda device: {"serial_ids": ["s1"]}), \
+             patch("touken.game_state.confirm_operation", lambda *a, **k: True), \
+             patch("touken.flows.smith._mark_dismantled_today"):
+            v = self._run(host)
+        self.assertTrue(v.ok)
+        self.assertEqual(v.status, "✓ 分解完成 1 把")
+
+    def test_no_whitelist_in_8_pages_reports_red(self):
+        device = _VerdictDevice()
+        host = _DismantleVerdictHost(device, rows=None)
+        v = self._run(host)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 收工：解了 0 把（没找到够的白名单）")
+        self.assertEqual(device.swipes, 8)
+
+
+class _ForgeVerdictHost(SmithMixin):
+    """锻刀主流水的测试宿主：炉况/收炉/点火按剧本走。"""
+
+    def __init__(self, *, nav_ok=True, slot_action=None, collect=(True, None),
+                 counts=None, ignite=True):
+        self.device = _VerdictDevice()
+        self.current_location = "锻刀" if nav_ok else None
+        self.config = {}
+        self.slot_action = slot_action
+        self.collect = collect
+        self.counts = counts or {}
+        self.ignite = ignite
+
+    def navigate_to_stream(self, loc):
+        yield f"导航到{loc}"
+
+    def _scan_slots(self):
+        return self.slot_action
+
+    def _collect_slot(self, cy):
+        return self.collect
+
+    def _read_sidebar_counts(self):
+        return self.counts
+
+    def _start_forge(self, cy, recipe=None, *, ten=False, event_recipe=False):
+        return self.ignite
+
+    def _read_countdown(self, cy):
+        return None
+
+    def _ensure_forge_capacity(self, size, capacity_action):
+        yield "[限锻] 刀位数量读不出来，不敢点火，收摊"
+        return None
+
+    def _capture_inventory(self, phase=""):
+        return
+        yield
+
+
+class ForgeVerdictTests(unittest.TestCase):
+    def test_nav_fail_reports_red(self):
+        host = _ForgeVerdictHost(nav_ok=False)
+        v = run_verdict(host.forge_stream(times=1))
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 到达锻刀失败")
+
+    def test_event_check_fail_reports_red(self):
+        host = _ForgeVerdictHost()
+
+        def fake(size):
+            yield "[锻刀] ✗ 未确认限锻配方选项，已停止，不使用日常配方"
+            return False
+
+        host._check_event_available = fake
+        v = run_verdict(host.forge_stream(times=1, event_recipe=True))
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 未确认限锻配方选项，已停止，不使用日常配方")
+
+    def test_unconfirmed_collect_reports_red(self):
+        host = _ForgeVerdictHost(slot_action=("完成", 205), collect=(None, None))
+        v = run_verdict(host.forge_stream(times=1))
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 未确认收炉结果，停止后续操作")
+
+    def test_full_capacity_stop_reports_red(self):
+        host = _ForgeVerdictHost(slot_action=("完成", 205), collect=(False, None))
+        v = run_verdict(host.forge_stream(times=1, capacity_action="stop"))
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 刀位不足，停止收炉")
+
+    def test_capacity_rescue_fail_stays_green_per_judge(self):
+        """腾位失败的话术（读不出来/收摊）不在翻车词表，旧成绩单此处即绿——
+        自报沿用同一口径。这是已知假绿存疑点（汇报有记），不是实现笔误。"""
+        host = _ForgeVerdictHost(slot_action=("完成", 205), collect=(False, None))
+        v = run_verdict(host.forge_stream(times=1, capacity_action="dismantle"))
+        self.assertTrue(v.ok)
+        self.assertEqual(v.status, "✓ 收工：点了 0 炉")
+
+    def test_ten_without_tickets_reports_red(self):
+        host = _ForgeVerdictHost(slot_action=("空闲中", 205), counts={"委托符": 3})
+        v = run_verdict(host.forge_stream(times=1, ten=True))
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 未确认有 9 张委托符，停止十连")
+
+    def test_ignite_fail_reports_red(self):
+        host = _ForgeVerdictHost(slot_action=("空闲中", 205), ignite=False)
+        v = run_verdict(host.forge_stream(times=1))
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 未确认配方、加速符状态或点火结果，停止且不补点")
+
+    def test_no_slot_action_reports_green(self):
+        host = _ForgeVerdictHost(slot_action=None)
+        v = run_verdict(host.forge_stream(times=3))
+        self.assertTrue(v.ok)
+        self.assertEqual(v.status, "✓ 收工：点了 0 炉")
+
+
+class _LimitedVerdictHost(SmithMixin):
+    """限锻流水的测试宿主：库存/刀位/点火按剧本走。"""
+
+    def __init__(self, *, nav_ok=True, counts=None, cap=(190, 200), enter=True,
+                 prepare=True, batch_out=None, left_status=True):
+        self.device = _VerdictDevice()
+        self.current_location = "锻刀" if nav_ok else None
+        self.config = {}
+        self.counts = ({"委托符": 90, "加速符": 90} if counts is None else counts)
+        self.cap = cap
+        self.enter = enter
+        self.prepare = prepare
+        self.batch_out = batch_out or {"ok": True, "swords": [], "board_seen": True}
+        self.left_status = left_status
+
+    def navigate_to_stream(self, loc):
+        yield f"导航到{loc}"
+
+    def _read_sidebar_counts(self):
+        return self.counts
+
+    def _ensure_forge_capacity(self, size, capacity_action):
+        if self.cap is None:
+            yield "[限锻] 刀位数量读不出来，不敢点火，收摊"
+            return None
+        return self.cap
+
+    def _enter_fast_forge(self, size):
+        return self.enter
+
+    def _prepare_forge(self, recipe, event_recipe, speedup, size):
+        return self.prepare
+
+    def _fast_batch(self, cap, out, size):
+        out.update(self.batch_out)
+        return
+        yield
+
+    def _leave_tenren(self, *args, **kwargs):
+        return self.left_status
+        yield
+
+    def _capture_inventory(self, phase=""):
+        return
+        yield
+
+    def _run(self, **kw):
+        with patch("touken.game_state.begin_operation", lambda device: {}), \
+             patch("touken.game_state.confirm_operation", lambda *a, **k: None):
+            return run_verdict(self.limited_forge_stream(**kw))
+
+
+class LimitedForgeVerdictTests(unittest.TestCase):
+    def test_bad_amount_reports_red(self):
+        host = _LimitedVerdictHost()
+        v = host._run(total=0)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 锻刀数量无效")
+
+    def test_nav_fail_reports_red(self):
+        host = _LimitedVerdictHost(nav_ok=False)
+        v = host._run(total=10)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 到达锻刀失败")
+
+    def test_unreadable_counts_stay_green_per_judge(self):
+        """「读不出来」「不敢动手」不在翻车词表，旧成绩单此处即绿（假绿存疑，汇报有记）。"""
+        host = _LimitedVerdictHost(counts={"委托符": None, "加速符": None})
+        v = host._run(total=10)
+        self.assertTrue(v.ok)
+        self.assertIsNone(v.status)
+
+    def test_short_stock_stays_green_per_judge(self):
+        """「库存不够」「收摊」不在翻车词表，旧成绩单此处即绿（假绿存疑，汇报有记）。"""
+        host = _LimitedVerdictHost(counts={"委托符": 5, "加速符": 3})
+        v = host._run(total=50)
+        self.assertTrue(v.ok)
+        self.assertIsNone(v.status)
+
+    def test_event_check_fail_reports_red(self):
+        host = _LimitedVerdictHost()
+
+        def fake(size):
+            yield "[锻刀] ✗ 没有空闲炉或无法进入配方页，未核对限锻活动"
+            return False
+
+        host._check_event_available = fake
+        v = host._run(total=10, event_recipe=True)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 没有空闲炉或无法进入配方页，未核对限锻活动")
+
+    def test_capacity_rescue_fail_stays_green_per_judge(self):
+        host = _LimitedVerdictHost(cap=None)
+        v = host._run(total=10, capacity_action="dismantle")
+        self.assertTrue(v.ok)
+        self.assertEqual(v.status, "✓ 收工：锻了 0 把（0 发十连），认出 0 把")
+
+    def test_no_idle_furnace_stays_green_per_judge(self):
+        """「没有确认」「收摊」不在翻车词表，旧成绩单此处即绿（假绿存疑，汇报有记）。"""
+        host = _LimitedVerdictHost(enter=False)
+        v = host._run(total=10)
+        self.assertTrue(v.ok)
+        self.assertEqual(v.status, "✓ 收工：锻了 0 把（0 发十连），认出 0 把")
+
+    def test_prepare_fail_reports_red(self):
+        host = _LimitedVerdictHost(prepare=False)
+        v = host._run(total=10)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 未确认配方或加速符设置，停止点火")
+
+    def test_unconfirmed_batch_reports_red(self):
+        host = _LimitedVerdictHost(
+            batch_out={"ok": False, "swords": [], "board_seen": False,
+                       "uncertain": False})
+        v = host._run(total=10)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 无法确认这一发是否点成，已停手；请看游戏现场和库存，绝不自动补点")
+
+    def test_unrecognized_single_reports_red(self):
+        host = _LimitedVerdictHost(
+            batch_out={"ok": True, "swords": [], "board_seen": True})
+        v = host._run(total=3, batch_size=1, watch_names=["今剑"])
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 未认出单锻结果，停止后续批次，请核对刀帐")
+
+    def test_unsafe_return_reports_red(self):
+        swords = [{"name": f"刀{i}"} for i in range(10)]
+        host = _LimitedVerdictHost(
+            batch_out={"ok": True, "swords": swords, "board_seen": True},
+            left_status=False)
+        v = host._run(total=10)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 这一发完成了，但没能安全回到锻刀状况，停止后续批次")
+
+    def test_stop_on_hit_reports_green(self):
+        hit = {"sword_id": "touken_005_kogitsunemaru", "name": "小狐丸",
+               "name_jp": "小狐丸"}
+        host = _LimitedVerdictHost(
+            batch_out={"ok": True, "swords": [hit], "board_seen": True})
+        with patch("touken.notify.notify", lambda *a, **k: None):
+            v = host._run(total=50, watch_names=["小狐丸"])
+        self.assertTrue(v.ok)
+        self.assertEqual(v.status, "✓ 收工：锻了 10 把（1 发十连），认出 1 把，目标命中 【小狐丸】")
+
+    def test_all_batches_done_reports_green(self):
+        swords = [{"name": f"刀{i}"} for i in range(10)]
+        host = _LimitedVerdictHost(
+            batch_out={"ok": True, "swords": swords, "board_seen": True})
+        v = host._run(total=10)
+        self.assertTrue(v.ok)
+        self.assertEqual(v.status, "✓ 收工：锻了 10 把（1 发十连），认出 10 把")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1098,5 +1098,181 @@ class UnrecoverableBuiltinTests(unittest.TestCase):
         self.assertTrue(any("不可自动收拾" in m for m in messages))
 
 
+class BuiltinVerdictTests(unittest.TestCase):
+    """K5 成绩单治本：内置积木每个出口 return Verdict 自报红绿。
+
+    口径对齐词表：出口路径上 yield 的话术有一条判红该出口就是 ✗（翻车
+    词表见 report_judge，白名单先放行）；安全出阵/远征派遣链的翻车出口
+    必须 Verdict(False)（保命红线，不许假绿）。
+    """
+
+    def _run_builtin(self, name, agent, params=None):
+        """直接跑一个内置积木生成器，返回 (Verdict, 说过的话)。"""
+        from touken.flows.report_judge import Verdict
+        said = []
+        gen = flow_engine.BUILTIN_REGISTRY[name]["run"](
+            agent, {"name": name, **(params or {})}, {"flow_name": "[测试]"})
+        while True:
+            try:
+                said.append(next(gen))
+            except StopIteration as stop:
+                verdict = stop.value
+                break
+        self.assertIsInstance(verdict, Verdict)
+        return verdict, said
+
+    # ── safe_depart（安全出阵链：翻车出口必须 ✗）──
+
+    def test_safe_depart_success_verdict(self):
+        agent = FakeAgent(config={"raid": {"depart_button": {}}})
+        verdict, said = self._run_builtin(
+            "safe_depart", agent,
+            {"activity": "raid", "team_no": 3, "repair_threshold": "light"})
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 出阵二次确认已点，队伍出发")
+
+    def test_safe_depart_missing_config_verdict(self):
+        verdict, said = self._run_builtin(
+            "safe_depart", FakeAgent(config={}), {"activity": "ghost"})
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status,
+                         "✗ 配置里没有「ghost」这一节出阵配置，停止")
+
+    def test_safe_depart_chain_abort_verdict(self):
+        agent = FakeAgent(config={"raid": {"depart_button": {}}})
+        agent.depart_ok = False
+        verdict, said = self._run_builtin(
+            "safe_depart", agent, {"activity": "raid"})
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 安全出阵链未通过，已停止出阵")
+
+    def test_safe_depart_confirm_missing_verdict(self):
+        agent = FakeAgent(config={"raid": {"depart_button": {}}})
+        agent.confirm_ok = False
+        verdict, said = self._run_builtin(
+            "safe_depart", agent, {"activity": "raid"})
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 没看到出阵二次确认，停止点击")
+
+    # ── popup_sweep ──
+
+    def test_popup_sweep_success_verdict(self):
+        verdict, _ = self._run_builtin("popup_sweep", FakeAgent(),
+                                       {"max_rounds": 6})
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 弹窗已清扫，画面干净了")
+
+    def test_popup_sweep_failure_verdict(self):
+        agent = FakeAgent()
+        agent.sweep_ok = False
+        verdict, _ = self._run_builtin("popup_sweep", agent)
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 弹窗扫地没落地，停止")
+
+    # ── open_menu ──
+
+    def test_open_menu_success_verdict(self):
+        verdict, _ = self._run_builtin("open_menu", MenuAgent())
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 目录已展开")
+
+    def test_open_menu_failure_verdict(self):
+        agent = MenuAgent()
+        agent.menu_ok = False
+        verdict, _ = self._run_builtin("open_menu", agent)
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 目录没打开，停")
+
+    # ── home ──
+
+    def test_home_success_verdict(self):
+        verdict, _ = self._run_builtin("home", FakeAgent())
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 已回本丸，归来结算屏已点穿")
+
+    def test_home_cannot_reach_verdict(self):
+        verdict, _ = self._run_builtin("home", StuckNavAgent())
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 没能回本丸，停止")
+
+    def test_home_sweep_exception_still_green_verdict(self):
+        # 归来结算屏清扫炸了旁路放行（话术「不影响」走白名单），回家本身算成
+        agent = SweepBoomAgent()
+        verdict, said = self._run_builtin("home", agent)
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 已回本丸，归来结算屏已点穿")
+        self.assertTrue(any("归来结算屏清扫失败" in m for m in said))
+
+    # ── reset_location ──
+
+    def test_reset_location_verdict(self):
+        agent = FakeAgent()
+        agent.current_location = "出阵"
+        verdict, _ = self._run_builtin("reset_location", agent)
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status,
+                         "✓ 已标记当前位置失效，接下来重新认路")
+        self.assertIsNone(agent.current_location)
+
+    # ── expedition_pick_map / expedition_safe_dispatch ──
+
+    def test_expedition_pick_map_success_verdict(self):
+        verdict, _ = self._run_builtin(
+            "expedition_pick_map", FakeAgent(),
+            {"era": 2, "map_slot": 3, "map_name": None, "team_no": 1})
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 远征图已选定")
+
+    def test_expedition_pick_map_failure_verdict(self):
+        agent = FakeAgent()
+        agent.expedition_ok = False
+        verdict, _ = self._run_builtin(
+            "expedition_pick_map", agent, {"era": 1, "map_slot": 1})
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 选远征图没成，绝不继续派遣，停")
+
+    def test_expedition_safe_dispatch_success_verdict(self):
+        verdict, _ = self._run_builtin(
+            "expedition_safe_dispatch", FakeAgent(),
+            {"era": 1, "map_slot": 1, "map_name": "鸟羽", "team_no": 5})
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.status, "✓ 远征安全派遣完成，部队已出发")
+
+    def test_expedition_safe_dispatch_failure_verdict(self):
+        agent = FakeAgent()
+        agent.expedition_ok = False
+        verdict, _ = self._run_builtin(
+            "expedition_safe_dispatch", agent,
+            {"era": 1, "map_slot": 1, "team_no": 2})
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.status, "✗ 安全派遣没成，停")
+
+
+class MenuAgent(FakeAgent):
+    """带目录开关的假宿主：menu_ok 控制 _open_menu 成败。"""
+
+    menu_ok = True
+
+    def _open_menu(self):
+        self.calls.append(("_open_menu",))
+        return self.menu_ok
+
+
+class StuckNavAgent(FakeAgent):
+    """导航到本丸失败的假宿主（位置不变，触发「没能回本丸」出口）。"""
+
+    def navigate_to_stream(self, target):
+        self.calls.append(("navigate_to_stream", target))
+        yield f"[NAV] 进入 {target} 失败"
+
+
+class SweepBoomAgent(FakeAgent):
+    """归来结算屏清扫会炸的假宿主（旁路失败不影响回家本身）。"""
+
+    def _popup_sweep(self, max_rounds=30):
+        self.calls.append(("_popup_sweep", max_rounds))
+        raise RuntimeError("扫地炸了")
+
+
 if __name__ == "__main__":
     unittest.main()

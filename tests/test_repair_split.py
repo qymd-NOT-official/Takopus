@@ -221,3 +221,156 @@ def test_dry_run_scans_without_clicking():
     assert host.repair_calls == []       # 演习一个按钮都不点
     assert host.scrolls >= 1             # 演习模式翻页继续认人
     assert "演习结束：共认出 1 把待修刀，黑名单跳过 0 把" in messages[-1]
+
+
+# ========== Verdict 自报（成绩单治本：认自报不认话术）==========
+
+def run_verdict(host, **kwargs):
+    from touken.flows.report_judge import Verdict
+    gen = host.repair_stream(**kwargs)
+    with patch("time.sleep"):
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                verdict = stop.value
+                break
+    assert isinstance(verdict, Verdict)
+    return verdict
+
+
+def _goto_failure_host():
+    host = RepairHost(pages=[], config=CFG)
+
+    def _goto():
+        yield "[手入] 正在导航到修复..."
+        yield "[手入] 到达修复失败"
+        return False
+
+    host._repair_goto_room = _goto
+    return host
+
+
+def test_verdict_unconfigured_is_red():
+    host = RepairHost(pages=[], config=None)
+    verdict = run_verdict(host)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未配置手入"
+
+
+def test_verdict_goto_failure_is_red():
+    verdict = run_verdict(_goto_failure_host())
+    assert verdict.ok is False
+    assert verdict.status == "✗ 到达修复失败"
+
+
+def test_verdict_full_slot_is_red_with_skip_status():
+    # 位满：话术「没打开」词表判红（ok=False 照旧），status 沿用专项判分
+    # 「✓ 手入位全占用，本步跳过」——两张皮与迁移前完全一致
+    host = RepairHost(pages=[], config=CFG)
+    host._repair_open_select_screen = lambda: False
+    verdict = run_verdict(host)
+    assert verdict.ok is False
+    assert verdict.status == "✓ 手入位全占用，本步跳过"
+
+
+def test_verdict_normal_repair_is_green():
+    host = RepairHost(
+        pages=[([_row("五虎退")], [])], config=CFG, facts=["facts"],
+        row_facts={("一之一", "五虎退"): _fact(injury="中伤", team_no=1)},
+        lookup={"五虎退": (10, "五虎退")})
+    verdict = run_verdict(host)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 修了 1 把，黑名单跳过 0 把"
+
+
+def test_verdict_no_injured_swords_is_green_skip():
+    host = RepairHost(
+        pages=[([_row("五虎退")], [])], config=CFG, facts=["facts"],
+        row_facts={("一之一", "五虎退"): _fact(hp=45, hp_max=45)},
+        lookup={"五虎退": (10, "五虎退")})
+    verdict = run_verdict(host)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 没有伤刀要修，本步跳过"
+
+
+def test_verdict_blacklist_only_is_green_without_skip_status():
+    host = RepairHost(
+        pages=[([_row("碰瓷刀")], [])], config={"blacklist": ["碰瓷刀"],
+                                               "speedup_teams": []},
+        facts=["facts"],
+        row_facts={("一之一", "碰瓷刀"): _fact(catalog=99)},
+        lookup={"碰瓷刀": (99, "碰瓷刀")})
+    verdict = run_verdict(host)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 修了 0 把，黑名单跳过 1 把"
+
+
+def test_verdict_unresolved_identity_is_red():
+    host = RepairHost(
+        pages=[([_row("五虎退")], [])], config=CFG, facts=["facts"],
+        row_facts={("一之一", "五虎退"): False},
+        lookup={"五虎退": (10, "五虎退")})
+    verdict = run_verdict(host)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 修了 0 把，另有 1 行无法确认身份"
+
+
+def test_verdict_unknown_result_is_red():
+    # _repair_one 返回 None（结果未确认）：「未确认」词表判红，照旧红
+    host = RepairHost(
+        pages=[([_row("五虎退")], [])], config=CFG, facts=["facts"],
+        row_facts={("一之一", "五虎退"): _fact()},
+        lookup={"五虎退": (10, "五虎退")}, repair_results=[None])
+    verdict = run_verdict(host)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 未确认手入结果，本次不再重复点击"
+
+
+def test_verdict_refresh_failure_after_speedup_is_red():
+    host = RepairHost(
+        pages=[([_row("五虎退", prefix="三之一")], [])],
+        config={"blacklist": [], "speedup_teams": [3]}, facts=["facts"],
+        row_facts={("三之一", "五虎退"): _fact(injury="中伤", team_no=3)},
+        lookup={"五虎退": (10, "五虎退")}, refresh_ok=False)
+    verdict = run_verdict(host)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 加速修复后没能刷新编队状态"
+
+
+def test_verdict_reopen_select_failure_is_red():
+    host = RepairHost(
+        pages=[([_row("五虎退")], [])], config=CFG, facts=["facts"],
+        row_facts={("一之一", "五虎退"): _fact()},
+        lookup={"五虎退": (10, "五虎退")})
+    calls = {"n": 0}
+
+    def _open():
+        calls["n"] += 1
+        return calls["n"] == 1   # 首个空闲槽开了，修完后重开失败
+
+    host._repair_open_select_screen = _open
+    verdict = run_verdict(host)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 修完后没能重新打开选人界面"
+
+
+def test_verdict_dry_run_is_green():
+    host = RepairHost(
+        pages=[([_row("五虎退")], [])], config=CFG, facts=["facts"],
+        row_facts={("一之一", "五虎退"): _fact()},
+        lookup={"五虎退": (10, "五虎退")})
+    verdict = run_verdict(host, dry_run=True)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 演习结束：共认出 1 把待修刀，黑名单跳过 0 把"
+
+
+def test_verdict_dry_run_with_unresolved_is_red():
+    # 演习中「无法对应」行消息在词表判红，演习收尾照实报红
+    host = RepairHost(
+        pages=[([_row("五虎退")], [])], config=CFG, facts=["facts"],
+        row_facts={("一之一", "五虎退"): False},
+        lookup={"五虎退": (10, "五虎退")})
+    verdict = run_verdict(host, dry_run=True)
+    assert verdict.ok is False
+    assert verdict.status == "✗ 演习中有 1 行无法确认身份"
