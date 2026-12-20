@@ -185,14 +185,16 @@ def _plan(body, team, event, archive, restore):
             "changes": changes, "original": original}, None
 
 
-def lineup_plan(team, before, after, swords, archive, mode, reason):
+def lineup_plan(team, before, after, swords, archive, mode, reason, *, rebuild=False):
     """只对需要临时交换的槽位建立可归还的快照。"""
     entries = {str(e.get("serial_id")): e for e in archive.get("entries", [])}
     original, changes = {}, {}
     for slot, serial in after.items():
-        if serial == before[slot]:
+        if not rebuild and serial == before[slot]:
             continue
         for target, sid in ((changes, serial), (original, before[slot])):
+            if rebuild and target is changes and sid is None:
+                continue
             entry = entries.get(sid, {})
             row = swords.get(sid, {})
             found = sword_db.find_game_sword(_number(row.get("sword_id")))
@@ -203,7 +205,7 @@ def lineup_plan(team, before, after, swords, archive, mode, reason):
                 return None
             target[slot] = _slot_entry({**entry, "level": _number(row.get("level"))})
     return dict(team=team, before=before, after=after, changes=changes, original=original,
-                mode=mode, restore=True, decision_id=uuid4().hex, reason=reason)
+                mode=mode, restore=True, rebuild=rebuild, decision_id=uuid4().hex, reason=reason)
 
 
 def _save_pending(record):
@@ -256,14 +258,26 @@ def _restore(agent, plan):
     current = parties.get(str(team))
     if current is None or any(slots is None for slots in parties.values()):
         return False
+    rebuild = plan.get("rebuild")
     needed = {plan["before"][key] for key in plan["original"] if current[key] != plan["before"][key]}
     if (not _at_home(body, team) or needed & _other_members(parties, team)
-            or any(value not in (plan["before"][key], plan["after"][key])
+            or (rebuild and plan.get("assembled") and current not in (plan["before"], plan["after"]))
+            or any(not (rebuild and value is None) and value not in (plan["before"][key], plan["after"][key])
                    for key, value in current.items())):
         _save_pending({**plan, "status": "taken_over"})
         _decision(agent, plan, "taken_over", "部队已另有安排，保留现状")
         yield f"{_PREFIX} 部队已另有安排，保留游戏里的现状"
         return True
+    if rebuild and current != plan["before"]:
+        # 双人队可能把原队尾成员调到了队长位。仅在已核对的临时站位上清队。
+        displaced = any(sid and sid != plan["before"][key] and sid in plan["before"].values()
+                        for key, sid in current.items())
+        if displaced:
+            plan.pop("assembled", None)
+            _save_pending(plan)
+            if not (yield from _clear_training_team(agent, team, current)):
+                return False
+            current = dict.fromkeys(current)
     slots = {key: sword for key, sword in plan["original"].items()
              if current[key] != plan["before"][key]}
     if slots and not (yield from custom_formations.apply_formation_preset_stream(
@@ -383,6 +397,20 @@ def run(agent, params, config_path, dispatch, load_calendar):
     yield from execute_lineup(agent, plan, prepared_dispatch, script, {**activity_params, "team_no": team}, config_path)
 
 
+def _clear_training_team(agent, team, expected):
+    from touken.player_control import held
+    if team not in (2, 3, 4, 5) or held() or not _verify(agent, team, expected):
+        return False
+    for_message = agent._prepare_sakura_team(team)
+    while True:
+        try:
+            msg = next(for_message)
+        except StopIteration as stop:
+            return stop.value
+        if "单人轮刷" not in msg:
+            yield msg.replace("[刷花]", "[带练]")
+
+
 def execute_lineup(agent, plan, dispatch, script, settings, config_path):
     """Verify borrowed members before departure and restore after safe return."""
     team, restore = plan["team"], plan["restore"]
@@ -393,13 +421,18 @@ def execute_lineup(agent, plan, dispatch, script, settings, config_path):
         agent._activity_loan = plan["decision_id"]
     _decision(agent, plan, "planned", plan.get("reason") or "已确认活动开放，按推荐练度和在家成员编队")
     try:
+        if plan.get("rebuild") and not (yield from _clear_training_team(agent, team, plan["before"])):
+            raise FlowAborted("未确认双人带练清队结果，暂不换入")
         if changes and not (yield from custom_formations.apply_formation_preset_stream(
                 agent, _record(team, plan["mode"] + "临时编队" if script in ("yosari", "sortie") else "自动活动编队", changes), preserve_unselected=True)):
             raise FlowAborted("推荐编队没换齐，本次未出阵")
         if not _verify(agent, team, plan["after"]):
             raise FlowAborted("没有确认活动编队，本次未出阵")
+        if pending and plan.get("rebuild"):
+            pending["assembled"] = True
+            _save_pending(pending)
         _decision(agent, plan, "verified", "活动部队已核对")
-        yield from dispatch(script, agent, settings, config_path)
+        result = yield from dispatch(script, agent, settings, config_path)
     except Exception:
         _decision(agent, plan, "interrupted", "编队或活动中断")
         if pending:
@@ -411,6 +444,7 @@ def execute_lineup(agent, plan, dispatch, script, settings, config_path):
     if pending and not (yield from _return_and_restore(agent, pending)):
         raise FlowAborted("活动结束后未确认原编队已还原")
     agent._activity_loan = None
+    return result
 
 
 def report_status(message, previous):

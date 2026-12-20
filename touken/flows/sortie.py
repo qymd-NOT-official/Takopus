@@ -279,6 +279,7 @@ class SortieLoopMixin:
                     time.sleep(0.5)
                     if not delegated_march:
                         yield "[出阵] ⚠️ 游戏自动行军没有挂成功，降级为脚本手动行军"
+                departure_state["check_fatigue"] = stop_on_fatigue and not delegated_march
                 if not delegated_march and not self._disable_auto_march():
                     yield "[出阵] ⚠️ 没能确认游戏自动行军已关闭，停止出阵"
                     return False

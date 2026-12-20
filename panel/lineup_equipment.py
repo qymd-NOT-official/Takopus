@@ -52,7 +52,7 @@ def prepare(agent, plan, body, entry, targets=(), *, horses=False):
     from .activity_automation import _at_home, _lineup, _verify
 
     team = plan["team"]
-    order = [plan["after"][key] for key in "123456"]
+    order = [plan["after"][key] for key in "123456" if plan["after"][key]]
     field = Battlefield.from_event(entry)
 
     def assess(snapshot):

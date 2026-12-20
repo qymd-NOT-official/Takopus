@@ -221,6 +221,28 @@ class SortieRotateHookTests(unittest.TestCase):
                 [host.rotations.append((margin, team_no)) or "rot"])
         return host
 
+    def test_manual_fatigue_before_click_including_boss_retreat(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        for fatigue, stop, pair, allowed in [
+                (1, True, False, False), (19, True, False, False), (20, True, False, True),
+                (1, False, False, True), (49, True, True, False), (50, True, True, True)]:
+            with self.subTest(fatigue=fatigue, stop=stop, pair=pair):
+                host = self._host()
+                if pair:
+                    host._training_pair = ["11", "22"]
+                snapshot = SimpleNamespace(members=[
+                    SimpleNamespace(slot=1, serial_id="11", fatigue=51),
+                    SimpleNamespace(slot=2, serial_id="22", fatigue=fatigue, equipment=(True, True, False))])
+                with patch("touken.flows.sortie.time.sleep"), patch(
+                        "touken.flows.battle.read_team_snapshot", return_value=snapshot):
+                    messages = list(host.sortie_stream(chapter=1, map_no=1, team_no=3,
+                        auto_equip=False, auto_march=True, retreat_before_boss=True,
+                        stop_on_fatigue=stop))
+                self.assertEqual("[出阵] 找不到即刻出阵按钮" in messages, allowed)
+                if not allowed:
+                    self.assertTrue(any("重疲劳" in m or "掉花" in m for m in messages))
+
     def test_rotate_runs_each_loop_after_team_pick(self):
         host = self._host()
         from unittest.mock import patch

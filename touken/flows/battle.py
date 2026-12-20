@@ -760,6 +760,39 @@ class BattleMixin:
         from ..expedition_sakura import pending_restore
         return pending_restore() and not getattr(self, '_expedition_sakura_active', False)
 
+    def _manual_fatigue_ok(self, team_no, tag, cache):
+        """复用本圈验伤快照；不齐时再读画面。双人带练还要确认护卫仍在飘花。"""
+        pair = getattr(self, "_training_pair", None)
+        snapshot = read_team_snapshot(self, team_no, cache=cache)
+        values = {m.slot: m.fatigue for m in snapshot.members if m.fatigue is not None} if snapshot else {}
+        if pair and (not snapshot or {m.slot: m.serial_id for m in snapshot.members} != dict(enumerate(pair, 1))):
+            yield f"{tag} ✗ 未确认双人带练站位，停止出阵"
+            return False
+        if not snapshot or len(values) != len(snapshot.members):
+            reader = getattr(self, "_read_rows_fatigue", None)
+            if reader and hasattr(self.device, "ocr_all"):
+                for slot, (_, value) in reader().items():
+                    values.setdefault(slot, value)
+        if pair:
+            guard = next(m for m in snapshot.members if m.slot == 2)
+            if guard.equipment is not None and sum(guard.equipment) < 2:
+                yield f"{tag} ✗ 二号位护卫刀装不足两件，停止双人带练"
+                return False
+            if not {1, 2} <= values.keys():
+                yield f"{tag} ✗ 双人带练气力未读齐，停止出阵"
+                return False
+            yield f"{tag} 控花复核 · 队长气力 {values[1]}，护卫气力 {values[2]}"
+            if values[2] < 50:
+                yield f"{tag} ✗ 二号位护卫已掉花，双人带练停止，归还原队"
+                return False
+        if values and min(values.values()) < 20:
+            slot = min(values, key=values.get)
+            yield f"{tag} ✗ 部队{team_no}的{slot}号位气力 {values[slot]}/100，重疲劳，停止出阵，本圈未打"
+            return False
+        if not values:
+            yield f"{tag} 气力未读清，本圈沿用伤势检查"
+        return True
+
     def _safe_depart_stream(self, cfg: dict, team_no: int, tag: str,
                             repair_threshold: str = "light",
                             auto_equip: bool = False,
@@ -840,6 +873,10 @@ class BattleMixin:
         if prepare_team_stream is not None:
             if (yield from prepare_team_stream()) is False:
                 return False, team_record_saved
+
+        if (departure_state and departure_state.get("check_fatigue")
+                and not (yield from self._manual_fatigue_ok(team_no, tag, log_cache))):
+            return False, team_record_saved
 
         equip_retries = 0
         record_restore_tried = False

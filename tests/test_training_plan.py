@@ -168,3 +168,96 @@ def test_release_only_when_needed_and_approved_for_exact_batch(state, monkeypatc
     stock.pop()
     teams.pop("5")
     assert delegation.build(opts)[1]["releaseOption"] is None
+
+
+@pytest.mark.parametrize("case", ["normal", "leave", "changed", "ambiguous", "wilt", "shortage", "already"])
+def test_two_member_training_and_restore(state, monkeypatch, case):
+    loan = training.loan
+    monkeypatch.setattr(training.sword_db, "find_game_sword", lambda n: (
+        n, dict(name_zh=f"刀{n}", type="短刀", slots=1), "normal" if n == 7 else "kiwame"))
+    swords = state["swords"]
+    swords["7"]["level"] = 12
+    gear = []
+    for sid, row in swords.items():
+        for i in (1, 2, 3):
+            item = sid + str(i) if sid == "2" and i <= 2 else None
+            row[f"equip_serial_id{i}"] = item
+            if item:
+                gear.append(dict(serial_id=item, equip_id=30, soldier=6))
+    gear.append(dict(serial_id="99", equip_id=12, soldier=8))
+    monkeypatch.setattr(training.lineup_equipment, "archived_equipment", lambda _: gear)
+    if case == "already":
+        state["formation"]["teams"]["3"]["slots"] = dict(zip("123456", ["7", "2", None, None, None, None]))
+    original = state["formation"]["teams"]["3"]["slots"]
+    params, notes = training.recommend(["7"], set())
+    assert params["map_no"] == 4 and params["chapter"] == 1
+    assert params["training_party"]["after"] == ["7", "2", None, None, None, None]
+    assert params["retreat_before_boss"] and not params["rotate_captain"] and not params["auto_march"]
+    assert "争誉" in notes[0]
+    if case == "wilt":
+        swords["2"]["fatigue"] = 49
+    if case == "shortage":
+        gear.pop()
+    slots = {k: dict(serial_id=v) for k, v in original.items()}
+    body = dict(sword=swords, party={"3": dict(status="1", slot=slots)},
+                equip={r["serial_id"]: r for r in gear})
+    entries = [dict(serial_id=str(n), observation_id=f"youzu:{n}",
+                    form_status="normal" if n == 7 else "kiwame", name_zh=f"刀{n}", sword_catalog_id=n)
+               for n in range(1, 11)]
+    calls = []
+
+    def fresh(*args):
+        yield from ()
+        return body
+
+    def clear(team):
+        assert loan._pending() and team == 3
+        calls.append("clear")
+        for row in slots.values():
+            row["serial_id"] = None
+        yield from ()
+        return True
+
+    def apply(agent, record, **kwargs):
+        calls.append(len(record["slots"]))
+        for k, row in record["slots"].items():
+            slots[k]["serial_id"] = row["observation_id"].split(":")[1]
+        yield from ()
+        return True
+
+    def dispatch(agent, path, settings):
+        assert agent._training_pair == ["7", "2"]
+        assert list(loan._lineup(body, 3).values()) == params["training_party"]["after"]
+        calls.append("battle")
+        if case == "leave":
+            slots["2"]["serial_id"] = None
+        if case == "changed":
+            slots["3"]["serial_id"] = "8"
+        yield from ()
+
+    monkeypatch.setattr(training.sword_archive, "get_sword_archive", lambda: dict(entries=entries))
+    monkeypatch.setattr(training, "fresh_body_stream", fresh)
+    monkeypatch.setattr(loan, "fresh_body_stream", fresh)
+    monkeypatch.setattr(loan, "available_events", lambda _: [])
+    monkeypatch.setattr("touken.selection_identity.identity_unique", lambda *_: case != "ambiguous")
+    monkeypatch.setattr("touken.player_control.held", lambda: False)
+    monkeypatch.setattr(loan, "_verify", lambda a, t, expected: loan._lineup(body, t) == expected)
+    monkeypatch.setattr(loan.custom_formations, "apply_formation_preset_stream", apply)
+    monkeypatch.setattr(training.lineup_equipment, "prepare", lambda *_a, **_k: iter(()))
+    agent = SimpleNamespace(device=None, navigate_to_stream=lambda _: iter(()), current_location="本丸",
+                            _prepare_sakura_team=clear)
+    stream = training.run(agent, "", params, dispatch)
+    if case in ("wilt", "shortage", "ambiguous"):
+        with pytest.raises(FlowAborted):
+            list(stream)
+        assert not calls
+        return
+    list(stream)
+    assert not loan._pending() and agent._training_pair is None
+    if case == "already":
+        assert calls == ["battle"]
+    elif case in ("leave", "changed"):
+        assert calls == ["clear", 2, "battle"]
+    else:
+        assert calls == ["clear", 2, "battle", 5]
+        assert loan._lineup(body, 3) == original

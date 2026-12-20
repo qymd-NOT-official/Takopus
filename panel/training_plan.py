@@ -1,5 +1,6 @@
-"""点名练级。先试排，开工只核对预览中的六振，不另找替身。"""
+"""点名练级。先试排，开工只核对预览中的成员，不另找替身。"""
 from itertools import combinations
+import time
 
 from touken import event_briefing, game_sword_archive, sword_archive, sword_db, youzu_log
 from touken.battlefield import Battlefield, LEVELS
@@ -7,7 +8,7 @@ from touken.carry_advice import guard_assessment
 from touken.expedition_sakura import fresh_body_stream
 from touken.flow_control import FlowAborted
 
-from . import activity_automation as loan, bench_troops, lineup_equipment, scheduler
+from . import activity_automation as loan, bench_troops, lineup_equipment, scheduler, training_pair
 from .activity_automation import _number
 
 
@@ -104,6 +105,14 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
     options = []
     maps = _maps()
     stock = lineup_equipment.archived_equipment(state) if auto_equip else None
+    low = next((m for m in maps if m["chapter"] == 1 and m["map_no"] == 4), None)
+    if len(ids) == 1 and stock and low:
+        pair = training_pair.recommend(
+            state["swords"], {s: m for s, m in members.items() if not _issue(m)}, stock, teams,
+            lambda t: t not in excluded and (not occupied or t in occupied),
+            learners[0], low, horses, gear_details)
+        if pair:
+            return pair
     for number, party in teams.items():
         team = int(number)
         if team in excluded or (occupied and team not in occupied) or party.get("home") is not True:
@@ -174,13 +183,17 @@ def run(agent, path, params, dispatch):
     parties = {k: loan._lineup(body, k) for k in body.get("party", {})}
     before = parties.get(str(team))
     after = dict(zip("123456", expected["after"], strict=True))
+    pair = expected.get("pair") is True
+    active = [sid for sid in after.values() if sid]
     if (not all(parties.values()) or not before or [before[k] for k in "123456"] != expected["before"]
-            or len(set(after.values())) != 6 or not set(expected["targets"]) <= set(after.values())
-            or set(after.values()) & loan._other_members(parties, team)):
+            or len(set(active)) != (2 if pair else 6) or not set(expected["targets"]) <= set(active)
+            or (pair and (expected["targets"] != active[:1] or expected["after"] != active + [None] * 4
+                          or (before != after and (team == 1 or not all(before.values())))))
+            or set(active) & loan._other_members(parties, team)):
         raise FlowAborted("练级编队或占用情况已变化，保留当前安排")
     swords = body.get("sword") or {}
     live = {}
-    for sid in set(before.values()) | set(after.values()):
+    for sid in (set(active) | set(before.values())) - {None}:
         member = _member(sid, swords.get(sid, {}))
         if not member or _issue(member) or (sid in expected["targets"] and member["level"] >= 99):
             raise FlowAborted("练级成员状态已变化，请重新预览")
@@ -189,10 +202,20 @@ def run(agent, path, params, dispatch):
     entry = next((m for m in _maps() if (m["chapter"], m["map_no"]) ==
                   (params["chapter"], params["map_no"])), None)
     if (not entry or not _fits(entry, [live[s] for s in targets],
-                               [live[s] for s in after.values() if s not in targets])):
+                               [live[s] for s in active if s not in targets])):
         raise FlowAborted("护卫状态已变化，暂不按旧方案带练")
+    if pair:
+        if not training_pair.assess(swords, list((body.get("equip") or {}).values()),
+                                    live[active[0]], live[active[1]], entry, expected["horses"]):
+            raise FlowAborted("双人带练的护卫或远战刀装已变化，未改队")
+        if before != after:
+            from touken.selection_identity import identity_unique
+            events = loan.available_events(agent.device)
+            since = time.time() - 300
+            if not all(identity_unique(events, sid, since) for sid in set(before.values()) | set(active)):
+                raise FlowAborted("双人带练无法逐振确认换入与归还身份，未改队")
     plan = loan.lineup_plan(team, before, after, swords, sword_archive.get_sword_archive(),
-                       "练级", "按本次点名练级")
+                       "练级", "按本次点名练级", rebuild=pair and before != after)
     if not plan:
         raise FlowAborted("无法核对换入或归还的刀剑身份，未出阵")
 
@@ -203,5 +226,11 @@ def run(agent, path, params, dispatch):
         if settings.get("auto_equip", True) in (True, "true", "1", "yes", "on"):
             yield from lineup_equipment.prepare(host, plan, body, entry, targets,
                                                 horses=expected.get("horses") is True)
-        yield from dispatch(host, config_path, settings)
+        if not pair:
+            return (yield from dispatch(host, config_path, settings))
+        host._training_pair = active
+        try:
+            return (yield from dispatch(host, config_path, settings))
+        finally:
+            host._training_pair = None
     yield from loan.execute_lineup(agent, plan, sortie, "sortie", params, path)

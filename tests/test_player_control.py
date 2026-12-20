@@ -227,3 +227,31 @@ def test_osaka_handoff_end_to_end_without_device(monkeypatch):
     list(run(cfg, settings))
     assert selected == [99, 99]
     assert [f._osaka_floors_total for f in flows] == [1, 1]
+
+
+def test_training_manual_rounds_match_map_team_targets_and_closed_runs(monkeypatch):
+    player_control.set_held(False)
+    end = player_control.PATH.stat().st_mtime
+    since = end - 300
+
+    def trip(t, *, chapter=1, team=3, sid=123, finish=False):
+        def e(ep, offset, **payload):
+            return dict(endpoint=ep, direction="C->S" if not offset else "S->C", status=200,
+                        payload=dict(status=0, now_time=since+t+offset, **payload))
+        party = dict(party_no=team, slot={"1": dict(serial_id=sid)})
+        result = dict(player=dict(party=party))
+        return [e("/sally/sally", 0, episode_id=chapter, field_id=4, party_no=team),
+                e("/sally/sally", 1), e("/battle/battle", 2, result=result),
+                e("/battle/battle", 3, result=result, finish=dict(is_finish=finish)), e("/home", 4)]
+
+    events = (trip(-1) + trip(10) * 2 + trip(20, chapter=2) + trip(30, team=4) +
+              trip(40, sid=321) + trip(50, finish=True) + trip(60)[:-1] + trip(298))
+    monkeypatch.setattr("touken.game_state.available_events", lambda _: events)
+    params = dict(chapter=1, map_no=4, team_no=3, training_party=dict(targets=["123"]))
+    resume = dict(manual_at=since, remaining_runs=5)
+    assert player_control.manual_rounds(None, "sortie", params, resume) == 1
+    params["retreat_before_boss"] = True
+    assert player_control.manual_rounds(None, "sortie", params, resume) == 2
+    assert player_control.manual_rounds(None, "sortie", params, dict(resume, remaining_runs=1)) == 1
+    player_control.set_held(True)
+    assert player_control.manual_rounds(None, "sortie", params, resume) == 0

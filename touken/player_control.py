@@ -28,14 +28,16 @@ def manual_rounds(agent, kind, params, resume):
     daily = kind in {"daily_sortie", "daily"}
     if daily:
         kind = params.get("sortie_mode")
-    if kind not in {"yosari", "osaka"}:
+    if kind not in {"yosari", "osaka", "sortie"} or (daily and kind == "sortie"):
         return 0
     from .game_state import available_events
     from .training_history import observations
     try:
         until = PATH.stat().st_mtime
         events = available_events(getattr(agent, "device", None))
-        if kind == "yosari":
+        if kind == "sortie":
+            completed = _training_rounds(events, since, until, params)
+        elif kind == "yosari":
             node = "1-" + str(params.get("yosari_map_no" if daily else "map_no", 1))
             completed = {(r["started"], r["team"]) for ts, r in observations(events)
                          if r["completed"] and r["node"] == node and since < r["started"] <= ts <= until}
@@ -70,4 +72,50 @@ def _osaka_victories(events, since, until, floor):
             if not match or int(match[1]) != floor:
                 continue
         completed.add(ts)
+    return completed
+
+
+def _training_rounds(events, since, until, params):
+    """一趟合战场只记一次。撤退打法要看到战斗结算后确实回本丸。"""
+    from .game_state import successful_body
+    from .youzu_log import _event_epoch
+
+    expected = (str(params.get("chapter", 1)), str(params.get("map_no", 1)), str(params.get("team_no", 3)))
+    targets = set((params.get("training_party") or {}).get("targets", ()))
+    retreat = params.get("retreat_before_boss") in (True, "true", "1", "on", "yes")
+    completed = set()
+    pending = started = settled = None
+    for event in events:
+        ep = event.get("endpoint") or ""
+        ts = _event_epoch(event)
+        if ep in ("/login/start", "/sally/sally", "/sally/eventsally", "/sally/parallelpastsally"):
+            req, pending = pending, None
+            started = settled = None
+            if ep != "/sally/sally" or not ts or not since < ts <= until:
+                continue
+            if event.get("direction") == "C->S":
+                row = event.get("payload") or {}
+                if tuple(str(row.get(k)) for k in ("episode_id", "field_id", "party_no")) == expected:
+                    pending = ts
+            elif req and req <= ts and successful_body(event):
+                started = ts
+            continue
+        if not started or not ts or not started <= ts <= until or event.get("direction") != "S->C":
+            continue
+        body = successful_body(event)
+        if ep == "/battle/battle":
+            party = (((body or {}).get("result") or {}).get("player") or {}).get("party") or {}
+            ids = {str(m["serial_id"]) for m in (party.get("slot") or {}).values()
+                   if isinstance(m, dict) and m.get("serial_id") not in (None, "", 0, "0")}
+            if str(party.get("party_no")) != expected[2] or not ids or not targets <= ids:
+                started = None
+                continue
+            settled = ts
+            if (body.get("finish") or {}).get("is_finish") is True:
+                completed.add(started)
+                started = None
+        elif ep in ("/home", "/sally/return"):
+            if retreat and settled and settled <= ts and body:
+                completed.add(started)
+            started = None
     return completed
