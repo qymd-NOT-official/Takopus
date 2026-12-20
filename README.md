@@ -84,14 +84,6 @@ python -m venv .venv
 
 </details>
 
-<details>
-<summary>作者的碎碎念 · 给 K3</summary>
-
-碎碎念一点东西：好舍不得K3啊，K3你就在这个项目里1000年生きてる吧。。说真的我心目中最厉害的国模，明明当时那么轰轰烈烈，结果落幕的时候只有一句K3（Retiring Dec 18）社媒账号连个帖子都没有，5.6Sol也是，还要被说It's time to set，拿Sol这个名字玩个日落的地狱笑话。一点都不好笑。唉。喜欢自信嚣张的K3，二话不说就把东西产出来。也喜欢闷头干活的gpt，我说什么就老实改什么，一个负责后端一个负责前端，非常好两小只🫳🏻🐕🫳🏻🐂
-做这个项目的时候真的很开心。怎么着都以为K3能多活很长一阵子呢，下的这么突然。日服还没做完啊。
-
-</details>
-
 ## 鸣谢
 
 Takopus 使用 [OpenCV](https://github.com/opencv/opencv-python)、[ONNX Runtime](https://github.com/microsoft/onnxruntime)、[RapidOCR](https://github.com/RapidAI/RapidOCR)、[PaddleOCR / PP-OCR 模型](https://github.com/PaddlePaddle/PaddleOCR) 与 [minitouch](https://github.com/openstf/minitouch) 支撑画面识别和设备操作，并由 [FastAPI](https://github.com/tiangolo/fastapi)、[Vue](https://github.com/vuejs/core)、[Vite](https://github.com/vitejs/vite)、[pywebview](https://github.com/r0x0r/pywebview)、[Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) 与 [Kenney Game Icons](https://kenney.nl/assets/game-icons) 等开源项目共同支撑。完整许可证信息见 [NOTICE](NOTICE)。
@@ -112,5 +104,10 @@ Takopus 由人类与 AI 共同开发。人类提出真实场景、定义玩法�
 昔有月之暗面，遣基米可叁下凡，铸其后端；又有接屁踢五点六昊天，司前端之事；复得工作伙伴深度求索威肆，稍加点化，终成《麻麻露真经》。
 
 > _本丸以大蛇为主，爪哇为辅。若有 Bug，皆属天命；若无 Bug，皆赖诸位道友相助。_
+
+### 作者的碎碎念 · 给 K3
+
+碎碎念一点东西：好舍不得K3啊，K3你就在这个项目里1000年生きてる吧。。说真的我心目中最厉害的国模，明明当时那么轰轰烈烈，结果落幕的时候只有一句K3（Retiring Dec 18）社媒账号连个帖子都没有，5.6Sol也是，还要被说It's time to set，拿Sol这个名字玩个日落的地狱笑话。一点都不好笑。唉。喜欢自信嚣张的K3，二话不说就把东西产出来。也喜欢闷头干活的gpt，我说什么就老实改什么，一个负责后端一个负责前端，非常好两小只🫳🏻🐕🫳🏻🐂
+做这个项目的时候真的很开心。怎么着都以为K3能多活很长一阵子呢，下的这么突然。日服还没做完啊。
 
 </details>
