@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, reactive, ref, watch, type Ref } from 'vue'
 import { api } from '../../api'
+import TrainingPicker from './TrainingPicker.vue'
 
 const host = inject<{
   enabled: Ref<boolean>, running: Ref<boolean>, changingControl: Ref<boolean>
@@ -9,7 +10,7 @@ const host = inject<{
 const names = { daily: '日课', event: '活动', training: '练级', expedition: '远征' }
 type Goal = keyof typeof names
 const focus = ref<Goal>('daily')
-const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, yosariTeam: null as number | null, team: 3, chapter: 1, map: 4, floor: 1 })
+const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, yosariTeam: null as number | null, team: 3, trainIds: [] as string[], chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
 const busy = ref(false)
 const loading = ref(false)
@@ -19,7 +20,7 @@ const held = computed(() => host.control.value !== 'auto' || host.running.value)
 const date = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
 const hints = computed(() => ({
   daily: '每日固定事项', event: plan.value?.eventName || '暂无可确认活动',
-  training: `合战场 ${choices.chapter}-${choices.map} · ${choices.loops} 圈`, expedition: '收取奖励 · 按常用安排派遣',
+  training: choices.trainIds.length ? `点名 ${choices.trainIds.length} 振 · ${choices.loops} 圈` : `合战场 ${choices.chapter}-${choices.map} · ${choices.loops} 圈`, expedition: '收取奖励 · 按常用安排派遣',
 }))
 const summary = computed(() => {
   const d = plan.value?.details
@@ -133,10 +134,13 @@ async function start() {
         <p v-if="choices.goals.includes('daily')">{{ plan?.canTotal && choices.eventMode === 'extra' ? '和日课还差的次数取较大值，不相加。' : '日课的 6 次已包含在内，两项目标取较大值。' }}</p>
       </template>
       <template v-if="focus === 'training'">
+        <TrainingPicker v-model="choices.trainIds" :disabled="busy" />
+        <template v-if="!choices.trainIds.length">
         <p>用当前部队刷合战场，伤势和疲劳按合战场设置处理。</p>
         <label>部队 <select v-model="choices.team"><option v-for="n in 5" :key="n" :value="n">{{ n }}</option></select></label>
         <label>章节 <select v-model="choices.chapter"><option v-for="n in 8" :key="n" :value="n">{{ n }}</option></select></label>
         <label>地图 <select v-model="choices.map"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select></label>
+        </template>
         <label>刷 <input v-model.number="choices.loops" type="number" min="1" max="99" /> 圈</label>
       </template>
       <p v-if="focus === 'expedition'">开工先收一次归来奖励。只派常用安排中已启用的队伍，避开演练、出阵和自动排班占用的队伍。</p>

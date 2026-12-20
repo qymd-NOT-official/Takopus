@@ -1,0 +1,137 @@
+from copy import deepcopy
+from types import SimpleNamespace
+
+import pytest
+
+from panel import delegation, server, training_plan as training
+from touken.flow_control import FlowAborted
+
+
+@pytest.fixture
+def state(monkeypatch, tmp_path):
+    swords = {str(n): dict(sword_id=n, level=99 if n < 5 else 41, hp=33, hp_max=33,
+                           fatigue=80, status="0") for n in range(1, 11)}
+    slots = dict(zip("123456", "123456"))
+    data = dict(swords=swords, formation={"teams": {"3": dict(home=True, slots=slots)}})
+    monkeypatch.setattr(training.game_sword_archive, "read_archive", lambda _: data)
+    monkeypatch.setattr(training.sword_db, "find_game_sword", lambda i:
+                        (i, dict(name_zh=f"刀{i}", type="短刀"), "kiwame"))
+    monkeypatch.setattr(training.scheduler, "managed_teams", lambda *args: set())
+    monkeypatch.setattr(training.loan, "_PENDING", tmp_path / "loan.json")
+    monkeypatch.setattr(delegation, "current_event", lambda: None)
+    monkeypatch.setattr(server, "_load_panel_settings", lambda: {"params": {}})
+    return data
+
+
+def test_pick_by_instance_and_no_silent_fallback(state):
+    state["swords"]["8"]["sword_id"] = 7
+    copies = [r for r in training.targets() if r["label"] == "刀7·极"]
+    assert {r["id"] for r in copies} == {"7", "8"}
+    assert "8" in training.recommend(["8"], set())[0]["training_party"]["after"]
+    for ids in [["7", "8"], ["7", "7"], ["1"], ["5", "6", "7", "9"], ["500"]]:
+        plan, summary = delegation.build(dict(goals=["training"], trainIds=ids))
+        assert not summary["ready"] and summary["warnings"]
+        assert "sortie" not in [n["type"] for n in plan["nodes"]]
+
+
+def test_same_team_map_selection_reservations_and_manual_override(state):
+    original = deepcopy(state)
+    opts = dict(goals=["training"], trainIds=["5", "6"], loops=3)
+    plan, summary = delegation.build(opts)
+    params = plan["nodes"][-2]["params"]
+    assert params["team_no"] == 3 and (params["chapter"], params["map_no"]) == (5, 4)
+    assert params["runs"] == 3 and not params["rotate_captain"]
+    assert params["training_party"]["before"] == params["training_party"]["after"]
+    assert state == original
+    assert training.recommend(["5", "6", "7"], set())[0]["chapter"] == 3
+    with pytest.raises(ValueError, match="占用"):
+        training.recommend(["5"], {3})
+    state["formation"]["teams"]["2"] = dict(home=True, slots={"1": "7"})
+    with pytest.raises(ValueError, match="不同部队"):
+        training.recommend(["5", "7"], set())
+    state["formation"]["teams"]["3"]["slots"]["5"] = "9"
+    with pytest.raises(ValueError):
+        delegation.verified(dict(choices=opts, signature=summary["signature"], limits=summary["limits"]))
+    assert "training_party" not in delegation.build(dict(goals=["training"]))[0]["nodes"][-2]["params"]
+
+
+def test_reserve_recommended_team_for_expedition_and_unchanged_on_clear(state, monkeypatch):
+    schedule = {"common_plan": [{"team_no": i, "enabled": True, "map_code": "x"} for i in (2, 3, 4)]}
+    monkeypatch.setattr(training.scheduler, "load_config", lambda: schedule)
+    monkeypatch.setattr(training.scheduler, "find_map", lambda _: {"name": "测试", "era": 1, "slot": 1})
+    opts = dict(goals=["training", "expedition"], team=2, trainIds=["5"])
+    for selected, routes in [(["5"], [2, 4]), ([], [3, 4])]:
+        plan, _ = delegation.build(dict(opts, trainIds=selected))
+        expedition = next(n for n in plan["nodes"] if n["type"] == "expedition")
+        found = server._daily_plan_inputs({"expedition": expedition["params"]})[4]
+        assert [route["team_no"] for route in found] == routes
+    assert all(item["enabled"] for item in schedule["common_plan"])
+
+
+def test_avoid_managed_away_or_injured(state, monkeypatch):
+    monkeypatch.setattr(training.scheduler, "managed_teams", lambda: {3})
+    with pytest.raises(ValueError):
+        training.recommend(["5"], set())
+    monkeypatch.setattr(training.scheduler, "managed_teams", lambda: set())
+    state["formation"]["teams"]["3"]["home"] = False
+    with pytest.raises(ValueError):
+        training.recommend(["5"], set())
+    state["swords"]["5"].update(hp=3)
+    with pytest.raises(ValueError, match="重伤"):
+        training.recommend(["5"], set())
+
+
+@pytest.mark.parametrize("change", ["normal", "player", "before", "injured", "occupied", "mismatch"])
+def test_dispatch_and_recovery(state, change, monkeypatch):
+    loan = training.loan
+    params, _ = training.recommend(["7"], set())
+    slots = {k: dict(serial_id=v) for k, v in state["formation"]["teams"]["3"]["slots"].items()}
+    body = {"sword": state["swords"], "party": {"3": dict(status="1", slot=slots)}}
+    entries = [dict(serial_id=str(n), observation_id=f"youzu:{n}", form_status="kiwame",
+                    name_zh=f"刀{n}", sword_catalog_id=n) for n in range(1, 11)]
+    if change == "before":
+        slots["1"]["serial_id"] = "9"
+    if change == "injured":
+        state["swords"]["7"]["hp"] = 3
+    if change == "occupied":
+        body["party"]["2"] = dict(status="1", slot={k: dict(serial_id="7" if k == "1" else None)
+                                                     for k in "123456"})
+    if change == "mismatch":
+        entries[6]["sword_catalog_id"] = 100
+    calls = []
+
+    def fresh(*args):
+        yield from ()
+        return body
+
+    def apply(agent, record, **kwargs):
+        calls.append("swap")
+        for slot, row in record["slots"].items():
+            slots[slot]["serial_id"] = row["observation_id"].split(":")[1]
+        yield from ()
+        return True
+
+    def dispatch(agent, path, settings):
+        assert slots["6"]["serial_id"] == "7"
+        calls.append("battle")
+        if change == "player":
+            slots["6"]["serial_id"] = "8"
+        yield from ()
+
+    monkeypatch.setattr(training.sword_archive, "get_sword_archive", lambda: dict(entries=entries))
+    monkeypatch.setattr(training, "fresh_body_stream", fresh)
+    monkeypatch.setattr(loan, "fresh_body_stream", fresh)
+    monkeypatch.setattr(loan, "_verify", lambda a, t, expected: loan._lineup(body, t) == expected)
+    monkeypatch.setattr(loan.custom_formations, "apply_formation_preset_stream", apply)
+    monkeypatch.setattr(server, "_run_sortie", dispatch)
+    agent = SimpleNamespace(navigate_to_stream=lambda _: iter(()), current_location="本丸")
+    job = server._build_sortie(agent, None, params)
+    if change in ("normal", "player"):
+        list(job)
+        assert calls == (["swap", "battle", "swap"] if change == "normal" else ["swap", "battle"])
+        assert slots["6"]["serial_id"] == ("6" if change == "normal" else "8")
+        assert not loan._pending()
+    else:
+        with pytest.raises(FlowAborted):
+            list(job)
+        assert not calls

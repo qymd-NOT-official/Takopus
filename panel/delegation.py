@@ -164,11 +164,25 @@ def build(options, *, approved=None):
         params = scheduled_gameplay.merged_params("sortie", saved.get("sortie", {}))
         params.update(team_no=number("team", 3, 5), chapter=number("chapter", 1, 8),
                       map_no=number("map", 4, 4), runs=number("loops", 1))
-        battles.append({"type": "sortie", "params": params})
-        details["training"].append(f"合战场 {params['chapter']}-{params['map_no']} · {reserve(params)} · {params['runs']} 圈")
-        if approved is None:
+        params.pop("training_party", None)
+        targets = options.get("trainIds", [])
+        notes = []
+        if targets != []:
+            from .training_plan import recommend
+            try:
+                busy = reservations | ({1} if event and count and event[0] == "hyakki" else set())
+                recommendation, notes = recommend(targets, busy)
+                params.update(recommendation)
+            except ValueError as exc:
+                blocked = True
+                warnings.append(str(exc))
+        elif approved is None:
             from .formation_preview import training_advice
-            details["training"].extend(training_advice(params))
+            notes = training_advice(params)
+        if not targets or "training_party" in params:
+            battles.append({"type": "sortie", "params": params})
+            details["training"].append(f"合战场 {params['chapter']}-{params['map_no']} · {reserve(params)} · {params['runs']} 圈")
+            details["training"].extend(notes)
     if "expedition" in goals:
         schedule = scheduler.load_config()
         values = expedition_snapshot(schedule, saved.get("sakura", {}))

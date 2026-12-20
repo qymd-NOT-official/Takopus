@@ -41,6 +41,9 @@ type JpDailySchedule = {
 const workshopUrl = (path: string, server: string) => server === 'jp' ? path + '?server=jp' : path
 
 export const api = {
+  trainingTargets: () => request<Array<{
+    id: string; label: string; level: number; team: number; slot: string; issue: string; ranbu: number
+  }>>('/api/delegation/training-targets'),
   delegatePreview: (options: ScriptParams) => request<{
     ready: boolean; signature: string; eventName: string; osaka: boolean
     canTotal: boolean; todayTarget: number | null

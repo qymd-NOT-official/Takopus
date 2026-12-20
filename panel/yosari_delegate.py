@@ -1,5 +1,4 @@
 """One-off Yosari team selection for CN commissions."""
-from uuid import uuid4
 
 from touken import sword_archive, sword_db, training_history, youzu_log
 from touken.client_equipment import EQUIPMENT_NAMES
@@ -9,7 +8,6 @@ from touken.team_state import injury_reaches_threshold
 
 from . import activity_automation as loan, formation_preview, scheduler
 from .activity_automation import _number
-from .event_briefing_api import _slot_entry
 
 
 def blocked(body, team, settings, blacklist):
@@ -59,23 +57,7 @@ def choose(body, settings, blacklist, managed, history, archive):
     after = dict(zip("123456", choice["after"]))
     if team in excluded or len(set(after.values())) != 6 or choice["trial"]:
         return None
-    entries = {str(e.get("serial_id")): e for e in archive.get("entries", [])}
-    original, changes = {}, {}
-    for slot, serial in after.items():
-        if serial == before[slot]:
-            continue
-        for target, sid in ((changes, serial), (original, before[slot])):
-            entry = entries.get(sid, {})
-            row = swords.get(sid, {})
-            found = sword_db.find_game_sword(_number(row.get("sword_id")))
-            if (not found or found[0] != entry.get("sword_catalog_id")
-                    or found[2] != entry.get("form_status")
-                    or entry.get("observation_id") != f"youzu:{sid}"
-                    or str(row.get("status")) != "0"):
-                return None
-            target[slot] = _slot_entry({**entry, "level": _number(row.get("level"))})
-    return dict(team=team, before=before, after=after, changes=changes, original=original,
-                mode="异去", restore=True, decision_id=uuid4().hex, reason=choice["reason"])
+    return loan.lineup_plan(team, before, after, swords, archive, "异去", choice["reason"])
 
 
 def run(agent, path, settings, dispatch):

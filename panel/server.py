@@ -761,6 +761,14 @@ def _build_hanafuda(agent, config_path, params):
 
 
 def _build_sortie(agent, config_path, params):
+    if params.get("training_party"):
+        from .training_plan import run
+        yield from run(agent, config_path, params, _run_sortie)
+    else:
+        yield from _run_sortie(agent, config_path, params)
+
+
+def _run_sortie(agent, config_path, params):
     team_no = yield from _team_with_preset_stream(agent, params)
     if team_no is None:
         return
@@ -2710,6 +2718,13 @@ async def api_scripts(server: str = ""):
         # 概览页「常用功能」联动：绑活动的脚本没开放就先收起来（配置页不受影响）
         "event_hidden": [] if server == "jp" else _event_hidden_scripts(),
     }
+
+
+@app.get("/api/delegation/training-targets")
+def api_training_targets():
+    from .training_plan import targets
+    _game_server("cn")
+    return targets()
 
 
 @app.post("/api/delegation/preview")

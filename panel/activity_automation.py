@@ -185,6 +185,27 @@ def _plan(body, team, event, archive, restore):
             "changes": changes, "original": original}, None
 
 
+def lineup_plan(team, before, after, swords, archive, mode, reason):
+    """只对需要临时交换的槽位建立可归还的快照。"""
+    entries = {str(e.get("serial_id")): e for e in archive.get("entries", [])}
+    original, changes = {}, {}
+    for slot, serial in after.items():
+        if serial == before[slot]:
+            continue
+        for target, sid in ((changes, serial), (original, before[slot])):
+            entry = entries.get(sid, {})
+            row = swords.get(sid, {})
+            found = sword_db.find_game_sword(_number(row.get("sword_id")))
+            if (not found or found[0] != entry.get("sword_catalog_id")
+                    or found[2] != entry.get("form_status")
+                    or entry.get("observation_id") != f"youzu:{sid}"
+                    or str(row.get("status")) != "0"):
+                return None
+            target[slot] = _slot_entry({**entry, "level": _number(row.get("level"))})
+    return dict(team=team, before=before, after=after, changes=changes, original=original,
+                mode=mode, restore=True, decision_id=uuid4().hex, reason=reason)
+
+
 def _save_pending(record):
     _PENDING.parent.mkdir(parents=True, exist_ok=True)
     temporary = _PENDING.with_suffix(".tmp")
@@ -366,7 +387,7 @@ def execute_lineup(agent, plan, dispatch, script, settings, config_path):
     _decision(agent, plan, "planned", plan.get("reason") or "已确认活动开放，按推荐练度和在家成员编队")
     try:
         if changes and not (yield from custom_formations.apply_formation_preset_stream(
-                agent, _record(team, "异去临时编队" if script == "yosari" else "自动活动编队", changes), preserve_unselected=True)):
+                agent, _record(team, plan["mode"] + "临时编队" if script in ("yosari", "sortie") else "自动活动编队", changes), preserve_unselected=True)):
             raise FlowAborted("推荐编队没换齐，本次未出阵")
         if not _verify(agent, team, plan["after"]):
             raise FlowAborted("没有确认活动编队，本次未出阵")

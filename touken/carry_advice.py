@@ -29,24 +29,11 @@ def carry_advice(field, members, *, fast_spear=False, check_kebi=False, history=
         return "战场难度、时间或场景不全，暂不估带练人数。"
     if len(members) != 6:
         return "候选不足六振，暂不估带练人数。"
-    target = LEVELS.get(field.difficulty + 1)
-    if not target:
+    assessment = guard_assessment(field, members, fast_spear)
+    if not assessment:
         return "没有更高一档的护卫参考等级，带练余力待实战确认。"
-    # 低难图只列初姿。极化护卫可用更高难度已有的首档参考，不能反向推算初姿。
-    if "kiwame" not in target and any(m["form"] == "kiwame" for m in members):
-        target = {**target, "kiwame": next(v["kiwame"] for d, v in sorted(LEVELS.items())
-                                           if d > field.difficulty and "kiwame" in v)}
-    checks = [(_shortfall(field, m, target), m) for m in members]
-    reasons = Counter(reason for reason, _ in checks)
-    flowering = sum(m["fatigue"] >= 50 for reason, m in checks if not reason)
-    count = reasons.pop(None, 0)
-    grades = "、".join(("极" if form == "kiwame" else "初") + str(level) + "级"
-                      for form, level in target.items())
-    # 第一次试练的建议上限。无损战报另行判断，不能把练度当成通关记录。
-    limit = 1 if fast_spear or field.difficulty >= 6 else 2 if field.difficulty >= 3 else 3
-    # 多带时只把飘花护卫计入余力，未飘花的合格成员仍可五带一。
-    if limit > 1 and flowering < 6 - limit:
-        limit = 1
+    guards, reasons, grades, flowering, limit = assessment
+    count = len(guards)
     minimum = 6 - limit
     if current:
         gap = max(0, minimum - count)
@@ -85,3 +72,25 @@ def carry_advice(field, members, *, fast_spear=False, check_kebi=False, history=
     if check_kebi:
         text += "若已开检非违使，不建议带低练刀。"
     return text
+
+
+def guard_assessment(field, members, fast_spear=False):
+    target = LEVELS.get(field.difficulty + 1)
+    if not target:
+        return None
+    # 低难图只列初姿。极化护卫可用更高难度已有的首档参考，不能反向推算初姿。
+    if "kiwame" not in target and any(m["form"] == "kiwame" for m in members):
+        target = {**target, "kiwame": next(v["kiwame"] for d, v in sorted(LEVELS.items())
+                                           if d > field.difficulty and "kiwame" in v)}
+    checks = [(_shortfall(field, m, target), m) for m in members]
+    reasons = Counter(reason for reason, _ in checks)
+    flowering = sum(m["fatigue"] >= 50 for reason, m in checks if not reason)
+    reasons.pop(None, None)
+    grades = "、".join(("极" if form == "kiwame" else "初") + str(level) + "级"
+                      for form, level in target.items())
+    # 第一次试练的建议上限。无损战报另行判断，不能把练度当成通关记录。
+    limit = 1 if fast_spear or field.difficulty >= 6 else 2 if field.difficulty >= 3 else 3
+    # 多带时只把飘花护卫计入余力，未飘花的合格成员仍可五带一。
+    if limit > 1 and flowering < 6 - limit:
+        limit = 1
+    return [m for reason, m in checks if not reason], reasons, grades, flowering, limit
