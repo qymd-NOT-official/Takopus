@@ -22,7 +22,8 @@ class PracticeLoopMixin:
     def practice_stream(self, dry_run: bool = True, max_wins: int = None,
                         team_no: int = None, formation_mode: str = None,
                         formation: str = None, *, confirmed_wins: int | None = None,
-                        practice_pool: tuple[int, ...] | None = None):
+                        practice_pool: tuple[int, ...] | None = None,
+                        practice_matchup: bool = False):
         """
         流式演练：扫描 5 个对手，逐个读取阵容，挑软柿子打
 
@@ -93,7 +94,7 @@ class PracticeLoopMixin:
 
         def assess(members, *, recheck=False):
             verdict, reasons = self._judge(members)
-            selected = fixed_team
+            decision = None
             if (commissioned or (dry_run and advise)) and self._strength_key(members)[1] == 6 and all(
                     (m.get("level") or 0) >= 99 for m in members):
                 return "躲", ["满级六极短，委托优先保胜率"], None
@@ -106,9 +107,10 @@ class PracticeLoopMixin:
                     return "躲", [f"推荐队与指定部队{fixed_team}不符"], None
                 if auto and decision.team not in practice_pool:
                     return "躲", ["推荐队不在本次委托范围"], None
-                selected = decision.team
                 reasons.append(decision.reason)
-            return verdict, reasons, selected
+                if practice_matchup and auto:
+                    reasons.append(decision.formation or "沿用日课阵形")
+            return verdict, reasons, decision
 
         for row_idx in order:
             opponent = self._inspect_opponent(row_idx)
@@ -157,15 +159,17 @@ class PracticeLoopMixin:
                 failed = True
                 yield f"[演练] 对手{row_idx + 1}: 再次进入失败，跳过"
                 continue
-            verdict, reasons, selected = assess(current["members"], recheck=True)
+            verdict, reasons, decision = assess(current["members"], recheck=True)
             if verdict != "打":
                 yield f"[演练] 对手{row_idx + 1}: 当前阵容不适合挑战，跳过（{'；'.join(reasons)}）"
                 self._back_to_list()
                 continue
             cfg = vcfg
             if auto:
-                yield f"[演练] 对手{row_idx + 1} · 复核通过，派部队{selected}"
-                cfg = dict(vcfg, team_no=selected, practice_auto=True)
+                cfg = dict(vcfg, team_no=decision.team, practice_auto=True)
+                if practice_matchup and decision.formation:
+                    cfg.update(formation=decision.formation, formation_mode="manual")
+                yield f"[演练] 对手{row_idx + 1} · 复核通过，派部队{decision.team}"
             result = yield from self._fight_one(cfg, row_idx)
             if result == "team_unconfirmed":
                 return Verdict(False, "✗ 未确认演练队伍，未开战")

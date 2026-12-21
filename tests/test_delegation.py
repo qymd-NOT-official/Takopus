@@ -205,3 +205,13 @@ def test_auto_practice_keeps_expedition_reservations_without_applying_presets(da
     assert data[1]["params"]["team_no"] == "preset:missing"
     with pytest.raises(ValueError):
         delegation.build(dict(options, autoPractice=False))
+
+
+def test_formation_strategy_only_enabled_for_this_commission(data):
+    original = copy.deepcopy(data)
+    for choice in ("matchup", True, False):
+        plan, summary = delegation.build({"goals": ["daily"], "autoPractice": choice})
+        params = next(n["params"] for n in plan["nodes"] if n["type"] == "practice")
+        assert bool(params.get("practice_matchup")) == (choice == "matchup")
+        assert any("选队和阵形" in line for line in summary["details"]["daily"]) == (choice == "matchup")
+    assert data == original

@@ -1459,6 +1459,7 @@ def _build_practice(agent, config_path, params):
     if budget and "practice_pool" in params:
         team_no = None
         kwargs["practice_pool"] = tuple(params["practice_pool"])
+        kwargs["practice_matchup"] = params.get("practice_matchup") is True
     else:
         team_no = yield from _team_with_preset_stream(agent, params, default=2)
         if team_no is None:

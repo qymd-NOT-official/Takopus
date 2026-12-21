@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 
 from . import game_sword_archive, sword_db
-from .client_equipment import troop_capacity
+from .client_equipment import EQUIPMENT_NAMES, troop_capacity
 from .youzu_log import _int, injury_tier
 
 
@@ -12,6 +12,7 @@ class Team:
     levels: tuple
     types: tuple  # 普刀用空串，极刀保留刀种
     gaps: int
+    shield_tachi: int = 0
 
     @property
     def summary(self):
@@ -33,6 +34,8 @@ def read_team(state, number):
     if not isinstance(slots, dict) or set(slots) != set("123456") or not slots["1"]:
         return None, "编队为空或记录不全"
     levels, types, seen, gaps = [], [], set(), 0
+    shields = state.get("shield_serials", set())
+    shield_tachi = 0
     for serial in slots.values():
         if serial is None:
             continue
@@ -52,10 +55,14 @@ def read_team(state, number):
         fields = [f"equip_serial_id{i+1}" for i in range(capacity)]
         if not fields or any(key not in row for key in fields):
             return None, "刀装信息不全"
-        gaps += sum(_int(row[key]) <= 0 for key in fields)
+        gear = [_int(row[key]) for key in fields]
+        gaps += sum(serial_id <= 0 for serial_id in gear)
+        if (form == "kiwame" and info["type"] == "太刀"
+                and len(set(gear)) == 3 and shields.issuperset(gear)):
+            shield_tachi += 1
         levels.append(level)
         types.append(info["type"] if form == "kiwame" else "")
-    return Team(number, tuple(levels), tuple(types), gaps), ""
+    return Team(number, tuple(levels), tuple(types), gaps, shield_tachi), ""
 
 
 def preview(number):
@@ -67,6 +74,7 @@ def preview(number):
 class Match:
     team: int | None
     reason: str
+    formation: str | None = None
 
 
 def match(teams, enemies):
@@ -90,7 +98,9 @@ def match(teams, enemies):
             if len(guards) < len(extreme) or sum(guards)*len(extreme) < sum(
                     m["level"] for m in extreme)*len(guards):
                 continue
-            key = (team.types.count(want), len(guards), sum(guards))
+            # 优先比较确实带满三盾的极太，未知品质、其他兵种不加分。
+            key = (team.shield_tachi if want == "太刀" else 0,
+                   team.types.count(want), len(guards), sum(guards))
         else:
             if max(guards) < max(m["level"] for m in enemies):
                 continue
@@ -99,13 +109,22 @@ def match(teams, enemies):
     if not choices:
         return Match(None, "暂无人数、练度和刀装都合适的现成队")
     team = max(choices, key=lambda pair: pair[0])[1]
+    formation = None
     if not extreme:
         reason = "有极刀护卫，可顺带练级" if min(team.levels) < 99 else "有极刀护卫"
-    elif team.types.count(want):
-        reason = "对面极短为主，优先极太，需另核盾兵" if want == "太刀" else "优先极短速攻"
+    elif want == "太刀" and team.shield_tachi:
+        reason = f"对面极短为主，{team.shield_tachi} 振极太带满三盾"
+        if team.shield_tachi * 2 >= len(team.levels):
+            formation = "横队阵"
+    elif want == "太刀" and team.types.count(want):
+        reason = "对面极短为主，优先极太，未确认三盾"
+    elif want == "短刀" and team.types.count(want):
+        reason = "优先极短速攻"
+        if team.types.count(want) * 2 >= len(team.levels):
+            formation = "逆行阵"
     else:
         reason = "按极刀人数和练度备选"
-    return Match(team.number, f"可考虑部队{team.number}，{reason}")
+    return Match(team.number, f"可考虑部队{team.number}，{reason}", formation)
 
 
 def recommend(teams, enemies):
@@ -131,5 +150,21 @@ def current_formation(events, now):
             break
         # 档案只收完整刀装名单，临时换装还需合并逐振更新。
         state["swords"] = sword_facts(recent)["swords"]
+        # 只按刀装实例对应的兵种识别。战斗内的剩余兵力与品质无关。
+        shields = set()
+        for update in recent:
+            equipment = (successful_body(update) or {}).get("equip")
+            if not isinstance(equipment, dict):
+                continue
+            for row in equipment.values():
+                if not isinstance(row, dict) or "equip_id" not in row:
+                    continue
+                serial = _int(row.get("serial_id"))
+                kind, name = EQUIPMENT_NAMES.get(_int(row["equip_id"]), ("", ""))
+                if serial > 0 and kind == "troop" and name.startswith("盾兵·"):
+                    shields.add(serial)
+                else:
+                    shields.discard(serial)
+        state["shield_serials"] = shields
         return state
     return None

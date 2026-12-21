@@ -204,3 +204,50 @@ def test_auto_cannot_start_if_team_tab_unconfirmed(monkeypatch):
     host._select_team_confirmed = select
     lines = list(host._fight_one(dict(team_no=4, practice_auto=True), 0))
     assert len(clicks) == 1 and "未开战" in lines[-1]
+
+
+def test_matchup_identifies_equipped_shields_by_serial_not_soldier_count(monkeypatch):
+    from test_training_history import event
+    monkeypatch.setattr(advice.sword_db, "find_game_sword",
+                        lambda _: ("known", {"type": "太刀"}, "kiwame"))
+    slots = {n: {"serial_id": 1 if n == "1" else None} for n in "123456"}
+    sword = dict(serial_id=1, sword_id=1, level=95, hp=40, hp_max=90,
+                 equip_serial_id1=11, equip_serial_id2=12, equip_serial_id3=13)
+    gear = {str(i): dict(serial_id=i, equip_id="15", soldier=i-3) for i in (11, 12, 13)}
+    events = [event("/party/list", 100, party={"1": dict(slot=slots, status=1)},
+                    sword={"1": sword}, equip=gear)]
+
+    def count():
+        return advice.read_team(advice.current_formation(events, 105), 1)[0].shield_tachi
+
+    assert count() == 1
+    gear["13"]["equip_id"] = "999"
+    assert count() == 0
+    gear["13"]["equip_id"] = "15"
+    events.append(event("/equip/change", 102, sword=dict(serial_id=1, equip_serial_id3=14),
+                        equip={"14": dict(serial_id=14, equip_id=30, soldier=10)}))
+    assert count() == 0
+
+
+def test_matchup_prefers_three_shields_and_respects_other_modes():
+    short = Team(4, (94,)*6, ("短刀",)*6, 0)
+    plain = Team(3, (99,)*6, ("太刀",)*6, 0)
+    shields = Team(2, (90,)*6, ("太刀",)*6, 0, shield_tachi=6)
+    teams = [plain, short, shields]
+    assert advice.match(teams, enemies("短刀")).team == 2
+    assert advice.match(teams, enemies("短刀")).formation == "横队阵"
+    assert not advice.match([plain], enemies("短刀")).formation
+    assert not advice.match(teams, enemies(extreme=False)).formation
+    assert advice.match(teams, enemies("太刀")).formation == "逆行阵"
+    assert not advice.match(teams, enemies("短刀", 99)).team
+    for enabled in (True, False):
+        host = PracticeHost({0: _opponent(enemies("短刀")), 1: _opponent(enemies("太刀"))},
+                            vcfg={"formation": "方阵", "formation_mode": "auto"})
+        host._practice_adviser = lambda **kw: lambda members: advice.match(teams, members)
+        run(host, dry_run=False, max_wins=2, confirmed_wins=0, practice_pool=(2, 3, 4),
+            practice_matchup=enabled)
+        configs = [(cfg["team_no"], cfg["formation"], cfg["formation_mode"])
+                   for cfg, _ in host.fight_calls]
+        assert configs == ([(4, "逆行阵", "manual"), (2, "横队阵", "manual")] if enabled
+                           else [(4, "方阵", "auto"), (2, "方阵", "auto")])
+        assert host.vcfg["formation"] == "方阵"

@@ -50,7 +50,8 @@ def build(options, *, approved=None):
     source = workflow.find_preset(workflow.DAILY_PRESET_ID) if daily else {}
     nodes = (source or {}).get("nodes", [])
     chores = [dict(n, params=dict(n["params"])) for n in nodes if n["type"] in CHORES]
-    auto_practice = options.get("autoPractice") is True
+    matchup = options.get("autoPractice") == "matchup"
+    auto_practice = options.get("autoPractice") is True or matchup
     practice_slots = []
     finish = [n for n in nodes if n["type"] in FINISH]
     plan = [{"type": k, "params": {}} for k in ("boot_emulator", "login")]
@@ -75,6 +76,7 @@ def build(options, *, approved=None):
         label = workflow.NODE_REGISTRY[kind]["label"]
         if kind == "practice":
             params.pop("practice_pool", None)
+            params.pop("practice_matchup", None)
             if auto_practice:
                 # 保留原队的远征占位，避免切到自动演练后多派一队。
                 original, _, error = _resolve_team(params, 2)
@@ -233,7 +235,10 @@ def build(options, *, approved=None):
         pool = sorted({2, 3, 4, 5} - managed - {r["team_no"] for r in routes})
         for position, params in practice_slots:
             params["practice_pool"] = pool
-            details["daily"][position] += (" · 按对手选队 · 部队" + "、".join(map(str, pool))
+            if matchup:
+                params["practice_matchup"] = True
+            mode = "选队和阵形" if matchup else "选队"
+            details["daily"][position] += (f" · 按对手{mode} · 部队" + "、".join(map(str, pool))
                                            if pool else " · 无空闲队，跳过")
     if daily and y.get("delegate_fallback"):
         from .formation_preview import _reserved
