@@ -10,13 +10,40 @@ ROAD = {
     "7-2": ["笼手切江", "浦岛虎彻"],
     "7-3": ["笼手切江", "物吉贞宗", "小乌丸", "大典太光世", "大包平"],
     "7-4": ["千子村正", "龟甲贞宗", "骚速剑"],
-    "8-2": ["千子村正"],
+    "8-2": ["千子村正"], "8-3": ["物吉贞宗"],
 }
 BOSS = {
-    "6-2": ["明石国行"], "6-4": ["长曾祢虎彻", "日本号"],
+    "6-2": ["明石国行"], "6-3": ["长曾祢虎彻"], "6-4": ["长曾祢虎彻", "日本号"],
     "7-1": ["物吉贞宗"], "7-2": ["太鼓钟贞宗"], "7-3": ["龟甲贞宗"],
-    "7-4": ["数珠丸恒次"], "8-1": ["小龙景光"], "8-2": ["日向正宗"], "8-4": ["泛尘"],
+    "7-4": ["数珠丸恒次"], "8-1": ["小龙景光"], "8-2": ["日向正宗"], "8-3": ["南泉一文字"], "8-4": ["泛尘"],
 }
+
+
+# 白月魔女点均表。各条路线的点数、总经验，不把分支当成实测概率。
+SAMPLES = {
+    "7-1": [(2, 600), (5, 2400), (7, 6400), (5, 2400), (7, 6400), (6, 6600)],
+    "8-1": [(4, 3000), (4, 3000), (6, 4500), (5, 3800), (9, 7000), (9, 9700)],
+    "8-1撤退": [(4, 3000), (4, 3000), (6, 4500), (5, 3800), (8, 6200)],
+    "8-2": [(3, 2400), (6, 4800), (8, 6400), (10, 8300), (12, 13150)],
+    "8-3": [(3, 2550), (5, 4250), (9, 7650), (11, 9500), (12, 14000)],
+    "8-4": [(5, 4500), (7, 6300), (10, 9250), (13, 16150)],
+}
+
+
+def average(paths):
+    return sum(xp for _, xp in paths) / sum(points for points, _ in paths)
+
+
+def experience(stage, *, partial, boss, middle_five):
+    if partial:
+        return {"8-2": 800, "8-3": 850}.get(stage)
+    if stage == "8-1" and not boss:
+        return round(average(SAMPLES["8-1撤退"]), 2)
+    if stage == "7-4" and middle_five and boss:
+        return 1000
+    if boss and stage in SAMPLES:
+        return round(average(SAMPLES[stage]), 2)
+    return None
 
 
 def scout_line(total):
@@ -42,7 +69,7 @@ def compare(params):
         member = training_plan._member(str(serial), row)
         if not member or member["level"] < 1 or member["injury"] == "生存未知":
             return None
-        members.append(dict(kind=member["type"], form=member["form"], level=member["level"],
+        members.append(dict(name=member["name"], kind=member["type"], form=member["form"], level=member["level"],
                             scout=_number(row.get("scout")), mood=member["fatigue"],
                             injury=member["injury"]))
     return assess(members, params, planned=bool(plan), inventory=training_drops.collection(state))
@@ -69,9 +96,23 @@ def assess(members, params, *, planned=False, inventory=None):
                "有队员疲劳或气力不明，先核对状态。" if any(not 20 <= m["mood"] <= 100 for m in members)
                else "未全员飘花，先核对控花条件。" if flowers < 6 else "")
     rows = []
+    shorts = sum(m["kind"] == "短刀" for m in members)
+    big = sum(m["kind"] == "大太刀" for m in members)
+    middle_five = line == "中线" and sum(
+        m["kind"] == "短刀" and m["form"] == "kiwame" for m in members) == 5
+    branches = {
+        "6-1": "五振以上短刀较少走右上。" if shorts >= 5 else "",
+        "6-2": "六短开局可避开首个岔路。" if shorts == 6 else "",
+        "7-1": "有太刀、大太刀、枪或薙刀，开局偏上。" if kinds & {"太刀", "大太刀", "枪", "薙刀"} else "",
+        "7-2": ("三振以上大太刀开局向下。" if big >= 3 else "") +
+               ("带了太鼓钟贞宗，可能走最上路。" if any(m.get("name") == "太鼓钟贞宗" for m in members)
+                else "最上路需带太鼓钟贞宗。"),
+        "7-3": ("两振以上大太刀开局向左。" if big >= 2 else "") +
+               ("四振以上短刀容易在王前走岔。" if shorts >= 4 else ""),
+    }
 
     def add(stage, title, match, why, *, boss=False, partial=False):
-        road = [] if partial or (stage == "8-2" and retreat) else ROAD.get(stage, [])
+        road = [] if partial or (stage in {"8-2", "8-3"} and retreat) else ROAD.get(stage, [])
         final = BOSS.get(stage, []) if boss and not retreat else []
         missing, copies, unknown = training_drops.priorities(road + final, inventory) if inventory else ([], [], [])
 
@@ -90,7 +131,15 @@ def assess(members, params, *, planned=False, inventory=None):
         allowed = match and not caution and not (boss and retreat)
         if boss and retreat:
             why += " 当前王前撤退，王点收益不计。"
-        rows.append(dict(stage=stage, title=title, fits=allowed, reason=why, manual=partial, drops=" · ".join(notes), rank=rank))
+        xp = None if boss and retreat else experience(stage, partial=partial, boss=boss, middle_five=middle_five)
+        if xp and stage == "8-2" and boss:
+            paths = SAMPLES[stage]
+            weighted = (average(paths[:-1]) + average(paths[-1:])) / 2
+            why += f" 若按一半进王加权，点均约 {weighted:.2f}。"
+        if xp and stage == "7-4":
+            why += " 点均按五极短折算（5/6）。"
+        rows.append(dict(stage=stage, title=title, fits=allowed, reason=why + branches.get(stage, ""),
+                         manual=partial, drops=" · ".join(notes), rank=rank, xp=xp))
 
     add("7-1", "全图", (short or medium) and low >= 35,
         "六振极短或极打胁，最低 35 级。岔路多。", boss=True)
@@ -108,6 +157,9 @@ def assess(members, params, *, planned=False, inventory=None):
         why + " 室内夜战，王点远战无效。", boss=not retreat)
     add("8-1", "王前撤退", (counter and low >= 40) or (medium and low >= 60),
         "极太、大太按 40 级碰瓷队参考，极打胁看 60 级。避开王点的高防苦无。")
+    if not retreat:
+        add("8-1", "进王对照", False, "王点有高防苦无，单列收益供比较。", boss=True)
+        add("7-3", "进王对照", False, "仅供核对王点掉落，撤退队练度不适用。", boss=True)
     add("8-2", "不过桥", extreme and kinds <= {"短刀", "脇差", "胁差", "打刀", "太刀", "大太刀"} and low >= 35,
         "极短、极打胁或极太大太队 35 级起。桥前打完就回，别等王前。", partial=True)
     add("8-2", "过桥进王", (counter and low >= 50) or (medium and low >= 70) or (short and low >= 80),
@@ -123,9 +175,10 @@ def assess(members, params, *, planned=False, inventory=None):
             ("分三张图，先确认当前进度。" if stage == "8-4" else ""), boss=True)
     if key in {"6-1", "6-2", "6-3", "6-4"}:
         add(key, "夜战", False, {"6-1": "岔路多，练级优先考虑其他地图。",
-            "6-2": "短刀适合夜战，桥上经验偏低。捞明石国行要进王。",
+            "6-2": "短刀适合夜战，桥上经验偏低。",
             "6-3": "室内夜战，弓和投石不发动，马匹无效。",
-            "6-4": "三段分别通关，第三段王点转白天。日本号看王点。"}[key], boss=key in ("6-2", "6-4"))
-    rows.sort(key=lambda r: (r["stage"] != key, not r["fits"], -r["rank"] if r["fits"] else 0))
+            "6-4": "三段分别通关，第三段王点转白天。"}[key], boss=key in BOSS)
+    rows.sort(key=lambda r: (r["stage"] != key, not r["fits"], -r["rank"] if r["fits"] else 0,
+                             -(r["xp"] or 0) if r["fits"] else 0))
     return dict(team=params["team_no"], planned=planned, lowest=low, flowers=flowers,
                 scout=total, line=line, caution=caution, rows=rows, selected=key)

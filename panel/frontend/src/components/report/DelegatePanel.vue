@@ -306,11 +306,18 @@ async function start() {
           <small>7-4 侦察{{ routes.scout ? '小计 ' + routes.scout + '，预估' + routes.line : '待核对' }}。以换装后编队页总值为准，320 起中线，500 起短线。</small>
           <div v-for="r in routes.rows" :key="r.stage + r.title" class="route">
             <b>{{ r.stage }} · {{ r.title }}</b>
+            <span v-if="r.xp">点均 {{ r.xp }}</span>
             <small v-if="r.manual">需手动撤退</small>
             <span v-if="r.fits">符合参考练度</span>
             <small>{{ r.reason }}</small>
             <small v-if="r.drops">{{ r.drops }}</small>
           </div>
+          <details>
+            <summary>多图共有掉落</summary>
+            <small>六图起王点及 7-4 道中可见一期一振、莺丸、鹤丸国永、江雪左文字、萤丸。</small>
+            <small>六图王点及七图起全图可见石切丸、太郎太刀、次郎太刀、蜻蛉切、御手杵。髭切、膝丸看检非违使。</small>
+          </details>
+          <small>点均按攻略的路线总经验除以总点数，特殊路线单独估算，未计耗时和战损。</small>
           <small>参考 <a href="https://www.taptap.cn/moment/280037516180981438" target="_blank" rel="noopener noreferrer">白月魔女的国服攻略</a>（2024）。按飘花、满合成估计，碰瓷路线另需全员中伤、满盾兵，请自行核对刀装，掉落以当期为准。未覆盖的混编、枪和薙刀不推算。</small>
         </details>
         <TrainingGuards v-if="choices.trainIds.length && selected" v-model="choices.trainGuards"
