@@ -174,3 +174,70 @@ def test_same_grade_ignores_in_battle_counts(sample):
     after["preset"]["5"] = rec
     assert tr._compatible(after, 5, "a", 4, order("7"))
     assert tr._snapshot(body, order("7")) == tr._snapshot(after, order("7"))
+
+
+@pytest.mark.parametrize("outcome", ["complete", "interrupted", "player", "exact"])
+def test_change_pair_guard_and_recover_original(sample, monkeypatch, tmp_path, outcome):
+    from panel import activity_automation as loan
+    body, plan = sample
+    save(body, 4, plan["before"])
+    via = plan["after"] if outcome == "exact" else order("7", "3")
+    save(body, 5, via)
+    plan.update(mode="练级", restore=True, decision_id="test", original=dict(plan["before"]),
+                quick=tr.choose(body, "a", [4, 5], plan))
+    assert plan["quick"]["via"] == via
+    calls = []
+    monkeypatch.setattr(loan, "_PENDING", tmp_path / "pending.json")
+    monkeypatch.setattr(loan, "fresh_body_stream", lambda *_: result(body))
+    monkeypatch.setattr(loan, "_verify", lambda a, t, expected: loan._lineup(body, t) == expected)
+    monkeypatch.setattr(tr, "_scope", lambda _: "a")
+    monkeypatch.setattr(tr, "latest_party", lambda *_: body)
+
+    def load(_, n):
+        calls.append(n)
+        body["party"]["4"]["slot"] = deepcopy(body["preset"][str(n)]["party"])
+        return True
+
+    def swap(agent, record, **kwargs):
+        assert list(record["slots"]) == ["2"]
+        calls.append("guard")
+        if outcome == "interrupted":
+            raise FlowAborted("换护卫中断")
+        body["party"]["4"]["slot"]["2"]["serial_id"] = "2"
+        return result(True)
+
+    def dispatch(*args):
+        assert loan._lineup(body, 4) == plan["after"]
+        calls.append("battle")
+        if outcome == "player":
+            body["party"]["4"]["slot"]["2"]["serial_id"] = "3"
+        return result(None)
+
+    monkeypatch.setattr(loan.custom_formations, "apply_formation_preset_stream", swap)
+    agent = SimpleNamespace(device=None, _select_team_confirmed=lambda _: result(True),
+                            _load_team_record_confirmed=load, current_location="本丸",
+                            navigate_to_stream=lambda _: result(None))
+    stream = loan.execute_lineup(agent, plan, dispatch, "sortie", {}, "", record_body=body)
+    if outcome == "interrupted":
+        with pytest.raises(FlowAborted, match="换护卫中断"):
+            list(stream)
+        list(loan.recover_current(agent))
+        assert calls == [5, "guard", 4]
+    else:
+        list(stream)
+        if outcome == "exact":
+            assert calls == [5, "battle", 4]
+        else:
+            assert calls == [5, "guard", "battle"] + ([] if outcome == "player" else [4])
+    assert loan._lineup(body, 4) == (order("7", "3") if outcome == "player" else plan["before"])
+    assert not loan._pending()
+
+
+def test_no_partial_reuse_with_unrelated_or_changed_guard(sample):
+    body, plan = sample
+    for old in [order("7", "8"), order("8", "3"), order("7"), order("7", "7")]:
+        save(body, 5, old)
+        assert tr.choose(body, "a", [5], plan)["via"] is None
+    save(body, 5, order("7", "3"))
+    body["sword"]["3"]["item_id"] = "42"
+    assert tr.choose(body, "a", [5], plan)["via"] is None

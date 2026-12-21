@@ -121,9 +121,12 @@ def choose(body, scope, numbers, plan):
         old = _ids(_record(body, n)["party"])
         empty = not any(old.values())
         diff = [k for k in order if old[k] != order[k]]
-        # 部分复用只允许换一号位，且旧队长必须闲置，不从其他部队调人。
-        near = (plan.get("rebuild") and diff == ["1"] and old["1"]
-                and old["1"] not in plan["before"].values() and old["1"] != old["2"])
+        # 双人队只换一振。旧队长须闲置，换护卫则新旧两振都须来自本次原队。
+        original = plan["before"].values()
+        captain = diff == ["1"] and old["1"] and old["1"] not in original
+        escort = (diff == ["2"] and old["2"] and order["2"]
+                  and old["2"] in original and order["2"] in original)
+        near = (plan.get("rebuild") and old["1"] != old["2"] and (captain or escort))
         load = (not diff or near) and _compatible(body, n, scope, plan["team"], old)
         rank = (len(diff) if load else 2 if empty else 3, -n)
         options.append((rank, n, old if load else None))
@@ -197,3 +200,4 @@ def load(agent, plan, n, order, body):
     if team_snapshot(live, team) != expected:
         raise FlowAborted(f"记录{n}换队后成员或装备不符，停止换队")
     yield f"[带练] 已使用记录{n}，已核对队员、刀装种类和品级"
+    return True

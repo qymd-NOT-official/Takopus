@@ -82,9 +82,18 @@ def test_avoid_managed_away_or_injured(state, monkeypatch):
 
 
 @pytest.mark.parametrize("change", ["normal", "player", "before", "injured", "occupied", "mismatch"])
-def test_dispatch_and_recovery(state, change, monkeypatch):
+@pytest.mark.parametrize("guard", [False, True])
+def test_dispatch_and_recovery(state, change, monkeypatch, guard):
     loan = training.loan
-    params, _ = training.recommend(["7"], set())
+    if guard:
+        state["swords"]["8"].update(protect=1, level=99)
+        choices = dict(goals=["training"], trainIds=["7"], trainChapter=1,
+                       trainGuards=dict(team=3, pair=False, slots={"2": "8"}))
+        _, preview = delegation.build(choices)
+        plan = delegation.verified(dict(choices=choices, signature=preview["signature"], limits=preview["limits"]))
+        params = plan["nodes"][-2]["params"]
+    else:
+        params, _ = training.recommend(["7"], set())
     slots = {k: dict(serial_id=v) for k, v in state["formation"]["teams"]["3"]["slots"].items()}
     body = {"sword": state["swords"], "party": {"3": dict(status="1", slot=slots)}}
     entries = [dict(serial_id=str(n), observation_id=f"youzu:{n}", form_status="kiwame",
@@ -113,9 +122,10 @@ def test_dispatch_and_recovery(state, change, monkeypatch):
 
     def dispatch(agent, path, settings):
         assert slots["6"]["serial_id"] == "7"
+        assert slots["2"]["serial_id"] == ("8" if guard else "2")
         calls.append("battle")
         if change == "player":
-            slots["6"]["serial_id"] = "8"
+            slots["6"]["serial_id"] = "9"
         yield from ()
 
     monkeypatch.setattr(training.sword_archive, "get_sword_archive", lambda: dict(entries=entries))
@@ -129,12 +139,30 @@ def test_dispatch_and_recovery(state, change, monkeypatch):
     if change in ("normal", "player"):
         list(job)
         assert calls == (["swap", "battle", "swap"] if change == "normal" else ["swap", "battle"])
-        assert slots["6"]["serial_id"] == ("6" if change == "normal" else "8")
+        assert slots["6"]["serial_id"] == ("6" if change == "normal" else "9")
+        assert slots["2"]["serial_id"] == ("8" if guard and change == "player" else "2")
         assert not loan._pending()
     else:
         with pytest.raises(FlowAborted):
             list(job)
         assert not calls
+
+
+def test_guard_unlocked_after_approval_aborts_before_changes(state, monkeypatch):
+    state["swords"]["8"].update(protect=1, level=99)
+    params, _ = training.recommend(["7"], set(), pinned_chapter=1,
+                                   guard_pins=dict(team=3, pair=False, slots={"2": "8"}))
+    state["swords"]["8"]["protect"] = 0
+    slots = {k: dict(serial_id=v) for k, v in state["formation"]["teams"]["3"]["slots"].items()}
+
+    def fresh(*args):
+        yield from ()
+        return dict(sword=state["swords"], party={"3": dict(status="1", slot=slots)})
+
+    monkeypatch.setattr(training, "fresh_body_stream", fresh)
+    with pytest.raises(FlowAborted, match="未确认锁定"):
+        list(training.run(SimpleNamespace(), "", params, lambda *_: pytest.fail("不应出阵")))
+    assert not training.loan._pending()
 
 
 def test_release_only_when_needed_and_approved_for_exact_batch(state, monkeypatch):

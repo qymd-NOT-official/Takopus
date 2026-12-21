@@ -267,6 +267,10 @@ def run(agent, path, params, dispatch):
             or set(active) & loan._other_members(parties, team)):
         raise FlowAborted("练级编队或占用情况已变化，保留当前安排")
     swords = body.get("sword") or {}
+    borrowed_guards = set(active) - set(before.values()) - set(expected["targets"])
+    for sid in borrowed_guards:
+        if _number(swords.get(sid, {}).get("protect")) != 1:
+            raise FlowAborted("队外护卫未确认锁定，请重新预览，未改队")
     live = {}
     for sid in (set(active) | set(before.values())) - {None}:
         member = _member(sid, swords.get(sid, {}))
