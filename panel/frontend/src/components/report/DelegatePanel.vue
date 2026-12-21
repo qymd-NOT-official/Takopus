@@ -141,7 +141,8 @@ async function start() {
           <small v-if="group.title === '远征' && choices.skipDispatch.length">
             本次不派部队{{ choices.skipDispatch.join('、') }}，独立排班照常。
           </small>
-          <small v-if="group.title === '活动'">只用现有手形或令牌，不买票。</small>
+          <small v-if="group.title === '活动' && plan.osaka">按指定层出阵，请先确认已解锁。{{ plan.floorAdvice?.reason }}</small>
+          <small v-else-if="group.title === '活动'">只用现有手形或令牌，不买票。</small>
           <details v-if="group.title === '练级' && plan.details.equipment?.length">
             <summary>查看刀装和马匹</summary>
             <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
@@ -221,10 +222,23 @@ async function start() {
           </select>
         </label>
         <label>{{ plan?.canTotal ? '' : '本次再打' }} <input v-model.number="choices.eventRuns" aria-label="活动次数" type="number" min="1" max="99" /> 次</label>
-        <label v-if="plan?.osaka">大阪城地下 <input v-model.number="choices.floor" type="number" min="1" max="99" /> 层</label>
         <p v-if="choices.eventMode === 'today'">只扣本次登录能确认的整圈。漏记时可能多打，最多打「本次合计」所列次数。</p>
         <p v-if="choices.goals.includes('daily')">{{ plan?.canTotal && choices.eventMode === 'extra' ? '和日课还差的次数取较大值，不相加。' : '日课的 6 次已包含在内，两项目标取较大值。' }}</p>
       </template>
+      <div v-if="plan?.osaka && (focus === 'event' || (focus === 'daily' && selected))" class="suggest floors">
+        <b>大阪城 · 挖小判</b>
+        <small v-if="plan.floorAdvice">{{ plan.floorAdvice.reason }}</small>
+        <small v-else>加入委托后按活动队上次同步的阵容比较楼层。</small>
+        <div class="floor-options">
+          <button v-for="(purpose, n) in { 88: '避开高速枪', 91: '先试高层', 99: '三弓控花' }" :key="n"
+                  :aria-pressed="choices.floor === Number(n)" @click="choices.floor = Number(n)">
+            {{ n }} 层{{ plan.floorAdvice?.floor === Number(n) ? ' · 建议' : '' }}
+            <small>{{ purpose }}</small>
+          </button>
+        </div>
+        <label>本次指定地下 <input v-model.number="choices.floor" type="number" min="1" max="99" /> 层</label>
+        <small>按往期打法比较，请先确认本期已解锁。只按指定层出阵，不自动换层或调整丙子的站位。每小时小判收益待实测。</small>
+      </div>
       <template v-if="focus === 'training'">
         <TrainingPicker v-model="choices.trainIds" :disabled="busy" />
         <div v-if="choices.trainIds.length && selected" class="suggest" aria-live="polite">
@@ -303,7 +317,7 @@ async function start() {
         <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
       </details>
       <div v-if="plan?.details.event.length && focus === 'daily'">{{ plan.details.event[0] }} · 不买票</div>
-      <p v-if="(focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。活动按玩法设置出阵，不执行日课里的自动编队。</p>
+      <p v-if="!plan?.osaka && (focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。活动按玩法设置出阵，不执行日课里的自动编队。</p>
 
     </div>
     </template>
@@ -351,6 +365,11 @@ async function start() {
 .group summary { cursor:pointer }
 .confirm { display:flex; justify-content:flex-end; gap:24px; margin-top:16px }
 .suggest { background:#eef4e6; padding:12px 16px; border-radius:10px; margin:12px 0 }
+.floor-options { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin-top:12px }
+.floor-options button { border:1px solid #bdcdb8; border-radius:8px; padding:7px 2px; background:#fffefa }
+.floor-options button[aria-pressed=true] { color:white; background:#205840; border-color:#205840 }
+.floor-options button[aria-pressed=true] small { color:inherit }
+.floors > small { margin-top:4px }
 .delegate .note,.warn:not(:empty) { padding:12px; background:#f5f6ed; border-radius:9px; margin:12px 0 0; font-size:13px }
 .warn:not(:empty) { grid-column:1/-1; background:#fff2d9; color:#825126; margin:0 }
 .record-settings { flex: 1 0 100%; min-width: 0; font-size: .9em }

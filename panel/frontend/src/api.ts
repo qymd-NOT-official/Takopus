@@ -49,6 +49,7 @@ export const api = {
     releaseOption?: { key: string; count: number; swords: number; names: string } | null
     canTotal: boolean; todayTarget: number | null
     trainingMaps: number[]
+    floorAdvice?: { floor: number | null; reason: string } | null
     advice: Partial<Record<string, string[]>>
     dispatchChoices: Array<{ team: number; reason: string }>
     review: Array<{ title: string; lines: string[] }>

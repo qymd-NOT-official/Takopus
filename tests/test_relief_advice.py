@@ -110,3 +110,47 @@ def test_ambiguous_same_level_and_copy_stays_unknown(roster):
     swords["8"] = dict(swords["7"], serial_id=8, equip_serial_id1=None, equip_serial_id2=None)
     assert "同名同级待确认" in note(roster)
     assert "替班" not in note(roster)
+
+
+def test_osaka_floor_hints_do_not_override_selection(roster, monkeypatch):
+    state, _ = roster
+    state["swords"]["1"].update(sword_id=44, hp=50)
+    state["swords"]["2"].update(sword_id=208, equip_serial_id3=22)
+    bows = {i: "弓兵·特上" for i in (20, 21, 22)}
+    monkeypatch.setattr(formation_preview, "recent_troops", lambda _: bows)
+    monkeypatch.setattr(delegation, "current_event", lambda: ("osaka", "season"))
+    saved = dict(team_no=3, rotate_captain=False)
+    monkeypatch.setattr(server, "_load_panel_settings", lambda: {"params": {"osaka": saved}})
+    choices = dict(goals=["event"], floor=88)
+    _, preview = delegation.build(choices)
+    assert preview["floorAdvice"]["floor"] == 99
+    assert "博多在队" in preview["floorAdvice"]["reason"]
+    assert "地下88层" in preview["review"][0]["lines"][0]
+    request = dict(choices=choices, signature=preview["signature"], limits=preview["limits"])
+    assert delegation.verified(request)["nodes"][-2]["params"]["target_floor"] == 88
+    choices["floor"] = 99
+    with pytest.raises(ValueError, match="变化"):
+        delegation.verified(request)
+    assert "控花建议" in "".join(delegation.build(choices)[1]["advice"]["event"])
+    assert "target_floor" not in saved
+
+
+def test_osaka_floor_comparison_depends_on_team_not_bench(roster):
+    state, _ = roster
+    params = dict(team_no=3)
+    def advice():
+        return relief_advice.osaka_floor_advice(state, params, {})
+    assert advice()["floor"] is None
+    state["swords"]["1"]["hp"] = 50
+    assert advice()["floor"] == 88 and "博多不在队" in advice()["reason"]
+    state["swords"]["2"].update(sword_id=208, fatigue=49)
+    assert advice()["floor"] == 88 and "没花" in advice()["reason"]
+    state["swords"]["2"]["fatigue"] = 50
+    assert advice()["floor"] == 91
+    params["rotate_captain"] = True
+    assert advice()["floor"] == 88
+    params["team_no"] = "preset:one"
+    assert advice()["floor"] is None
+    params["team_no"] = 3
+    state["formation"]["teams"]["3"]["slots"]["3"] = 2
+    assert advice()["floor"] is None

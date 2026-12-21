@@ -1,7 +1,7 @@
 """委托预览中的替补试排。只比较队外同职责人选，不改动委托与手入设置。"""
 from collections import Counter
 
-from touken import sword_db, youzu_log
+from touken import event_briefing, sword_db, youzu_log
 from touken.client_equipment import troop_capacity
 from touken.lineup_gear import _assets
 from touken.team_state import injury_reaches_threshold
@@ -36,6 +36,53 @@ def _role(m, targets, osaka):
     if m["kind"] in ("剣", "剑"):
         return "神技"
     return ""
+
+
+def osaka_floor_advice(state, params, gear):
+    """按长挂挖小判的打法比较候选层。只看同步阵容，不推断解锁进度或收益。"""
+    def result(reason, floor=None):
+        return dict(floor=floor, reason=reason)
+
+    team = str(params.get("team_no", 3))
+    if team.startswith("preset:"):
+        return result("本次会换预设，当前阵容不能代表换队后的人选。")
+    party = ((state.get("formation") or {}).get("teams") or {}).get(team) or {}
+    if party.get("home") is not True:
+        return result(f"上次同步未确认部队{team}在本丸，先核对阵容。")
+    slots = party.get("slots") or {}
+    ids = [str(slots.get(i)) for i in "123456"]
+    swords = state.get("swords") or {}
+    members = [_member(s, swords.get(s) or {}) for s in ids]
+    if len(set(ids)) != 6 or not all(members):
+        return result(f"部队{team}未确认到六振完整资料，暂不选层。")
+    threshold = params.get("repair_threshold") or "light"
+    for m in members:
+        if m["injury"] and injury_reaches_threshold(m["injury"], threshold):
+            return result(f"{m['label']}{m['injury']}，先核对伤停设置。降层不能代替处理伤势。")
+        if m["fatigue"] < 20:
+            return result(f"{m['label']}疲劳，先恢复气力再考虑楼层。")
+    hakata = any(_role(m, (), True) == "小判加成" for m in members)
+    bonus = "博多在队，有小判加成。" if hakata else "博多不在队，少了小判加成。"
+    keepers = [(i, m) for i, m in enumerate(members, 1) if _role(m, (), True) == "封枪"]
+    if len(keepers) != 1:
+        return result(bonus + "未确认唯一的丙子，长挂选往期没有高速枪的 88 层。91 层也要防枪。", 88)
+    slot, keeper = keepers[0]
+    morale = keeper["fatigue"]
+    facts = f"{bonus}丙子在{slot}号位，气力 {morale}。"
+    if morale < 50:
+        return result(facts + "丙子没花，先刷花或选 88 层。91 层也要靠丙子封枪。", 88)
+    plan = event_briefing.flower_plan("osaka", 99)
+    if not plan:
+        return result(facts + "缺少本期控花参考，暂不推荐高层。")
+    equipped = {serial for i in range(1, 4)
+                if (serial := _number(keeper["row"].get(f"equip_serial_id{i}"))) > 0}
+    bows = sum((gear.get(serial) or "").split("·")[0] == plan["troop"] for serial in equipped)
+    facts += f"已确认{plan['troop']} {bows}/{plan['count']}。"
+    if params.get("rotate_captain") in (True, "true", "1", "on"):
+        return result(facts + "轮换队长会打乱控花站位，长挂优先 88 层。", 88)
+    if slot != plan["slot"] or bows < plan["count"]:
+        return result(facts + "已有花，确认护卫能清枪后可先试 91 层。99 层建议先核对二号位三弓。", 91)
+    return result(facts + "符合二号位三弓争誉的打法。确认护卫能及时清枪后，可试 99 层。", 99)
 
 
 def _gear(member, names):

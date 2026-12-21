@@ -99,7 +99,7 @@ def training_advice(params):
     return notes
 
 
-def flower_advice(params):
+def flower_advice(params, *, state=None, gear=None):
     """按档案核对控花位。不给执行参数写入推测的成员或刀装。"""
     from touken import game_sword_archive
     plan = event_briefing.flower_plan("osaka", params.get("target_floor"))
@@ -114,7 +114,8 @@ def flower_advice(params):
     team = str(params.get("team_no", 3))
     if team.startswith("preset:"):
         return notes + ["本次使用预设，换队后的站位与刀装待核对。"]
-    state = game_sword_archive.read_archive(None) or {}
+    if state is None:
+        state = game_sword_archive.read_archive(None) or {}
     teams = (state.get("formation") or {}).get("teams", {})
     slots = teams.get(team, {}).get("slots", {})
     swords = state.get("swords") or {}
@@ -141,7 +142,8 @@ def flower_advice(params):
     injury = youzu_log.injury_tier(row.get("hp"), row.get("hp_max"))
     if injury:
         facts.append(f"{injury}，真伤图先核对伤势")
-    gear = recent_troops(state.get("complete_at", 0))
+    if gear is None:
+        gear = recent_troops(state.get("complete_at", 0))
     equipped = []
     for i in range(1, count + 1):
         value = row.get(f"equip_serial_id{i}", "unknown")

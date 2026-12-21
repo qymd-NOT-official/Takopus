@@ -60,6 +60,7 @@ def build(options, *, approved=None):
     warnings = []
     dispatch_choices = []
     training_maps = []
+    floor_advice = None
     targets = []
 
     def reserve(settings, purpose, default=3, *, practice=False):
@@ -174,14 +175,17 @@ def build(options, *, approved=None):
                            number("eventRuns", 6) if "event" in goals else 0)
         details["event"].append(f"{event_name} · {team} · 最多 {estimate} 次")
         if kind == "osaka" and approved is None:
-            from .formation_preview import flower_advice
-            details["event"].extend(flower_advice(params))
+            from .formation_preview import flower_advice, recent_troops
             from touken import game_sword_archive
             from touken.battlefield import Battlefield
-            from .relief_advice import relief_notes
+            from .relief_advice import osaka_floor_advice, relief_notes
+            state = game_sword_archive.read_archive(None) or {}
+            gear = recent_troops(state.get("complete_at", 0))
+            floor_advice = osaka_floor_advice(state, params, gear)
+            details["event"].extend(flower_advice(params, state=state, gear=gear))
             pinned = options.get("trainIds") if "training" in goals else []
             details["event"].extend(relief_notes(
-                game_sword_archive.read_archive(None) or {}, params,
+                state, params,
                 Battlefield(place="屋外", time="昼"), osaka=True,
                 targets=pinned if isinstance(pinned, list) else []))
     elif count:
@@ -298,7 +302,7 @@ def build(options, *, approved=None):
     advice = dict(event=details["event"][1:], training=[] if targets else details["training"][1:])
     return preset, dict(signature=signature, details=details, warnings=warnings, advice=advice,
                         review=[dict(title=k, lines=v) for k, v in review if v],
-                        dispatchChoices=dispatch_choices, trainingMaps=training_maps,
+                        dispatchChoices=dispatch_choices, trainingMaps=training_maps, floorAdvice=floor_advice,
                         releaseOption=release.get("option"),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,
                         eventName=event_name, osaka=bool(event and event[0] == "osaka"),
