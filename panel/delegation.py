@@ -60,6 +60,7 @@ def build(options, *, approved=None):
     warnings = []
     dispatch_choices = []
     training_maps = []
+    route_advice = None
     guard_menu = {} if approved is None else None
     floor_advice = None
     targets = []
@@ -241,6 +242,13 @@ def build(options, *, approved=None):
             battles.append({"type": "sortie", "params": params})
             details["training"].append(f"合战场 {params['chapter']}-{params['map_no']} · {reserve(params, '练级')} · {params['runs']} 圈")
             details["training"].extend(notes)
+            if approved is None:
+                from .training_routes import compare
+                route_advice = compare(params)
+                if (params["chapter"], params["map_no"]) == (8, 2):
+                    warnings.append("8-2 本次不会在桥前自动撤退。想走不过桥路线，请手动操作。")
+                elif (params["chapter"], params["map_no"]) == (8, 3):
+                    warnings.append("8-3 本次不会在玉钢点前自动撤退。想提前回城，请手动操作。")
     routes = []
     if "expedition" in goals or practice_slots:
         schedule = scheduler.load_config()
@@ -318,7 +326,7 @@ def build(options, *, approved=None):
     advice = dict(event=details["event"][1:], training=[] if targets else details["training"][1:])
     return preset, dict(signature=signature, details=details, warnings=warnings, advice=advice,
                         review=[dict(title=k, lines=v) for k, v in review if v],
-                        guardMenu=guard_menu or None,
+                        guardMenu=guard_menu or None, routeAdvice=route_advice,
                         dispatchChoices=dispatch_choices, trainingMaps=training_maps, floorAdvice=floor_advice,
                         releaseOption=release.get("option"),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,

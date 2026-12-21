@@ -24,6 +24,7 @@ const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 
   trainMode: 'full', trainRetreat: null as boolean | null,
   trainGuards: null as GuardPins | null, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
+const routes = computed(() => plan.value?.routeAdvice)
 const reviewing = ref(false)
 const busy = ref(false)
 const advice = computed(() => plan.value?.advice?.[focus.value] ?? [])
@@ -289,8 +290,6 @@ async function start() {
           <small v-if="choices.trainGuards">切换带练方式前，请先恢复自动选护卫。</small>
           <small v-if="choices.trainTeam || (choices.trainMode === 'full' && choices.trainChapter)">已指定的选项会保留。选回「自动推荐」即可解除。</small>
         </div>
-        <TrainingGuards v-if="choices.trainIds.length && selected" v-model="choices.trainGuards"
-                        :menu="plan?.guardMenu" :disabled="loading || busy" />
         <label v-if="choices.trainIds.length" class="horses">
           <input v-model="choices.trainHorses" type="checkbox" :disabled="busy" /> 自动补装时给护卫配空闲快马
         </label>
@@ -300,6 +299,22 @@ async function start() {
         <label>章节 <select v-model="choices.chapter"><option v-for="n in 8" :key="n" :value="n">{{ n }}</option></select></label>
         <label>地图 <select v-model="choices.map"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select></label>
         </template>
+        <details v-if="selected && routes" class="routes">
+          <summary>练级与捞刀参考 · {{ routes.rows.find(r => r.fits)?.stage || '查看条件' }}</summary>
+          <small>{{ routes.planned ? '试排阵容' : '上次同步' }} · 部队{{ routes.team }}最低 {{ routes.lowest }} 级，{{ routes.flowers }}/6 飘花。仅供手动参考，不改变本次委托。</small>
+          <p v-if="routes.caution">{{ routes.caution }}</p>
+          <small>7-4 侦察{{ routes.scout ? '小计 ' + routes.scout + '，预估' + routes.line : '待核对' }}。以换装后编队页总值为准，320 起中线，500 起短线。</small>
+          <div v-for="r in routes.rows" :key="r.stage + r.title" class="route">
+            <b>{{ r.stage }} · {{ r.title }}</b>
+            <small v-if="r.manual">需手动撤退</small>
+            <span v-if="r.fits">符合参考练度</span>
+            <small>{{ r.reason }}</small>
+            <small v-if="r.drops">{{ r.drops }}</small>
+          </div>
+          <small>参考 <a href="https://www.taptap.cn/moment/280037516180981438" target="_blank" rel="noopener noreferrer">白月魔女的国服攻略</a>（2024）。按飘花、满合成估计，碰瓷路线另需全员中伤、满盾兵，请自行核对刀装，掉落以当期为准。未覆盖的混编、枪和薙刀不推算。</small>
+        </details>
+        <TrainingGuards v-if="choices.trainIds.length && selected" v-model="choices.trainGuards"
+                        :menu="plan?.guardMenu" :disabled="loading || busy" />
         <details v-if="choices.trainIds.length" class="record-settings">
           <summary>游戏内部队记录 · {{ choices.trainRecords.length ? '允许使用 ' + choices.trainRecords.slice().sort().join('、') : '不使用' }}</summary>
           <div>
@@ -405,6 +420,12 @@ async function start() {
 .floors > small { margin-top:4px }
 .delegate .note,.warn:not(:empty) { padding:12px; background:#f5f6ed; border-radius:9px; margin:12px 0 0; font-size:13px }
 .warn:not(:empty) { grid-column:1/-1; background:#fff2d9; color:#825126; margin:0 }
+.routes { margin:10px 0; border-block:1px solid #d8e3d3; padding:9px 0 }
+.routes summary { cursor:pointer; font-weight:650 }
+.routes small { margin:5px 0 }
+.routes a { color:#205840; text-decoration:underline }
+.route { margin:10px 0; padding:6px 10px; background:#f5f6ed; border-radius:8px }
+.route span { color:#205840; font-size:12px; margin-left:8px }
 .record-settings { flex: 1 0 100%; min-width: 0; font-size: .9em }
 .record-settings summary { cursor: pointer }
 .record-settings > div { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-block: 8px }

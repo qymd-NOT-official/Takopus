@@ -34,9 +34,7 @@ def _name(row):
     return None
 
 
-def compare(state, maps, retreat):
-    if retreat:
-        return {m["chapter"]: (0, "王点前撤退，不把王点掉落算进选图理由。") for m in maps}
+def collection(state):
     seen, complete = album()
     seen = set(seen)
     held = defaultdict(list)
@@ -49,19 +47,34 @@ def compare(state, maps, retreat):
             seen.add(_name(gone["sword"]))
     # 用本丸已经达到的等级证明仍有提升空间，不猜国服上限。
     reached = max((n for levels in held.values() for n in levels if 1 <= n <= 10), default=0)
+    return seen, complete, held, reached
+
+
+def priorities(names, inventory):
+    seen, complete, held, reached = inventory
+    missing, copies, unknown = [], [], []
+    for name in names:
+        if name in held:
+            if any(0 < n < reached for n in held[name]):
+                copies.append(name)
+        elif name not in seen:
+            (missing if complete else unknown).append(name)
+    return missing, copies, unknown
+
+
+def compare(state, maps, retreat):
+    if retreat:
+        return {m["chapter"]: (0, "王点前撤退，不把王点掉落算进选图理由。") for m in maps}
+    inventory = collection(state)
     result = {}
     for entry in maps:
-        missing, copies, unknown = [], [], []
+        names = []
         for number in entry.get("boss_sword_ids", []):
             found = sword_db.find_by_id(number)
             name = found and (found[1].get("name_zh") or found[1]["name"])
-            if not name:
-                continue
-            if name in held:
-                if any(0 < n < reached for n in held[name]):
-                    copies.append(name)
-            elif name not in seen:
-                (missing if complete else unknown).append(name)
+            if name:
+                names.append(name)
+        missing, copies, unknown = priorities(names, inventory)
         if not entry.get("boss_sword_ids"):
             rank, note = 0, "国服王点掉落待核对，本图按练度评估。"
         elif missing:

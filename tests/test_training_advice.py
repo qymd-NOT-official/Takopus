@@ -80,3 +80,22 @@ def test_distinct_copies_keep_slots_and_tired_is_not_a_stop(archive):
 def test_heavy_injury_is_visible_even_for_a_maxed_team(archive, injury):
     archive["swords"]["1"]["hp"] = injury
     assert "重伤" in preview() and "已达到伤停条件" in preview()
+
+
+def test_routes_use_proposed_members_and_do_not_change_execution(archive, monkeypatch):
+    from panel import training_routes
+    monkeypatch.setattr(training_routes.training_drops, "album", lambda: (set(), False))
+    for member in archive["swords"].values():
+        member.update(scout=80, scout_up=20)
+    archive["swords"]["7"] = dict(archive["swords"]["1"], scout=100, sword_id=7)
+    options = dict(goals=["training"], team=3, chapter=8, map=2)
+    preset, report = delegation.build(options)
+    assert report["routeAdvice"]["line"] == "中线"
+    assert any("桥前" in w for w in report["warnings"])
+    params = dict(team_no=3, chapter=8, map_no=2, training_party=dict(after=list("123457")))
+    assert training_routes.compare(params)["line"] == "短线"
+    params["training_party"]["pair"] = True
+    assert training_routes.compare(params) is None
+    monkeypatch.setattr(training_routes, "compare", lambda _: None)
+    other, revised = delegation.build(options)
+    assert other == preset and revised["signature"] == report["signature"]

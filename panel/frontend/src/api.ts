@@ -58,6 +58,11 @@ export const api = {
     canTotal: boolean; todayTarget: number | null
     trainingMaps: number[]
     guardMenu?: GuardMenu | null
+    routeAdvice?: {
+      team: number; planned: boolean; lowest: number; flowers: number; caution: string
+      scout: number | null; line: string | null; selected: string
+      rows: Array<{ stage: string; title: string; reason: string; fits: boolean; manual: boolean; drops: string }>
+    } | null
     floorAdvice?: { floor: number | null; reason: string } | null
     advice: Partial<Record<string, string[]>>
     dispatchChoices: Array<{ team: number; reason: string }>
