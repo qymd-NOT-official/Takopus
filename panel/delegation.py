@@ -173,6 +173,14 @@ def build(options, *, approved=None):
         if kind == "osaka" and approved is None:
             from .formation_preview import flower_advice
             details["event"].extend(flower_advice(params))
+            from touken import game_sword_archive
+            from touken.battlefield import Battlefield
+            from .relief_advice import relief_notes
+            pinned = options.get("trainIds") if "training" in goals else []
+            details["event"].extend(relief_notes(
+                game_sword_archive.read_archive(None) or {}, params,
+                Battlefield(place="屋外", time="昼"), osaka=True,
+                targets=pinned if isinstance(pinned, list) else []))
     elif count:
         warnings.append("暂时无法确认唯一可跑的活动。" +
                         ("请先取消活动勾选。" if "event" in goals else "日课会略过活动。"))

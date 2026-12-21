@@ -86,10 +86,13 @@ def training_advice(params):
         notes.append("六振都已满级，想练级可换一队")
     if len(members) != 6:
         notes.append("未确认完整六振，暂不估带练人数")
-    elif learners and not reached and not tired:
+    elif learners or reached or tired:
         key = f"map-{params['chapter']}-{params['map_no']}"
         entry = next((e for e in event_briefing.load_guide()["entries"] if e["id"] == key), None)
-        if entry:
+        if entry and (reached or tired):
+            from .relief_advice import relief_notes
+            notes.extend(relief_notes(state, params, Battlefield.from_event(entry)))
+        elif entry:
             notes.append(carry_advice(Battlefield.from_event(entry), members, current=True,
                                       fast_spear=entry.get("enemy_fast_spear"), check_kebi=key != "map-1-1"))
     notes[0] = "上次同步 · " + notes[0]
