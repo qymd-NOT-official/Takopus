@@ -21,7 +21,7 @@ class PracticeLoopMixin:
 
     def practice_stream(self, dry_run: bool = True, max_wins: int = None,
                         team_no: int = None, formation_mode: str = None,
-                        formation: str = None):
+                        formation: str = None, *, confirmed_wins: int | None = None):
         """
         流式演练：扫描 5 个对手，逐个读取阵容，挑软柿子打
 
@@ -56,6 +56,10 @@ class PracticeLoopMixin:
         if existing_results:
             yield (f"[演练] 当前刷新场已打 {len(existing_results)} 场，"
                    f"其中胜利 {existing_wins} 场")
+        commissioned = confirmed_wins is not None
+        if commissioned and confirmed_wins > existing_wins:
+            existing_wins = confirmed_wins
+            yield f"[演练] 本批已确认 {existing_wins} 胜，胜章不重复计数"
         if not dry_run and existing_wins >= max_wins:
             yield f"[演练] 已有胜场 {existing_wins}/{max_wins}，无需重复挑战，收工"
             return Verdict(True, "✓ 已有胜场够数")
@@ -66,14 +70,26 @@ class PracticeLoopMixin:
 
         # ========== 3. 先看完所有对手，再从弱到强挑选 ==========
         candidates = []
+        failed = False
+        adviser = getattr(self, "_practice_adviser", None)
+        advise = adviser() if adviser and (dry_run or commissioned) else None
+
+        def assess(members):
+            verdict, reasons = self._judge(members)
+            if (commissioned or (dry_run and advise)) and self._strength_key(members)[1] == 6 and all(
+                    (m.get("level") or 0) >= 99 for m in members):
+                return "躲", ["满级六极短，委托优先保胜率"]
+            return verdict, reasons
+
         for row_idx in order:
             opponent = self._inspect_opponent(row_idx)
             if opponent is None:
+                failed = True
                 yield f"[演练] 对手{row_idx + 1}: 进情报界面失败，跳过"
                 continue
 
             members = opponent["members"]
-            verdict, reasons = self._judge(members)
+            verdict, reasons = assess(members)
             roster = "、".join(
                 f"{m['name']}({m['type']} Lv.{m.get('level') or '?'}"
                 f"{' 机动' + str(m['mobility']) if m.get('mobility') else ''})"
@@ -86,6 +102,8 @@ class PracticeLoopMixin:
                 yield f"[演练]   阵容({len(members)}/6): {roster}"
 
             if verdict == "打":
+                if advise:
+                    yield f"[演练]   上次同步参考：{advise(members)}（不自动换队）"
                 score = self._strength_key(members)
                 candidates.append((score, row_idx, opponent))
                 yield f"[演练]   软弱评分：{self._score_text(score)}"
@@ -109,14 +127,16 @@ class PracticeLoopMixin:
             # 扫描阶段已经退回列表；开战前重新进入该对手情报页。
             current = self._inspect_opponent(row_idx)
             if current is None:
+                failed = True
                 yield f"[演练] 对手{row_idx + 1}: 再次进入失败，跳过"
                 continue
-            if self._judge(current["members"])[0] != "打":
+            if assess(current["members"])[0] != "打":
                 yield f"[演练] 对手{row_idx + 1}: 当前阵容不适合挑战，跳过"
                 self._back_to_list()
                 continue
             result = yield from self._fight_one(vcfg, row_idx)
             won = result.startswith("win")
+            failed |= not won
             if hasattr(self, "record_event"):
                 self.record_event("practice.result", result=result,
                                   won=won, wins=wins + int(won),
@@ -134,6 +154,9 @@ class PracticeLoopMixin:
 
         yield (f"[演练] 收工：本次新赢 {new_wins} 场，当前刷新场累计 {wins} 场"
                + ("（演习模式，未真打）" if dry_run else ""))
+        if commissioned and wins < max_wins:
+            yield f"[演练] 日课还差 {max_wins - wins} 胜，等下次刷新"
+            return Verdict(not failed, f"⚠ 演练还差 {max_wins - wins} 胜")
         if new_wins > 0:
             return Verdict(True, f"✓ 本次新赢 {new_wins} 场")
         return Verdict(False, "✗ 一场没赢")

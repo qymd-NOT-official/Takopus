@@ -121,3 +121,37 @@ def test_unverified_chore_does_not_prevent_rewards(day, monkeypatch, tmp_path):
     assert calls == ["task_rewards"]
     list(workflow.run_workflow("qa", plan, lambda _: agent))
     assert calls[-2:] == ["synthesize", "task_rewards"]
+
+def test_practice_across_refresh_and_manual_wins(day):
+    start, rows, budget = day
+    battle = "/battle/practicebattle"
+    now = start + 12*3600
+    win = event(battle, start+10, result={"rank": 2})
+    rows.extend([event(battle, start-1, result={"rank": 2}), win, win,
+                 event(battle, now-5, result={"rank": 999}),
+                 event(battle, now-3, result={"rank": 2})])
+    params = {"team_no": "preset:test"}
+    adjusted, _ = limits.adjust(None, "practice", params, budget, now=now)
+    assert adjusted["_practice_budget"] == (2, 1)
+    assert params == {"team_no": "preset:test"}
+    rows.append(event(battle, now-1, result={"rank": 2}))
+    assert limits.adjust(None, "practice", params, budget, now=now)[0] is None
+    rows.append(event("/login/start", now))
+    assert limits.adjust(None, "practice", params, budget, now=now)[0]["_practice_budget"] == (3, 0)
+
+
+def test_commission_practice_uses_remaining_budget_only(day):
+    start, rows, budget = day
+    rows.append(event("/battle/practicebattle", start+2, result={"rank": 2}))
+    params, _ = limits.adjust(None, "practice", {"team_no": "4"}, budget)
+    seen = []
+
+    def practice(**kwargs):
+        seen.append(kwargs)
+        yield "演练"
+
+    agent = SimpleNamespace(practice_stream=practice)
+    list(server._build_practice(agent, None, params))
+    assert seen[0]["team_no"] == 4
+    assert seen[0]["confirmed_wins"] == 1
+    assert seen[0]["max_wins"] == 3

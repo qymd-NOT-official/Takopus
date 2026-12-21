@@ -755,16 +755,18 @@ def practice_rank(rank):
     return "win" if str(rank) == "2" else None
 
 
+def practice_period(at):
+    return int((at + 5 * 3600) // (12 * 3600))  # CN refresh at 03:00 / 15:00 (+08).
+
+
 def practice_list(events, *, now=None):
     now = time.time() if now is None else now
-    def period(at):
-        return int((at + 5 * 3600) // (12 * 3600))  # CN refresh at 03:00 / 15:00 (+08).
     for event in reversed(events):
         body = successful_body(event)
         at = youzu_log._event_epoch(event)
         if body is None or event.get("endpoint") != "/practice":
             continue
-        if at is None or not 0 <= now - at <= FACT_MAX_AGE or period(at) != period(now):
+        if at is None or not 0 <= now - at <= FACT_MAX_AGE or practice_period(at) != practice_period(now):
             return None
         rows = body.get("summary")
         if not isinstance(rows, dict) or set(rows) != set("12345"):

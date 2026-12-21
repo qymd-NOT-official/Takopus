@@ -1457,7 +1457,10 @@ def _build_practice(agent, config_path, params):
     team_no = yield from _team_with_preset_stream(agent, params, default=2)
     if team_no is None:
         return
+    budget = params.get("_practice_budget")
+    kwargs = dict(max_wins=budget[0], confirmed_wins=budget[1]) if budget else {}
     return (yield from agent.practice_stream(  # Verdict 接力
+        **kwargs,
         dry_run=False,
         team_no=team_no,
         formation_mode=params.get("formation_mode") or "manual",

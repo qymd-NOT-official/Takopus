@@ -19,6 +19,7 @@ def _session(events, start, now, kind):
     rows = []
     complete = True
     relevant = {
+        "practice": {"/battle/practicebattle"},
         "forge": {"/forge/start", "/forge/startmultiple", "/forge/fastmultiple"},
         "synthesize": {"/composition/compose"},
         "dismantle": {"/sword/dismantle_many"},
@@ -175,6 +176,27 @@ def _free_budget(rows, kind, start, window):
     return None
 
 
+def _practice_budget(agent, params, start, now):
+    """上批胜场抵目标，本批记录与画面胜章只取较大值。"""
+    from touken.game_state import practice_period
+    from touken.sword_receipts import _daily_actions
+
+    events = available_events(getattr(agent, "device", None))
+    rows, login, _ = _session(events, start, now, "practice")
+    earlier, _ = _earlier(events, rows, start, login, None)
+    times = {ts for ts, kind, p in earlier
+             if kind == "daily.observed" and p.get("action") == "practice"}
+    times.update(ts for ts, _, p in _daily_actions(rows)
+                 if start <= ts <= now and p["action"] == "practice")
+    target = int(getattr(agent, "config", {}).get("practice", {}).get("max_wins", 3))
+    if len(times) >= target:
+        return None, f"✓ 今日演练已确认 {len(times)} 胜，跳过"
+    current = sum(practice_period(ts) == practice_period(now) for ts in times)
+    remaining = target - len(times)
+    return {**params, "_practice_budget": (current + remaining, current)}, (
+        f"今日已确认 {len(times)} 胜，还差 {remaining} 胜，进场再核对胜章")
+
+
 def adjust(agent, kind, params, limits, *, now=None):
     """返回实际参数和说明。None 表示跳过，⚠ 让整份成绩单标为部分完成。"""
     from . import delegation, scheduled_gameplay
@@ -184,6 +206,10 @@ def adjust(agent, kind, params, limits, *, now=None):
     if event and kind == event[0]:
         if tuple(event) != delegation.current_event():
             return None, "⚠ 活动已结束或换期，保留其他安排"
+    if kind == "practice":
+        if limits["day"] != start:
+            return None, "⚠ 已过换日时间，未沿用昨天的目标"
+        return _practice_budget(agent, params, start, now)
     if kind not in CONSUMING | {"yosari", "hyakki"}:
         return params, ""
     if kind == "hyakki" and (not limits.get("target") or limits.get("extra", 0) >= limits["target"]):

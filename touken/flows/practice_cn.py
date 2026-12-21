@@ -60,6 +60,13 @@ class CnPracticeViewMixin:
         self.device.screenshot(force=True)
         return True
 
+    def _practice_adviser(self):
+        from ..practice_advice import read_team, recommend
+        from ..game_sword_archive import read_archive
+        state = read_archive(None) or {}
+        teams = [team for n in range(2, 6) if (team := read_team(state, n)[0])]
+        return lambda members: recommend(teams, members)
+
     def _practice_fetch_rows(self):
         """本轮五名对手的数据通道行（无数据时返回 None，走画面回退）。"""
         return practice_list(available_events(self.device))

@@ -56,20 +56,23 @@ def build(options, *, approved=None):
     details = {key: [] for key in GOALS}
     warnings = []
 
-    def reserve(settings, default=3):
+    def reserve(settings, default=3, *, practice=False):
         team, formation, error = _resolve_team(settings, default)
         if error or team not in range(1, 6):
             raise ValueError(error or "请检查出阵部队")
         reservations.add(team)
         if formation:
             identities.append(formation)
+        elif practice:
+            from touken.practice_advice import preview
+            return preview(team)
         return f"部队{team}" + (f" · 换成{formation['name']}" if formation else "")
 
     for node in chores + finish:
         kind, params = node["type"], node["params"]
         label = workflow.NODE_REGISTRY[kind]["label"]
         if kind == "practice":
-            label += " · " + reserve(params, 2)
+            label += " · " + reserve(params, 2, practice=True)
         if kind == "forge":
             target = daily_chores.forge_target(params)
             label += f" · 今日目标 {target} 振" if target else " · 请检查次数"
