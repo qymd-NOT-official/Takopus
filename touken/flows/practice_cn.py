@@ -60,12 +60,41 @@ class CnPracticeViewMixin:
         self.device.screenshot(force=True)
         return True
 
-    def _practice_adviser(self):
-        from ..practice_advice import read_team, recommend
+    def _practice_prepare_team(self):
+        from ..practice_advice import current_formation
+        if current_formation(available_events(self.device), time.time()) is None:
+            yield "[演练] 先到编队确认当前阵容"
+            yield from self.navigate_to_stream("编队")
+
+    def _practice_adviser(self, team_no=None):
+        from ..practice_advice import Match, current_formation, match, read_team
         from ..game_sword_archive import read_archive
-        state = read_archive(None) or {}
+
+        state = current_formation(available_events(self.device), time.time())
+        if team_no is not None:
+            # 委托只能用实际将要出战的队，不能拿别队的优势代替它。
+            team, reason = read_team(state or {}, team_no)
+            if not team:
+                return lambda members: Match(None, f"部队{team_no} · {reason}")
+            if team.gaps:
+                return lambda members: Match(None, team.summary)
+
+            def assess(members):
+                result = match([team], members)
+                if result.team is None:
+                    return Match(None, f"只用部队{team_no} · {result.reason}")
+                return result
+
+            return assess
+
+        state = state or read_archive(None) or {}
         teams = [team for n in range(2, 6) if (team := read_team(state, n)[0])]
-        return lambda members: recommend(teams, members)
+
+        def preview(members):
+            result = match(teams, members)
+            return Match(result.team, "上次同步参考：" + result.reason)
+
+        return preview
 
     def _practice_fetch_rows(self):
         """本轮五名对手的数据通道行（无数据时返回 None，走画面回退）。"""

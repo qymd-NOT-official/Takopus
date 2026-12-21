@@ -39,6 +39,11 @@ class PracticeLoopMixin:
 
         yield f"[演练] {'认人演习' if dry_run else '真打'} 模式，目标赢 {max_wins} 场"
 
+        commissioned = confirmed_wins is not None
+        prepare = getattr(self, "_practice_prepare_team", None)
+        if commissioned and prepare:
+            yield from prepare()
+
         # ========== 1. 导航到演练 ==========
         yield "[演练] 正在导航到演练..."
         reached = yield from self._practice_goto()
@@ -56,7 +61,6 @@ class PracticeLoopMixin:
         if existing_results:
             yield (f"[演练] 当前刷新场已打 {len(existing_results)} 场，"
                    f"其中胜利 {existing_wins} 场")
-        commissioned = confirmed_wins is not None
         if commissioned and confirmed_wins > existing_wins:
             existing_wins = confirmed_wins
             yield f"[演练] 本批已确认 {existing_wins} 胜，胜章不重复计数"
@@ -72,13 +76,22 @@ class PracticeLoopMixin:
         candidates = []
         failed = False
         adviser = getattr(self, "_practice_adviser", None)
-        advise = adviser() if adviser and (dry_run or commissioned) else None
+        fixed_team = vcfg.get("team_no", 2) if commissioned else team_no
+        advise = adviser(fixed_team) if adviser and (dry_run or commissioned) else None
 
-        def assess(members):
+        def assess(members, *, recheck=False):
             verdict, reasons = self._judge(members)
             if (commissioned or (dry_run and advise)) and self._strength_key(members)[1] == 6 and all(
                     (m.get("level") or 0) >= 99 for m in members):
                 return "躲", ["满级六极短，委托优先保胜率"]
+            if verdict == "打" and advise:
+                evaluate = adviser(fixed_team) if recheck else advise
+                decision = evaluate(members)
+                if decision.team is None:
+                    return "躲", [decision.reason]
+                if fixed_team is not None and decision.team != fixed_team:
+                    return "躲", [f"推荐队与指定部队{fixed_team}不符"]
+                reasons.append(decision.reason)
             return verdict, reasons
 
         for row_idx in order:
@@ -102,8 +115,6 @@ class PracticeLoopMixin:
                 yield f"[演练]   阵容({len(members)}/6): {roster}"
 
             if verdict == "打":
-                if advise:
-                    yield f"[演练]   上次同步参考：{advise(members)}（不自动换队）"
                 score = self._strength_key(members)
                 candidates.append((score, row_idx, opponent))
                 yield f"[演练]   软弱评分：{self._score_text(score)}"
@@ -130,8 +141,9 @@ class PracticeLoopMixin:
                 failed = True
                 yield f"[演练] 对手{row_idx + 1}: 再次进入失败，跳过"
                 continue
-            if assess(current["members"])[0] != "打":
-                yield f"[演练] 对手{row_idx + 1}: 当前阵容不适合挑战，跳过"
+            verdict, reasons = assess(current["members"], recheck=True)
+            if verdict != "打":
+                yield f"[演练] 对手{row_idx + 1}: 当前阵容不适合挑战，跳过（{'；'.join(reasons)}）"
                 self._back_to_list()
                 continue
             result = yield from self._fight_one(vcfg, row_idx)

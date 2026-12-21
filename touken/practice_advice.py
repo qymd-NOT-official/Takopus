@@ -1,4 +1,4 @@
-"""演练预演。只比较上次同步的现成队，不换人、不推测刀装种类。"""
+"""演练对局评估。只比较现成队，不换人、不推测刀装种类。"""
 from dataclasses import dataclass
 
 from . import game_sword_archive, sword_db
@@ -63,15 +63,21 @@ def preview(number):
     return "上次同步 · " + (team.summary if team else f"部队{number} · {reason}")
 
 
-def recommend(teams, enemies):
+@dataclass(frozen=True)
+class Match:
+    team: int | None
+    reason: str
+
+
+def match(teams, enemies):
     """只给有依据的倾向，不把平均等级当胜率。调用方先做特殊刀避战。"""
     if not enemies or any(type(m.get("extreme")) is not bool or not m.get("level")
                           for m in enemies):
-        return "对手形态或等级未确认，暂不荐队"
+        return Match(None, "对手形态或等级未确认，暂不荐队")
     extreme = [m for m in enemies if m["extreme"]]
     shorts = sum(m["type"] == "短刀" for m in extreme)
     if shorts == 6 and all(m["level"] >= 99 for m in extreme):
-        return "满级六极短，建议避开"
+        return Match(None, "满级六极短，建议避开")
     want = "太刀" if shorts * 2 > len(enemies) else "短刀"
     choices = []
     for team in teams:
@@ -91,7 +97,7 @@ def recommend(teams, enemies):
             key = (len(team.levels), sum(lv < 99 for lv in team.levels), sum(guards))
         choices.append((key, team))
     if not choices:
-        return "暂无人数、练度和刀装都合适的现成队"
+        return Match(None, "暂无人数、练度和刀装都合适的现成队")
     team = max(choices, key=lambda pair: pair[0])[1]
     if not extreme:
         reason = "有极刀护卫，可顺带练级" if min(team.levels) < 99 else "有极刀护卫"
@@ -99,4 +105,31 @@ def recommend(teams, enemies):
         reason = "对面极短为主，优先极太，需另核盾兵" if want == "太刀" else "优先极短速攻"
     else:
         reason = "按极刀人数和练度备选"
-    return f"可考虑部队{team.number}，{reason}"
+    return Match(team.number, f"可考虑部队{team.number}，{reason}")
+
+
+def recommend(teams, enemies):
+    return match(teams, enemies).reason
+
+
+def current_formation(events, now):
+    """本次登录最近一次完整编队，叠加之后的换人、状态和刀装变化。"""
+    from .game_state import FACT_MAX_AGE, successful_body, sword_facts
+    from .youzu_log import _event_epoch
+
+    for i in range(len(events) - 1, -1, -1):
+        event = events[i]
+        endpoint = event.get("endpoint")
+        if endpoint not in ("/login/start", "/party/list") or not successful_body(event):
+            continue
+        ts = _event_epoch(event)
+        if endpoint == "/login/start" or not ts or not 0 <= now - ts <= FACT_MAX_AGE:
+            break
+        recent = events[i:]
+        state = game_sword_archive.update_archive(recent)
+        if not state or not state.get("formation"):
+            break
+        # 档案只收完整刀装名单，临时换装还需合并逐振更新。
+        state["swords"] = sword_facts(recent)["swords"]
+        return state
+    return None
