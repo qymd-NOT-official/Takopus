@@ -1454,11 +1454,15 @@ register_script("sakura", "刷花", "队长单挑 1-1 刷疲劳到 100，满了�
                          "help": "先解散所选部队的队员，再替换队长；按樱吹雪升序，只选已上锁、等级大于1、疲劳≤49的刀，不按标签筛选。每振刷到100后卸装换人。"}])
 def _build_practice(agent, config_path, params):
     # 面板单跑演练：真打 + 部队可选（_build_simple 裸调会掉进 dry_run 认人演习模式）
-    team_no = yield from _team_with_preset_stream(agent, params, default=2)
-    if team_no is None:
-        return
     budget = params.get("_practice_budget")
     kwargs = dict(max_wins=budget[0], confirmed_wins=budget[1]) if budget else {}
+    if budget and "practice_pool" in params:
+        team_no = None
+        kwargs["practice_pool"] = tuple(params["practice_pool"])
+    else:
+        team_no = yield from _team_with_preset_stream(agent, params, default=2)
+        if team_no is None:
+            return
     return (yield from agent.practice_stream(  # Verdict 接力
         **kwargs,
         dry_run=False,

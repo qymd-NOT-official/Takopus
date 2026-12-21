@@ -21,7 +21,8 @@ class PracticeLoopMixin:
 
     def practice_stream(self, dry_run: bool = True, max_wins: int = None,
                         team_no: int = None, formation_mode: str = None,
-                        formation: str = None, *, confirmed_wins: int | None = None):
+                        formation: str = None, *, confirmed_wins: int | None = None,
+                        practice_pool: tuple[int, ...] | None = None):
         """
         流式演练：扫描 5 个对手，逐个读取阵容，挑软柿子打
 
@@ -29,6 +30,7 @@ class PracticeLoopMixin:
             dry_run: True=只认人报决策，不动手（认人考试模式）
             max_wins: 赢够几场收工，默认读配置 practice.max_wins（3）
             team_no: 用部队几打，默认读配置 practice.team_no（2）
+            practice_pool: 本次委托可用的现成队，逐场复核；None 沿用指定队。
 
         Yields:
             str: 执行状态消息
@@ -40,8 +42,15 @@ class PracticeLoopMixin:
         yield f"[演练] {'认人演习' if dry_run else '真打'} 模式，目标赢 {max_wins} 场"
 
         commissioned = confirmed_wins is not None
+        adviser = getattr(self, "_practice_adviser", None)
+        auto = practice_pool is not None
+        if auto and (not adviser or team_no is not None or not (commissioned or dry_run)
+                     or not practice_pool or any(type(n) is not int or n not in range(2, 6)
+                                                 for n in practice_pool)):
+            yield "[演练] 自动选队范围无效，未开战"
+            return Verdict(False, "✗ 演练选队范围无效")
         prepare = getattr(self, "_practice_prepare_team", None)
-        if commissioned and prepare:
+        if (commissioned or auto) and prepare:
             yield from prepare()
 
         # ========== 1. 导航到演练 ==========
@@ -75,24 +84,31 @@ class PracticeLoopMixin:
         # ========== 3. 先看完所有对手，再从弱到强挑选 ==========
         candidates = []
         failed = False
-        adviser = getattr(self, "_practice_adviser", None)
-        fixed_team = vcfg.get("team_no", 2) if commissioned else team_no
-        advise = adviser(fixed_team) if adviser and (dry_run or commissioned) else None
+        fixed_team = vcfg.get("team_no", 2) if commissioned and not auto else team_no
+
+        def refresh_adviser():
+            return adviser(pool=practice_pool) if auto else adviser(fixed_team)
+
+        advise = refresh_adviser() if adviser and (dry_run or commissioned) else None
 
         def assess(members, *, recheck=False):
             verdict, reasons = self._judge(members)
+            selected = fixed_team
             if (commissioned or (dry_run and advise)) and self._strength_key(members)[1] == 6 and all(
                     (m.get("level") or 0) >= 99 for m in members):
-                return "躲", ["满级六极短，委托优先保胜率"]
+                return "躲", ["满级六极短，委托优先保胜率"], None
             if verdict == "打" and advise:
-                evaluate = adviser(fixed_team) if recheck else advise
+                evaluate = refresh_adviser() if recheck else advise
                 decision = evaluate(members)
                 if decision.team is None:
-                    return "躲", [decision.reason]
+                    return "躲", [decision.reason], None
                 if fixed_team is not None and decision.team != fixed_team:
-                    return "躲", [f"推荐队与指定部队{fixed_team}不符"]
+                    return "躲", [f"推荐队与指定部队{fixed_team}不符"], None
+                if auto and decision.team not in practice_pool:
+                    return "躲", ["推荐队不在本次委托范围"], None
+                selected = decision.team
                 reasons.append(decision.reason)
-            return verdict, reasons
+            return verdict, reasons, selected
 
         for row_idx in order:
             opponent = self._inspect_opponent(row_idx)
@@ -102,7 +118,7 @@ class PracticeLoopMixin:
                 continue
 
             members = opponent["members"]
-            verdict, reasons = assess(members)
+            verdict, reasons, _ = assess(members)
             roster = "、".join(
                 f"{m['name']}({m['type']} Lv.{m.get('level') or '?'}"
                 f"{' 机动' + str(m['mobility']) if m.get('mobility') else ''})"
@@ -141,12 +157,18 @@ class PracticeLoopMixin:
                 failed = True
                 yield f"[演练] 对手{row_idx + 1}: 再次进入失败，跳过"
                 continue
-            verdict, reasons = assess(current["members"], recheck=True)
+            verdict, reasons, selected = assess(current["members"], recheck=True)
             if verdict != "打":
                 yield f"[演练] 对手{row_idx + 1}: 当前阵容不适合挑战，跳过（{'；'.join(reasons)}）"
                 self._back_to_list()
                 continue
-            result = yield from self._fight_one(vcfg, row_idx)
+            cfg = vcfg
+            if auto:
+                yield f"[演练] 对手{row_idx + 1} · 复核通过，派部队{selected}"
+                cfg = dict(vcfg, team_no=selected, practice_auto=True)
+            result = yield from self._fight_one(cfg, row_idx)
+            if result == "team_unconfirmed":
+                return Verdict(False, "✗ 未确认演练队伍，未开战")
             won = result.startswith("win")
             failed |= not won
             if hasattr(self, "record_event"):

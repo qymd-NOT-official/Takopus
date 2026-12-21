@@ -155,3 +155,22 @@ def test_commission_practice_uses_remaining_budget_only(day):
     assert seen[0]["team_no"] == 4
     assert seen[0]["confirmed_wins"] == 1
     assert seen[0]["max_wins"] == 3
+
+
+def test_auto_pool_only_shrinks_at_execution(day, monkeypatch):
+    from panel import scheduler
+    _, _, budget = day
+    params = {"practice_pool": [2, 4]}
+    monkeypatch.setattr(scheduler, "managed_teams", lambda: {2})
+    selected, _ = limits.adjust(None, "practice", params, budget)
+    seen = []
+
+    def practice(**kwargs):
+        seen.append(kwargs)
+        yield "演练"
+
+    list(server._build_practice(SimpleNamespace(practice_stream=practice), None, selected))
+    assert seen[0]["team_no"] is None and seen[0]["practice_pool"] == (4,)
+    assert params == {"practice_pool": [2, 4]}
+    monkeypatch.setattr(scheduler, "managed_teams", lambda: {2, 4})
+    assert limits.adjust(None, "practice", params, budget)[0] is None

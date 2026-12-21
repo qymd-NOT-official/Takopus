@@ -66,11 +66,14 @@ class CnPracticeViewMixin:
             yield "[演练] 先到编队确认当前阵容"
             yield from self.navigate_to_stream("编队")
 
-    def _practice_adviser(self, team_no=None):
+    def _practice_adviser(self, team_no=None, *, pool=None):
         from ..practice_advice import Match, current_formation, match, read_team
         from ..game_sword_archive import read_archive
 
         state = current_formation(available_events(self.device), time.time())
+        if pool is not None:
+            teams = [team for n in pool if (team := read_team(state or {}, n)[0])]
+            return lambda members: match(teams, members)
         if team_no is not None:
             # 委托只能用实际将要出战的队，不能拿别队的优势代替它。
             team, reason = read_team(state or {}, team_no)
@@ -287,8 +290,13 @@ class CnPracticeViewMixin:
             yield "[演练] 没进到部队选择界面，放弃这场"
             return "unknown"
 
-        self.device.click(Point(self._TEAM_TAB_X.get(team_no, 272), 93))
-        time.sleep(1.5)
+        if cfg.get("practice_auto"):
+            if not (yield from self._select_team_confirmed(team_no)):
+                yield f"[演练] 未能确认切到部队{team_no}，未开战"
+                return "team_unconfirmed"
+        else:
+            self.device.click(Point(self._TEAM_TAB_X.get(team_no, 272), 93))
+            time.sleep(1.5)
         self.device.click(Point(1200, 630))  # 演练开始
         time.sleep(2.0)
 

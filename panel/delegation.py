@@ -49,7 +49,9 @@ def build(options, *, approved=None):
     saved = _load_panel_settings().get("params", {})
     source = workflow.find_preset(workflow.DAILY_PRESET_ID) if daily else {}
     nodes = (source or {}).get("nodes", [])
-    chores = [n for n in nodes if n["type"] in CHORES]
+    chores = [dict(n, params=dict(n["params"])) for n in nodes if n["type"] in CHORES]
+    auto_practice = options.get("autoPractice") is True
+    practice_slots = []
     finish = [n for n in nodes if n["type"] in FINISH]
     plan = [{"type": k, "params": {}} for k in ("boot_emulator", "login")]
     battles, reservations, identities = [], set(), []
@@ -72,7 +74,16 @@ def build(options, *, approved=None):
         kind, params = node["type"], node["params"]
         label = workflow.NODE_REGISTRY[kind]["label"]
         if kind == "practice":
-            label += " · " + reserve(params, 2, practice=True)
+            params.pop("practice_pool", None)
+            if auto_practice:
+                # 保留原队的远征占位，避免切到自动演练后多派一队。
+                original, _, error = _resolve_team(params, 2)
+                if not error and original in range(2, 6):
+                    reservations.add(original)
+                params.pop("team_no", None)
+                practice_slots.append((len(details["daily"]), params))
+            else:
+                label += " · " + reserve(params, 2, practice=True)
         if kind == "forge":
             target = daily_chores.forge_target(params)
             label += f" · 今日目标 {target} 振" if target else " · 请检查次数"
@@ -199,10 +210,13 @@ def build(options, *, approved=None):
             battles.append({"type": "sortie", "params": params})
             details["training"].append(f"合战场 {params['chapter']}-{params['map_no']} · {reserve(params)} · {params['runs']} 圈")
             details["training"].extend(notes)
-    if "expedition" in goals:
+    routes = []
+    if "expedition" in goals or practice_slots:
         schedule = scheduler.load_config()
+        managed = scheduler.managed_teams(schedule)
+    if "expedition" in goals:
         values = expedition_snapshot(schedule, saved.get("sakura", {}))
-        for team in reservations | scheduler.managed_teams(schedule):
+        for team in reservations | managed:
             values[f"enabled_{team}"] = False
         routes = expedition_routes(values, scheduler.find_map, set())
         details["expedition"].append("收取归来奖励")
@@ -215,6 +229,12 @@ def build(options, *, approved=None):
             details["expedition"].append(f"部队{route['team_no']} · {route['map_name']}" +
                                           (" · 使用预设编队" if route.get("formation_id") else ""))
         plan.append({"type": "expedition", "params": values})
+    if practice_slots:
+        pool = sorted({2, 3, 4, 5} - managed - {r["team_no"] for r in routes})
+        for position, params in practice_slots:
+            params["practice_pool"] = pool
+            details["daily"][position] += (" · 按对手选队 · 部队" + "、".join(map(str, pool))
+                                           if pool else " · 无空闲队，跳过")
     if daily and y.get("delegate_fallback"):
         from .formation_preview import _reserved
         reserved = _reserved(plan + battles[1:], False)

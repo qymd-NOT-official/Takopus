@@ -187,3 +187,21 @@ def test_reward_check_once_after_all_goals(data, goals):
     kinds = [n["type"] for n in nodes]
     assert kinds.count("task_rewards") == 1
     assert kinds[kinds.index("task_rewards") + 1:] == (["snapshot"] if "daily" in goals else [])
+
+
+def test_auto_practice_keeps_expedition_reservations_without_applying_presets(data):
+    options = {"goals": ["daily", "expedition"], "autoPractice": True}
+    original = copy.deepcopy(data)
+    plan, summary = delegation.build(options)
+    params = {n["type"]: n["params"] for n in plan["nodes"]}
+    assert params["practice"]["practice_pool"] == [2, 4]
+    assert "team_no" not in params["practice"]
+    assert any("部队2、4" in line for line in summary["details"]["daily"])
+    assert data == original
+    data[1]["params"]["team_no"] = "preset:missing"
+    plan, _ = delegation.build(dict(options, goals=["daily"]))
+    practice = next(n["params"] for n in plan["nodes"] if n["type"] == "practice")
+    assert practice["practice_pool"] == [2, 3, 4] and "team_no" not in practice
+    assert data[1]["params"]["team_no"] == "preset:missing"
+    with pytest.raises(ValueError):
+        delegation.build(dict(options, autoPractice=False))

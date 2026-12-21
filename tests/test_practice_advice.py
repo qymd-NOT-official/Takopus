@@ -154,3 +154,53 @@ def test_cn_commission_cannot_use_archive_or_another_ready_team(monkeypatch):
     assert host._practice_adviser(4)(enemies()).team == 4
     run(host, dry_run=False, confirmed_wins=0, team_no=2)
     assert host.inspects == [0] and not host.fight_calls
+
+
+def test_auto_reselects_per_opponent_and_does_not_change_saved_team():
+    short = Team(4, (94,)*6, ("短刀",)*6, 0)
+    tachi = Team(3, (91,)*6, ("太刀",)*6, 0)
+    teams = [tachi, short]
+    snapshots = iter([teams, [tachi], [short]])
+    host = PracticeHost({0: _opponent(enemies("太刀")), 1: _opponent(enemies("短刀"))},
+                        vcfg={"team_no": 2, "formation": "逆行阵"})
+
+    def adviser(*, pool):
+        assert pool == (3, 4)
+        current = next(snapshots)
+        return lambda members: advice.match(current, members)
+
+    host._practice_adviser = adviser
+    run(host, dry_run=False, max_wins=2, confirmed_wins=0, practice_pool=(3, 4))
+    assert [cfg["team_no"] for cfg, _ in host.fight_calls] == [3, 4]
+    assert all(cfg["practice_auto"] and cfg["formation"] == "逆行阵" for cfg, _ in host.fight_calls)
+    assert host.vcfg == {"team_no": 2, "formation": "逆行阵"}
+
+
+def test_auto_rejects_unavailable_teams_and_never_defaults_to_team_two():
+    host = PracticeHost({0: _opponent(enemies())})
+    host._practice_adviser = lambda **kw: lambda members: advice.Match(2, "队外")
+    for pool in [(), (1,), (6,), (3, 4)]:
+        run(host, dry_run=False, confirmed_wins=0, practice_pool=pool)
+    assert not host.fight_calls
+
+
+def test_auto_cannot_start_if_team_tab_unconfirmed(monkeypatch):
+    from types import SimpleNamespace
+    from touken.flows import practice_cn
+
+    clicks = []
+    monkeypatch.setattr(practice_cn, "begin_operation", lambda device: {})
+    monkeypatch.setattr(practice_cn.time, "sleep", lambda seconds: None)
+    host = practice_cn.CnPracticeViewMixin()
+    host.device = SimpleNamespace(click=clicks.append, screenshot=lambda **kw: None,
+                                  ocr=lambda *args: True)
+    host._formation_name = str
+
+    def select(team):
+        assert team == 4
+        yield "未确认"
+        return False
+
+    host._select_team_confirmed = select
+    lines = list(host._fight_one(dict(team_no=4, practice_auto=True), 0))
+    assert len(clicks) == 1 and "未开战" in lines[-1]

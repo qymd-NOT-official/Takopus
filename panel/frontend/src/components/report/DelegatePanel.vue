@@ -18,7 +18,7 @@ function readRecords(): number[] {
     return recordNumbers.filter(n => Array.isArray(list) && list.includes(n))
   } catch { return [] }
 }
-const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, yosariTeam: null as number | null, team: 3, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
+const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, autoPractice: false, yosariTeam: null as number | null, team: 3, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
 const busy = ref(false)
 const loading = ref(false)
@@ -132,12 +132,21 @@ async function start() {
         <button :disabled="busy" @click="choices.goals = [focus]">只做{{ names[focus] }} ›</button>
       </div>
       <p v-if="focus === 'daily'">沿用日课的名单和配方。异去今天补到 3 次，{{ plan?.canTotal ? '百鬼补到 6 次，和活动目标合并。' : '其他适配活动最多安排 6 次。' }}</p>
+      <label v-if="focus === 'daily' && selected">本次演练
+        <select v-model="choices.autoPractice" class="team">
+          <option :value="false">沿用日课安排</option>
+          <option :value="true">按对手选队</option>
+        </select>
+      </label>
       <label v-if="focus === 'daily' && selected">本次异去
         <select v-model="choices.yosariTeam" class="team">
           <option :value="null">优先原队</option>
           <option v-for="n in 5" :key="n" :value="n">部队{{ n }}</option>
         </select>
       </label>
+      <p v-if="focus === 'daily' && selected && choices.autoPractice">
+        只用二至五队里待命的现成队，避开远征排班，不换人、不套预设。没有合适的队就跳过。
+      </p>
       <template v-if="focus === 'event'">
         <p>{{ plan?.eventName || '没有确认到唯一开放的适配活动。可取消活动勾选，其他安排照常。' }}</p>
         <label v-if="plan?.canTotal || choices.eventMode === 'today'">活动目标

@@ -191,6 +191,13 @@ def _practice_budget(agent, params, start, now):
     target = int(getattr(agent, "config", {}).get("practice", {}).get("max_wins", 3))
     if len(times) >= target:
         return None, f"✓ 今日演练已确认 {len(times)} 胜，跳过"
+    if "practice_pool" in params:
+        # 暂停后排班可能已变，只缩小本次预览允许的范围。
+        from .scheduler import managed_teams
+        pool = sorted(set(params["practice_pool"]) - managed_teams())
+        if not pool:
+            return None, "⚠ 没有空闲队，跳过演练"
+        params = {**params, "practice_pool": pool}
     current = sum(practice_period(ts) == practice_period(now) for ts in times)
     remaining = target - len(times)
     return {**params, "_practice_budget": (current + remaining, current)}, (
