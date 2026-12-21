@@ -18,9 +18,19 @@ function readRecords(): number[] {
     return recordNumbers.filter(n => Array.isArray(list) && list.includes(n))
   } catch { return [] }
 }
-const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
+const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
+  trainTeam: null as number | null, trainChapter: null as number | null, skipDispatch: [] as number[],
+  trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
+const reviewing = ref(false)
 const busy = ref(false)
+const advice = computed(() => plan.value?.advice?.[focus.value] ?? [])
+const actions = computed(() => {
+  const lines = plan.value?.details[focus.value] ?? []
+  const hasTrainingSummary = focus.value === 'training' && choices.trainIds.length > 0
+  return lines.slice(hasTrainingSummary ? 1 : 0, lines.length - advice.value.length)
+})
+const reviewAdvice = computed(() => Object.values(plan.value?.advice ?? {}).flat())
 const loading = ref(false)
 const notice = ref('')
 const selected = computed(() => choices.goals.includes(focus.value))
@@ -35,19 +45,24 @@ const summary = computed(() => {
   if (!d) return []
   const left = plan.value?.progress?.[0]?.remainingMax
   return [d.expedition.join('、'), d.daily.length ? '日课 · 异去' + (left == null ? '开工核对' : left ? '最多再打 ' + left + ' 次' : '已达标') : '',
-    ...d.event, ...d.training].filter(Boolean)
+    d.event[0], d.training[0]].filter(Boolean)
 })
 let revision = 0
 async function refresh() {
-  if (!host.enabled.value) return
+  reviewing.value = false
   const current = ++revision
+  if (!host.enabled.value) return
   loading.value = true
   notice.value = ''
   try {
     const preview = await api.delegatePreview(choices)
     if (current === revision) {
       plan.value = preview
-      if (choices.releaseBench !== preview.releaseOption?.key) choices.releaseBench = ''
+      if (choices.releaseBench && choices.releaseBench !== preview.releaseOption?.key) {
+        choices.releaseBench = ''
+        return
+      }
+      return preview
     }
   } catch (err) {
     if (current === revision) notice.value = String(err instanceof Error ? err.message : err)
@@ -55,7 +70,12 @@ async function refresh() {
     if (current === revision) loading.value = false
   }
 }
-watch([() => choices.trainIds.join(','), () => choices.goals.includes('training')], () => {
+watch([() => choices.trainIds.join(','), () => choices.goals.includes('training'),
+  () => choices.trainTeam, () => choices.trainChapter, () => choices.trainHorses], () => {
+  if (!choices.trainIds.length) {
+    choices.trainTeam = null
+    choices.trainChapter = null
+  }
   choices.releaseBench = ''
 })
 watch(() => choices.trainRecords, rows => {
@@ -63,8 +83,22 @@ watch(() => choices.trainRecords, rows => {
 })
 watch([choices, host.enabled], refresh, { immediate: true, deep: true })
 watch(host.running, running => { if (!running) refresh() })
-async function start() {
+watch(held, () => { reviewing.value = false })
+async function review() {
   if (held.value) return host.handover()
+  if (reviewing.value) {
+    reviewing.value = false
+    return
+  }
+  const preview = await refresh()
+  if (preview?.ready && !preview.review?.length) {
+    notice.value = '还没有收到核对单，请更新面板服务后重试'
+    return
+  }
+  reviewing.value = !!preview?.ready && !held.value && !loading.value
+}
+async function start() {
+  if (!reviewing.value || held.value || !host.enabled.value || host.changingControl.value) return
   if (busy.value || loading.value || !plan.value?.ready || notice.value) return
   busy.value = true
   try {
@@ -74,7 +108,7 @@ async function start() {
     await host.pollStatus()
   } catch (err) {
     notice.value = err instanceof Error ? err.message : '未确认委托状态，请刷新'
-  } finally { busy.value = false }
+  } finally { busy.value = false; reviewing.value = false }
 }
 </script>
 
@@ -83,18 +117,47 @@ async function start() {
     <div class="banner">
       <div>
         <small>今日委托　/　{{ date }}</small>
-        <h2>{{ host.control.value === 'player' ? '本丸交给你啦。' : host.running.value ? '麻麻露正在忙。' : choices.goals.length ? '今天安排 ' + choices.goals.length + ' 件事。' : '今天想做什么？' }}</h2>
-        <span>{{ held ? '交接完成后，自动操作和排班都会暂停。' : '仅本次有效，原排班照常。' }}</span>
+        <h2>{{ host.control.value === 'player' ? '本丸交给你啦。' : host.running.value ? '麻麻露正在忙。' : reviewing ? '核对本次委托' : choices.goals.length ? '今天安排 ' + choices.goals.length + ' 件事。' : '今天想做什么？' }}</h2>
+        <span>{{ held ? '交接完成后，自动操作和排班都会暂停。' : '改动只用于本次委托，原排班照常。' }}</span>
       </div>
       <div class="garden"><img src="../../assets/onigiri.svg" alt="" /></div>
-      <button class="start" :disabled="host.changingControl.value || host.control.value === 'yielding' || busy || (!held && (loading || !plan?.ready || !!notice))" @click="start">
-        {{ host.control.value === 'player' ? '交还麻麻露' : host.control.value === 'yielding' ? '正在交接…' : host.running.value ? '我要玩' : busy ? '委托中…' : '委托' }}
+      <button class="start" :disabled="host.changingControl.value || host.control.value === 'yielding' || busy || (!held && (loading || !plan?.ready || !!notice))" @click="review">
+        {{ host.control.value === 'player' ? '交还麻麻露' : host.control.value === 'yielding' ? '正在交接…' : host.running.value ? '我要玩' : reviewing ? '返回修改' : '核对委托' }}
       </button>
     </div>
       <div v-if="notice || plan?.warnings.length" role="status" class="warn">
         <div v-if="notice">{{ notice }}　<button @click="refresh">重新预览</button></div>
         <div v-for="line in plan?.warnings" :key="line">{{ line }}</div>
       </div>
+    <section v-if="reviewing && plan" class="sheet review">
+      <h3>麻麻露会按这个顺序做</h3>
+      <small>先启动并登录。开工前复核委托内容。已指定的带练队伍和地图不会自动换掉。</small>
+      <div v-for="group in plan.review" :key="group.title" class="group">
+        <b>{{ group.title }}</b>
+        <div>
+          <div v-for="(line, i) in group.lines" :key="i">{{ line }}
+            <small v-if="group.title === '日课' && plan.choreNotes?.[i]">{{ plan.choreNotes[i] }}</small>
+          </div>
+          <small v-if="group.title === '远征' && choices.skipDispatch.length">
+            本次不派部队{{ choices.skipDispatch.join('、') }}，独立排班照常。
+          </small>
+          <small v-if="group.title === '活动'">只用现有手形或令牌，不买票。</small>
+          <details v-if="group.title === '练级' && plan.details.equipment?.length">
+            <summary>查看刀装和马匹</summary>
+            <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
+          </details>
+        </div>
+      </div>
+      <div v-if="reviewAdvice.length" class="note">
+        <b>供你参考 · 不会照建议自动调队</b>
+        <div v-for="line in reviewAdvice" :key="line">{{ line }}</div>
+      </div>
+      <div class="confirm">
+        <button :disabled="busy" @click="reviewing = false">返回修改</button>
+        <button class="start" :disabled="busy || held || host.changingControl.value" @click="start">{{ busy ? '委托中…' : '就这么办' }}</button>
+      </div>
+    </section>
+    <template v-else>
     <section v-if="!notice && plan?.progress?.length" class="progress-today">
       <div>
         <b>今日进度</b>　<button :disabled="loading" @click="refresh">刷新</button>
@@ -164,6 +227,23 @@ async function start() {
       </template>
       <template v-if="focus === 'training'">
         <TrainingPicker v-model="choices.trainIds" :disabled="busy" />
+        <div v-if="choices.trainIds.length && selected" class="suggest" aria-live="polite">
+          <b>{{ loading ? '正在重排…' : plan?.details.training[0] || '暂未排出带练队伍' }}</b>
+          <small>点名刀已入队就沿用所在队。指定一项，另一项按护卫练度和刀装重算。</small>
+          <label>带练部队
+            <select v-model="choices.trainTeam" class="team">
+              <option :value="null">自动推荐</option>
+              <option v-for="n in 5" :key="n" :value="n">指定部队{{ n }}</option>
+            </select>
+          </label>
+          <label>带练地图
+            <select v-model="choices.trainChapter" class="team">
+              <option :value="null">自动推荐</option>
+              <option v-for="n in plan?.trainingMaps" :key="n" :value="n">指定 {{ n }}-4</option>
+            </select>
+          </label>
+          <small v-if="choices.trainTeam || choices.trainChapter">已指定的选项会保留。选回「自动推荐」即可解除。</small>
+        </div>
         <label v-if="choices.trainIds.length" class="horses">
           <input v-model="choices.trainHorses" type="checkbox" :disabled="busy" /> 自动补装时给护卫配空闲快马
         </label>
@@ -194,22 +274,39 @@ async function start() {
         <label>刷 <input v-model.number="choices.loops" type="number" min="1" max="99" /> 圈</label>
       </template>
       <p v-if="focus === 'expedition'">开工先收一次归来奖励。只派常用安排中已启用的队伍，避开演练、出阵和自动排班占用的队伍。</p>
+      <div v-if="focus === 'expedition' && selected && plan?.dispatchChoices?.length" class="suggest">
+        <b>这次哪些队不派远征？</b>
+        <div v-for="row in plan.dispatchChoices" :key="row.team">
+          <label class="horses"><input v-model="choices.skipDispatch" type="checkbox" :value="row.team" />
+            部队{{ row.team }} · {{ choices.skipDispatch.includes(row.team) ? '已指定不派' : row.reason || '按常用安排派遣' }}
+          </label>
+        </div>
+        <small>勾选后即使其他安排改变，本次也不派这支队。独立排班照常。</small>
+      </div>
+      <small v-else-if="focus === 'expedition' && selected && plan && !loading">
+        常用安排里没有启用的远征队，这次只收奖励。独立排班照常。
+      </small>
       <small v-if="selected && focus === 'daily' && plan?.choreNotes?.length" class="chore-hint">记录不全时，锻刀、刀解和合成先看游戏日常任务，仍无法确认就跳过。出阵圈数不明时只用现有免费票，可能超过今日目标。</small>
-      <ol v-if="selected && plan">
-        <li v-for="(line, index) in plan.details[focus]" :key="index">
+      <ol v-if="selected && plan && actions.length">
+        <li v-for="(line, index) in actions" :key="index">
           {{ line }}
           <small v-if="focus === 'daily' && plan.choreNotes?.[index]">{{ plan.choreNotes[index] }}</small>
         </li>
       </ol>
-      <p v-else-if="!selected">勾选「{{ names[focus] }}」即可加入本次委托。</p>
+      <div v-if="selected && advice.length" class="note">
+        <b>供你参考 · 不会照建议自动调队</b>
+        <div v-for="line in advice" :key="line">{{ line }}</div>
+      </div>
+      <p v-if="!selected">勾选「{{ names[focus] }}」即可加入本次委托。</p>
       <details v-if="focus === 'training' && selected && plan?.details.equipment?.length" class="gear">
         <summary>查看每振刀装和马匹</summary>
         <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
       </details>
       <div v-if="plan?.details.event.length && focus === 'daily'">{{ plan.details.event[0] }} · 不买票</div>
-      <p v-if="choices.goals.includes('daily') || choices.goals.includes('event')" class="note">本次出阵只用现有手形或令牌。活动按玩法设置出阵，不执行日课里的自动编队。</p>
+      <p v-if="(focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。活动按玩法设置出阵，不执行日课里的自动编队。</p>
 
     </div>
+    </template>
   </section>
 </template>
 
@@ -248,7 +345,13 @@ async function start() {
 .main-plan .chore-hint { margin:8px 0; color:#825126 }
 .main-plan label { display:inline-block; margin:8px 14px 8px 0 }
 .main-plan input,.main-plan select { font:inherit; color:inherit; background:white; width:62px; padding:5px; border:1px solid #bdcdb8; border-radius:6px }
-.main-plan .note,.warn:not(:empty) { padding:12px; background:#f5f6ed; border-radius:9px; margin:12px 0 0; font-size:13px }
+.review { grid-column:1/-1; overflow-wrap:anywhere }
+.group { display:grid; grid-template-columns:4em minmax(0,1fr); gap:8px; border-bottom:1px solid #dee6d9; padding:14px 0 }
+.group b { color:#205840 }
+.group summary { cursor:pointer }
+.confirm { display:flex; justify-content:flex-end; gap:24px; margin-top:16px }
+.suggest { background:#eef4e6; padding:12px 16px; border-radius:10px; margin:12px 0 }
+.delegate .note,.warn:not(:empty) { padding:12px; background:#f5f6ed; border-radius:9px; margin:12px 0 0; font-size:13px }
 .warn:not(:empty) { grid-column:1/-1; background:#fff2d9; color:#825126; margin:0 }
 .record-settings { flex: 1 0 100%; min-width: 0; font-size: .9em }
 .record-settings summary { cursor: pointer }

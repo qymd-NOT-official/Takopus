@@ -55,15 +55,18 @@ def build(options, *, approved=None):
     practice_slots = []
     finish = [n for n in nodes if n["type"] in FINISH]
     plan = [{"type": k, "params": {}} for k in ("boot_emulator", "login")]
-    battles, reservations, identities = [], set(), []
+    battles, reservations, identities = [], {}, []
     details = {key: [] for key in GOALS}
     warnings = []
+    dispatch_choices = []
+    training_maps = []
+    targets = []
 
-    def reserve(settings, default=3, *, practice=False):
+    def reserve(settings, purpose, default=3, *, practice=False):
         team, formation, error = _resolve_team(settings, default)
         if error or team not in range(1, 6):
             raise ValueError(error or "请检查出阵部队")
-        reservations.add(team)
+        reservations.setdefault(team, []).append(purpose)
         if formation:
             identities.append(formation)
         elif practice:
@@ -81,11 +84,11 @@ def build(options, *, approved=None):
                 # 保留原队的远征占位，避免切到自动演练后多派一队。
                 original, _, error = _resolve_team(params, 2)
                 if not error and original in range(2, 6):
-                    reservations.add(original)
+                    reservations.setdefault(original, []).append("演练")
                 params.pop("team_no", None)
                 practice_slots.append((len(details["daily"]), params))
             else:
-                label += " · " + reserve(params, 2, practice=True)
+                label += " · " + reserve(params, "演练", 2, practice=True)
         if kind == "forge":
             target = daily_chores.forge_target(params)
             label += f" · 今日目标 {target} 振" if target else " · 请检查次数"
@@ -105,7 +108,7 @@ def build(options, *, approved=None):
         elif not str(y.get("team_no", "")).startswith("preset:") and str(y.get("map_no")) in ("3", "4"):
             y["delegate_fallback"] = True
         battles.append({"type": "yosari", "params": y})
-        details["daily"].insert(len(chores), f"异去 1-{y.get('map_no', 1)} · {reserve(y)} · 今日目标 3 次")
+        details["daily"].insert(len(chores), f"异去 1-{y.get('map_no', 1)} · {reserve(y, '异去')} · 今日目标 3 次")
 
     if approved is not None and not isinstance(approved, dict):
         raise ValueError("请刷新委托预览")
@@ -158,7 +161,7 @@ def build(options, *, approved=None):
         params.update(runs=count, auto_refill=False, use_koban_refill=False, auto_buy_ticket=False)
         if kind == "hyakki":
             params["auto_equip"] = True
-        team = "部队1" if kind == "hyakki" else reserve(params)
+        team = "部队1" if kind == "hyakki" else reserve(params, event_name)
         if kind == "osaka":
             params.update(select_floor=True, target_floor=number("floor", 1))
             team += f" · 地下{params['target_floor']}层"
@@ -193,13 +196,15 @@ def build(options, *, approved=None):
         targets = options.get("trainIds", [])
         notes = []
         if targets != []:
-            from .training_plan import recommend
+            from .training_plan import _maps, recommend
+            training_maps = sorted({entry["chapter"] for entry in _maps()})
             try:
-                busy = reservations | ({1} if event and count and event[0] == "hyakki" else set())
+                busy = set(reservations) | ({1} if event and count and event[0] == "hyakki" else set())
                 recommendation, notes = recommend(
                     targets, busy, auto_equip=params.get("auto_equip", True) in (True, "true", "1", "on", "yes"),
                     horses=options.get("trainHorses") is True, gear_details=details.setdefault("equipment", []),
-                    release=release)
+                    release=release, pinned_team=options.get("trainTeam"),
+                    pinned_chapter=options.get("trainChapter"))
                 records = options.get("trainRecords", [])
                 if (not isinstance(records, list) or any(type(n) is not int or n not in range(2, 6) for n in records)):
                     raise ValueError("练级记录只能选记录二至五")
@@ -218,7 +223,7 @@ def build(options, *, approved=None):
             notes = training_advice(params)
         if not targets or "training_party" in params:
             battles.append({"type": "sortie", "params": params})
-            details["training"].append(f"合战场 {params['chapter']}-{params['map_no']} · {reserve(params)} · {params['runs']} 圈")
+            details["training"].append(f"合战场 {params['chapter']}-{params['map_no']} · {reserve(params, '练级')} · {params['runs']} 圈")
             details["training"].extend(notes)
     routes = []
     if "expedition" in goals or practice_slots:
@@ -226,7 +231,16 @@ def build(options, *, approved=None):
         managed = scheduler.managed_teams(schedule)
     if "expedition" in goals:
         values = expedition_snapshot(schedule, saved.get("sakura", {}))
-        for team in reservations | managed:
+        skip = options.get("skipDispatch", [])
+        if not isinstance(skip, list) or any(type(n) is not int or n not in range(2, 6) for n in skip):
+            raise ValueError("请选择本次不派远征的部队")
+        for team in range(2, 6):
+            if values.get(f"enabled_{team}") not in (True, "true"):
+                continue
+            reason = ("自动排班负责" if team in managed else
+                      "留给" + "、".join(reservations[team]) if team in reservations else "")
+            dispatch_choices.append(dict(team=team, reason=reason))
+        for team in set(reservations) | managed | set(skip):
             values[f"enabled_{team}"] = False
         routes = expedition_routes(values, scheduler.find_map, set())
         details["expedition"].append("收取归来奖励")
@@ -272,7 +286,19 @@ def build(options, *, approved=None):
                       extra=number("eventRuns", 6) if not total and "event" in goals else 0,
                       target=target if total else (6 if daily and can_total else None))
     signature = _digest([preset, identities, options, limits])
-    return preset, dict(signature=signature, details=details, warnings=warnings,
+    # 只把实际编入委托的安排放进确认单，原队诊断和控花建议单独展示。
+    daily_end = len(details["daily"]) - len(finish)
+    review = [
+        ("远征", details["expedition"]),
+        ("日课", details["daily"][:daily_end]),
+        ("活动", details["event"][:1]),
+        ("练级", details["training"] if targets else details["training"][:1]),
+        ("收尾", ["检查任务角标，有奖励再领", *details["daily"][daily_end:]] if goals else []),
+    ]
+    advice = dict(event=details["event"][1:], training=[] if targets else details["training"][1:])
+    return preset, dict(signature=signature, details=details, warnings=warnings, advice=advice,
+                        review=[dict(title=k, lines=v) for k, v in review if v],
+                        dispatchChoices=dispatch_choices, trainingMaps=training_maps,
                         releaseOption=release.get("option"),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,
                         eventName=event_name, osaka=bool(event and event[0] == "osaka"),

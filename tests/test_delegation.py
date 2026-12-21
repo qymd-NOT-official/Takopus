@@ -215,3 +215,27 @@ def test_formation_strategy_only_enabled_for_this_commission(data):
         assert bool(params.get("practice_matchup")) == (choice == "matchup")
         assert any("选队和阵形" in line for line in summary["details"]["daily"]) == (choice == "matchup")
     assert data == original
+
+
+def test_manual_dispatch_exclusion_survives_replanning(data):
+    choices = dict(goals=["daily", "expedition"], skipDispatch=[4], autoPractice=True)
+    _, first = delegation.build(choices)
+    assert {r["team"] for r in first["dispatchChoices"] if r["reason"]} == {2, 4, 5}
+    choices["yosariTeam"] = 3
+    _, preview = delegation.build(choices)
+    assert [g["title"] for g in preview["review"]] == ["远征", "日课", "活动", "收尾"]
+    assert preview["review"][0]["lines"] == ["收取归来奖励"]
+    assert any("部队2、3、4" in line for line in preview["details"]["daily"])
+    plan = delegation.verified(dict(choices=choices, signature=preview["signature"], limits=preview["limits"]))
+    assert not plan["nodes"][2]["params"]["enabled_4"]
+    assert "部队4" in delegation.build(dict(choices, skipDispatch=[]))[1]["details"]["expedition"][1]
+    with pytest.raises(ValueError):
+        delegation.build(dict(choices, skipDispatch=[1]))
+
+
+def test_review_excludes_advisory_changes(data, monkeypatch):
+    from panel import formation_preview
+    monkeypatch.setattr(formation_preview, "training_advice", lambda _: ["建议换护卫"])
+    _, preview = delegation.build(dict(goals=["training"]))
+    assert preview["advice"]["training"] == ["建议换护卫"]
+    assert "建议换护卫" not in str(preview["review"])

@@ -48,6 +48,10 @@ export const api = {
     ready: boolean; signature: string; eventName: string; osaka: boolean
     releaseOption?: { key: string; count: number; swords: number; names: string } | null
     canTotal: boolean; todayTarget: number | null
+    trainingMaps: number[]
+    advice: Partial<Record<string, string[]>>
+    dispatchChoices: Array<{ team: number; reason: string }>
+    review: Array<{ title: string; lines: string[] }>
     choreNotes: string[]
     limits: Record<string, unknown>
     progress: Array<{

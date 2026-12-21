@@ -77,7 +77,8 @@ def _fits(entry, learners, escorts):
     return grades, flowers
 
 
-def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None, release=None):
+def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None, release=None,
+              pinned_team=None, pinned_chapter=None):
     if (not isinstance(ids, list) or not 1 <= len(ids) <= 3
             or not all(isinstance(s, str) and s.isdecimal() for s in ids) or len(set(ids)) != len(ids)):
         raise ValueError("请选择一到三振不同的刀")
@@ -101,9 +102,21 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
     excluded = set(reserved) | set(scheduler.managed_teams())
     if occupied & excluded:
         raise ValueError("目标所在部队已被其他安排占用，请调整本次委托")
+    if pinned_team is not None:
+        if type(pinned_team) is not int or pinned_team not in range(1, 6):
+            raise ValueError("请选择有效的练级部队")
+        if occupied and pinned_team not in occupied:
+            raise ValueError(f"点名的刀在部队{min(occupied)}，不能跨队调到部队{pinned_team}。请改选部队或恢复推荐")
+        if pinned_team in excluded:
+            raise ValueError(f"部队{pinned_team}已被其他安排占用，请改选部队或恢复推荐")
+        excluded.update(set(range(1, 6)) - {pinned_team})
     incoming = [s for s in ids if s not in positions]
     options = []
     maps = _maps()
+    if pinned_chapter is not None:
+        maps = [m for m in maps if type(pinned_chapter) is int and m["chapter"] == pinned_chapter]
+        if not maps:
+            raise ValueError("该地图暂不支持点名带练，请恢复推荐")
     stock = lineup_equipment.archived_equipment(state) if auto_equip else None
     low = next((m for m in maps if m["chapter"] == 1 and m["map_no"] == 4), None)
     if len(ids) == 1 and stock and low:
@@ -138,6 +151,8 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
                     options.append((score, before, after, entry, escorts, fit[0], gear_summary, gear))
                     break
     if not options:
+        if pinned_team is not None or pinned_chapter is not None:
+            raise ValueError("指定条件下没有合适的队伍。请检查部队是否在家、伤势和护卫练度，或恢复推荐")
         raise ValueError("未找到在本丸、无伤且护卫够用的完整队伍。可少选一振，或清空点名沿用原队")
     score, before, after, entry, escorts, grades, gear_summary, gear = min(options, key=lambda x: x[0])
     team = score[-1]

@@ -301,3 +301,32 @@ def test_run_relays_verdict_from_execute_lineup(state, monkeypatch):
             break
     assert "lineup" in messages
     assert value is expected
+
+
+def test_pin_map_and_team_independently_and_verify_exact_plan(state):
+    choices = dict(goals=["training"], trainIds=["5"], trainChapter=1)
+    _, preview = delegation.build(choices)
+    assert preview["ready"] and 1 in preview["trainingMaps"]
+    assert "1-4 · 部队3" in preview["review"][0]["lines"][0]
+    assert preview["advice"]["training"] == []
+    request = dict(choices=choices, signature=preview["signature"], limits=preview["limits"])
+    assert delegation.verified(request)["nodes"][-2]["params"]["chapter"] == 1
+    choices["trainTeam"] = 2
+    with pytest.raises(ValueError):
+        delegation.verified(request)
+    _, conflict = delegation.build(choices)
+    assert not conflict["ready"] and "不能跨队" in conflict["warnings"][0]
+    choices.update(trainTeam=3, trainChapter=None)
+    automatic = training.recommend(["5"], set())[0]
+    assert delegation.build(choices)[0]["nodes"][-2]["params"]["chapter"] == automatic["chapter"]
+    for bad in [True, "1", 6]:
+        for key in ("trainTeam", "trainChapter"):
+            assert not delegation.build({**choices, key: bad})[1]["ready"]
+
+
+def test_pin_cannot_force_unfit_map_or_reserved_team(state):
+    state["swords"]["5"]["level"] = 1
+    with pytest.raises(ValueError, match="指定条件"):
+        training.recommend(["5"], set(), pinned_chapter=5)
+    with pytest.raises(ValueError, match="占用"):
+        training.recommend(["7"], {3}, pinned_team=3)
