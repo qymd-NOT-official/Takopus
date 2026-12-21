@@ -10,6 +10,7 @@ import type { ExpeditionSchedule, DayTimeline, DayBooking, DayScheduleBlock } fr
 export type TrainingGuard = { id: string; label: string; level: number; fatigue: number }
 export type GuardMenu = {
   team: number; pair: boolean
+  growing?: number; retreat?: boolean; reason?: string
   rows: Array<{ slot: number; current: TrainingGuard; candidates: TrainingGuard[] }>
 }
 export type GuardPins = { team: number; pair: boolean; slots: Record<number, string> }

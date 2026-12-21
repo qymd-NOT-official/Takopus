@@ -475,6 +475,7 @@
     },
     {
       "id": "map-1-4",
+      "boss_sword_ids": [116],
       "battlefield": {"difficulty": 1, "time": "昼", "place": "屋外", "weather": "晴"},
       "kind": "map",
       "name": "1-4 鳥羽",
@@ -804,6 +805,7 @@
     },
     {
       "id": "map-4-4",
+      "boss_sword_ids": [3, 5],
       "battlefield": {"difficulty": 3, "time": "昼", "place": "屋外", "weather": "晴"},
       "kind": "map",
       "name": "4-4 京都（西陣）",
@@ -915,6 +917,7 @@
     },
     {
       "id": "map-5-4",
+      "boss_sword_ids": [3, 5, 9, 140, 152],
       "battlefield": {"difficulty": 4, "time": "昼", "place": "屋外", "weather": "晴"},
       "kind": "map",
       "name": "5-4 阿津賀志山（厚樫山）",

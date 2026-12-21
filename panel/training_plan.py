@@ -8,7 +8,7 @@ from touken.carry_advice import guard_assessment
 from touken.expedition_sakura import fresh_body_stream
 from touken.flow_control import FlowAborted
 
-from . import activity_automation as loan, bench_troops, lineup_equipment, scheduler, training_pair
+from . import activity_automation as loan, bench_troops, lineup_equipment, scheduler, training_drops, training_pair
 from .activity_automation import _number
 
 
@@ -117,7 +117,8 @@ def _guard_menu(menu, team, members, after, ids, available, entry):
 
 
 def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None, release=None,
-              pinned_team=None, pinned_chapter=None, guard_pins=None, guard_menu=None):
+              pinned_team=None, pinned_chapter=None, guard_pins=None, guard_menu=None,
+              mode="full", retreat=False):
     if (not isinstance(ids, list) or not 1 <= len(ids) <= 3
             or not all(isinstance(s, str) and s.isdecimal() for s in ids) or len(set(ids)) != len(ids)):
         raise ValueError("请选择一到三振不同的刀")
@@ -142,6 +143,12 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
     if occupied & excluded:
         raise ValueError("目标所在部队已被其他安排占用，请调整本次委托")
     guard_team, pair_only, pins = _guard_pins(guard_pins, ids)
+    if mode not in ("full", "pair"):
+        raise ValueError("请选择六人练级或双人带练")
+    if pins and pair_only != (mode == "pair"):
+        raise ValueError("带练方式已变化，请先解除原方案的护卫指定")
+    if mode == "pair" and (len(ids) != 1 or pinned_chapter not in (None, 1)):
+        raise ValueError("双人带练只支持点名一振打 1-4。可切回六人练级")
     if guard_team is not None:
         if pinned_team is not None and (type(pinned_team) is not int or pinned_team != guard_team):
             raise ValueError(f"指定护卫属于部队{guard_team}的带练方案，请先恢复自动选护卫")
@@ -163,15 +170,16 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
             raise ValueError("该地图暂不支持点名带练，请恢复推荐")
     stock = lineup_equipment.archived_equipment(state) if auto_equip else None
     low = next((m for m in maps if m["chapter"] == 1 and m["map_no"] == 4), None)
-    if len(ids) == 1 and stock and low and (not pins or pair_only):
+    if mode == "pair" and stock and low:
         pair = training_pair.recommend(
             state["swords"], {s: m for s, m in members.items() if not _issue(m)}, stock, teams,
             lambda t: t not in excluded and (not occupied or t in occupied),
             learners[0], low, horses, gear_details, pinned=pins.get(1), menu=guard_menu)
         if pair:
             return pair
-    if pair_only:
-        raise ValueError("指定的双人护卫已不适合 1-4，请核对气力、远战刀装或恢复自动选护卫")
+    if mode == "pair":
+        raise ValueError("没排出双人队。请核对自动补装、气力和远战刀装，或切回六人练级")
+    drops = training_drops.compare(state, maps, retreat)
     available = _available_guards(state, members, positions, ids) if pins or guard_menu is not None else {}
     for i, sid in pins.items():
         if sid not in available:
@@ -202,10 +210,10 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
                 if fit:
                     (shortage, fills), gear_summary, gear = lineup_equipment.preview(
                         state, stock, entry, after, ids, horses)
-                    score = (shortage, -entry["battlefield"]["difficulty"], 0 in indices, fills,
-                             -fit[1], -sum(m["level"] for m in escorts), team)
+                    growing = sum(m["level"] < 99 for m in escorts)
+                    score = (shortage, -drops[entry["chapter"]][0], -entry["battlefield"]["difficulty"],
+                             0 in indices, -growing, fills, -fit[1], -sum(m["level"] for m in escorts), team)
                     options.append((score, before, after, entry, escorts, fit[0], gear_summary, gear))
-                    break
     if not options:
         if pins:
             raise ValueError("指定护卫与当前阵容或地图不匹配，请调整地图或恢复自动选护卫")
@@ -214,12 +222,16 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
         raise ValueError("未找到在本丸、无伤且护卫够用的完整队伍。可少选一振，或清空点名沿用原队")
     score, before, after, entry, escorts, grades, gear_summary, gear = min(options, key=lambda x: x[0])
     team = score[-1]
+    growing_count = sum(members[s]["level"] < 99 for s in after)
     if guard_menu is not None:
         _guard_menu(guard_menu, team, members, after, ids, available, entry)
+        guard_menu.update(growing=growing_count, retreat=retreat,
+                          reason=(f"{len(escorts)} 振护卫达到本图参考练度（{grades}以上），不计王点掉落。"
+                                  if retreat else drops[entry["chapter"]][1]))
     labels = {sid: members[sid]["label"] for sid in before + after}
     changes = [f"{i}位{labels[b]}换下{labels[a]}" for i, (a, b) in enumerate(zip(before, after), 1) if a != b]
     notes = ["想练 · " + "、".join(f"{m['label']} {m['level']}级" for m in learners),
-             f"在前五章昼战尾图中按练度选难度{entry['battlefield']['difficulty']}，留{len(escorts)}振护卫（{grades}以上） · " +
+             f"全队 {growing_count} 振未满级。难度{entry['battlefield']['difficulty']}，留{len(escorts)}振护卫（{grades}以上） · " +
              "、".join(m["label"] for m in escorts),
              ("临时换人 · " + "、".join(changes) + "，结束后归还") if changes else "沿用原队，无需换人",
              "请确认地图已开放、检非违使情况和刀装。点名练级不轮换队长，达到伤停条件就停。"]

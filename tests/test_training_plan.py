@@ -84,6 +84,9 @@ def test_avoid_managed_away_or_injured(state, monkeypatch):
 @pytest.mark.parametrize("change", ["normal", "player", "before", "injured", "occupied", "mismatch"])
 @pytest.mark.parametrize("guard", [False, True])
 def test_dispatch_and_recovery(state, change, monkeypatch, guard):
+    # 同练度时固定从末位借出，单测借还路径。
+    for sid in ("5", "6"):
+        state["swords"][sid]["level"] = 99
     loan = training.loan
     if guard:
         state["swords"]["8"].update(protect=1, level=99)
@@ -217,7 +220,7 @@ def test_two_member_training_and_restore(state, monkeypatch, case):
     if case == "already":
         state["formation"]["teams"]["3"]["slots"] = dict(zip("123456", ["7", "2", None, None, None, None]))
     original = state["formation"]["teams"]["3"]["slots"]
-    params, notes = training.recommend(["7"], set())
+    params, notes = training.recommend(["7"], set(), mode="pair")
     assert params["map_no"] == 4 and params["chapter"] == 1
     assert params["training_party"]["after"] == ["7", "2", None, None, None, None]
     assert params["retreat_before_boss"] and not params["rotate_captain"] and not params["auto_march"]
@@ -413,6 +416,8 @@ def test_pair_guard_switch_only_uses_confirmed_escort(state, monkeypatch):
             gear.append(dict(serial_id=item, equip_id=30, soldier=6))
     monkeypatch.setattr(training.lineup_equipment, "archived_equipment", lambda _: gear)
     opts = dict(goals=["training"], trainIds=["7"])
+    assert not delegation.build(opts)[1]["guardMenu"]["pair"]
+    opts["trainMode"] = "pair"
     menu = delegation.build(opts)[1]["guardMenu"]
     assert menu["pair"] and menu["rows"][0]["current"]["id"] == "2"
     assert [m["id"] for m in menu["rows"][0]["candidates"]] == ["3"]
@@ -421,3 +426,37 @@ def test_pair_guard_switch_only_uses_confirmed_escort(state, monkeypatch):
     assert params["training_party"]["after"][:2] == ["7", "3"]
     state["swords"]["3"]["fatigue"] = 49
     assert not delegation.build(opts)[1]["ready"]
+
+
+def test_full_party_keeps_growing_guards_and_honors_route(state, monkeypatch):
+    saved = {"sortie": {"retreat_before_boss": True}}
+    monkeypatch.setattr(server, "_load_panel_settings", lambda: {"params": saved})
+    opts = dict(goals=["training"], trainIds=["7"])
+    plan, report = delegation.build(opts)
+    params = plan["nodes"][-2]["params"]
+    assert params["retreat_before_boss"]
+    assert params["training_party"]["after"] == ["1", "2", "3", "7", "5", "6"]
+    assert "3 振未满级" in str(report["review"]) and "王点前撤退" in str(report["review"])
+    opts.update(trainRetreat=False, trainChapter=2)
+    _, preview = delegation.build(opts)
+    approved = delegation.verified(dict(choices=opts, signature=preview["signature"], limits=preview["limits"]))
+    assert not approved["nodes"][-2]["params"]["retreat_before_boss"]
+    assert "允许进王" in str(preview["review"])
+    assert saved["sortie"]["retreat_before_boss"] is True
+
+
+def test_party_mode_never_silently_switches(state):
+    opts = dict(goals=["training"], trainIds=["7"], trainMode="pair")
+    assert not delegation.build(opts)[1]["ready"]
+    assert not delegation.build(dict(opts, trainIds=["5", "6"]))[1]["ready"]
+    assert not delegation.build(dict(opts, trainMode="other"))[1]["ready"]
+    state["formation"]["teams"]["3"]["slots"]["6"] = None
+    assert not delegation.build(dict(opts, trainMode="full"))[1]["ready"]
+
+
+def test_loot_priority_within_eligible_maps(state, monkeypatch):
+    def priority(state, maps, retreat):
+        return {m["chapter"]: ({1: 2, 4: 1}.get(m["chapter"], 0), "参考") for m in maps}
+    monkeypatch.setattr(training.training_drops, "compare", priority)
+    assert training.recommend(["5"], set())[0]["chapter"] == 1
+    assert training.recommend(["5"], set(), pinned_chapter=5)[0]["chapter"] == 5

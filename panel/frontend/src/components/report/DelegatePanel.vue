@@ -21,6 +21,7 @@ function readRecords(): number[] {
 }
 const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
   trainTeam: null as number | null, trainChapter: null as number | null, skipDispatch: [] as number[],
+  trainMode: 'full', trainRetreat: null as boolean | null,
   trainGuards: null as GuardPins | null, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
 const reviewing = ref(false)
@@ -72,8 +73,10 @@ async function refresh() {
   }
 }
 watch([() => choices.trainIds.join(','), () => choices.goals.includes('training'),
-  () => choices.trainTeam, () => choices.trainChapter, () => choices.trainHorses, () => choices.trainGuards], () => {
+  () => choices.trainMode, () => choices.trainRetreat, () => choices.trainTeam, () => choices.trainChapter, () => choices.trainHorses, () => choices.trainGuards], () => {
   if (!choices.trainIds.length) {
+    choices.trainMode = 'full'
+    choices.trainRetreat = null
     choices.trainTeam = null
     choices.trainChapter = null
     choices.trainGuards = null
@@ -250,20 +253,41 @@ async function start() {
         <TrainingPicker v-model="choices.trainIds" :disabled="busy" />
         <div v-if="choices.trainIds.length && selected" class="suggest" aria-live="polite">
           <b>{{ loading ? '正在重排…' : plan?.details.training[0] || '暂未排出带练队伍' }}</b>
-          <small>点名刀已入队就沿用所在队。指定一项，另一项按护卫练度和刀装重算。</small>
+          <template v-if="choices.trainMode === 'full'">
+            <small v-if="!loading && plan?.guardMenu?.growing">
+              {{ plan.guardMenu.growing }} 振未满级 · {{ plan.guardMenu.retreat ? '王点前撤退' : '允许进王，留意检非违使进度' }}
+            </small>
+            <small v-if="!loading && plan?.guardMenu?.reason">{{ plan.guardMenu.reason }}</small>
+            <small v-else>护卫和刀装够用时，优先补刀帐、补乱舞，再看练度。</small>
+          </template>
+          <small v-else>只带一振打 1-4，王点前撤退。临时拆队限初姿 25 级以下，护卫要有花和远战刀装。</small>
+          <label>带练方式
+            <select v-model="choices.trainMode" class="team" :disabled="!!choices.trainGuards">
+              <option value="full">六人练级</option>
+              <option value="pair" :disabled="choices.trainIds.length > 1">双人带练 · 1-4</option>
+            </select>
+          </label>
+          <label v-if="choices.trainMode === 'full'">本次路线
+            <select v-model="choices.trainRetreat" class="team">
+              <option :value="null">沿用合战场设置</option>
+              <option :value="true">王点前撤退</option>
+              <option :value="false">允许进王</option>
+            </select>
+          </label>
           <label>带练部队
             <select v-model="choices.trainTeam" class="team">
               <option :value="null">自动推荐</option>
               <option v-for="n in 5" :key="n" :value="n">指定部队{{ n }}</option>
             </select>
           </label>
-          <label>带练地图
+          <label v-if="choices.trainMode === 'full'">带练地图
             <select v-model="choices.trainChapter" class="team">
               <option :value="null">自动推荐</option>
               <option v-for="n in plan?.trainingMaps" :key="n" :value="n">指定 {{ n }}-4</option>
             </select>
           </label>
-          <small v-if="choices.trainTeam || choices.trainChapter">已指定的选项会保留。选回「自动推荐」即可解除。</small>
+          <small v-if="choices.trainGuards">切换带练方式前，请先恢复自动选护卫。</small>
+          <small v-if="choices.trainTeam || (choices.trainMode === 'full' && choices.trainChapter)">已指定的选项会保留。选回「自动推荐」即可解除。</small>
         </div>
         <TrainingGuards v-if="choices.trainIds.length && selected" v-model="choices.trainGuards"
                         :menu="plan?.guardMenu" :disabled="loading || busy" />

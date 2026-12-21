@@ -32,7 +32,7 @@ def current_event():
 
 
 def build(options, *, approved=None):
-    from .server import _load_panel_settings, _resolve_team
+    from .server import _bool, _load_panel_settings, _resolve_team
     if not isinstance(options, dict):
         raise ValueError("请重新选择委托")
     goals = options.get("goals", [])
@@ -205,12 +205,20 @@ def build(options, *, approved=None):
             training_maps = sorted({entry["chapter"] for entry in _maps()})
             try:
                 busy = set(reservations) | ({1} if event and count and event[0] == "hyakki" else set())
+                train_mode = options.get("trainMode", "full")
+                retreat = options.get("trainRetreat")
+                if retreat is not None:
+                    if type(retreat) is not bool:
+                        raise ValueError("请选择是否在王点前撤退")
+                    params["retreat_before_boss"] = retreat
                 recommendation, notes = recommend(
                     targets, busy, auto_equip=params.get("auto_equip", True) in (True, "true", "1", "on", "yes"),
                     horses=options.get("trainHorses") is True, gear_details=details.setdefault("equipment", []),
                     release=release, pinned_team=options.get("trainTeam"),
-                    pinned_chapter=options.get("trainChapter"), guard_pins=options.get("trainGuards"),
-                    guard_menu=guard_menu)
+                    pinned_chapter=1 if train_mode == "pair" else options.get("trainChapter"),
+                    guard_pins=options.get("trainGuards"),
+                    guard_menu=guard_menu, mode=train_mode,
+                    retreat=_bool(params.get("retreat_before_boss")))
                 records = options.get("trainRecords", [])
                 if (not isinstance(records, list) or any(type(n) is not int or n not in range(2, 6) for n in records)):
                     raise ValueError("练级记录只能选记录二至五")
@@ -221,6 +229,8 @@ def build(options, *, approved=None):
                     notes.append("允许使用部队记录 " + "、".join(map(str, sorted(set(records)))) +
                                  "，已有玩家记录时跳过，按原流程换人。")
                 params.update(recommendation)
+                if not _bool(params.get("retreat_before_boss")):
+                    notes.append("路线允许进王，可能增加战损和检非违使进度。")
             except ValueError as exc:
                 blocked = True
                 warnings.append(str(exc))
@@ -294,11 +304,15 @@ def build(options, *, approved=None):
     signature = _digest([preset, identities, options, limits])
     # 只把实际编入委托的安排放进确认单，原队诊断和控花建议单独展示。
     daily_end = len(details["daily"]) - len(finish)
+    training_review = details["training"] if targets else details["training"][:1]
+    if training_review and guard_menu and guard_menu.get("reason"):
+        route = "王点前撤退。" if guard_menu["retreat"] else ""
+        training_review = [*training_review, route + guard_menu["reason"]]
     review = [
         ("远征", details["expedition"]),
         ("日课", details["daily"][:daily_end]),
         ("活动", details["event"][:1]),
-        ("练级", details["training"] if targets else details["training"][:1]),
+        ("练级", training_review),
         ("收尾", ["检查任务角标，有奖励再领", *details["daily"][daily_end:]] if goals else []),
     ]
     advice = dict(event=details["event"][1:], training=[] if targets else details["training"][1:])
