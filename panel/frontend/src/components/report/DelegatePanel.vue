@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, reactive, ref, watch, type Ref } from 'vue'
-import { api } from '../../api'
+import { api, type GuardPins } from '../../api'
+import TrainingGuards from './TrainingGuards.vue'
 import TrainingPicker from './TrainingPicker.vue'
 
 const host = inject<{
@@ -20,7 +21,7 @@ function readRecords(): number[] {
 }
 const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
   trainTeam: null as number | null, trainChapter: null as number | null, skipDispatch: [] as number[],
-  trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
+  trainGuards: null as GuardPins | null, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
 const reviewing = ref(false)
 const busy = ref(false)
@@ -71,10 +72,11 @@ async function refresh() {
   }
 }
 watch([() => choices.trainIds.join(','), () => choices.goals.includes('training'),
-  () => choices.trainTeam, () => choices.trainChapter, () => choices.trainHorses], () => {
+  () => choices.trainTeam, () => choices.trainChapter, () => choices.trainHorses, () => choices.trainGuards], () => {
   if (!choices.trainIds.length) {
     choices.trainTeam = null
     choices.trainChapter = null
+    choices.trainGuards = null
   }
   choices.releaseBench = ''
 })
@@ -143,6 +145,11 @@ async function start() {
           </small>
           <small v-if="group.title === '活动' && plan.osaka">按指定层出阵，请先确认已解锁。{{ plan.floorAdvice?.reason }}</small>
           <small v-else-if="group.title === '活动'">只用现有手形或令牌，不买票。</small>
+          <template v-if="group.title === '练级' && choices.trainGuards">
+            <small v-for="row in plan.guardMenu?.rows.filter(r => choices.trainGuards?.slots[r.slot])" :key="row.slot">
+              指定护卫 · {{ row.slot }}号位 {{ row.current.label }} {{ row.current.level }}级 · #{{ row.current.id }}
+            </small>
+          </template>
           <details v-if="group.title === '练级' && plan.details.equipment?.length">
             <summary>查看刀装和马匹</summary>
             <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
@@ -258,6 +265,8 @@ async function start() {
           </label>
           <small v-if="choices.trainTeam || choices.trainChapter">已指定的选项会保留。选回「自动推荐」即可解除。</small>
         </div>
+        <TrainingGuards v-if="choices.trainIds.length && selected" v-model="choices.trainGuards"
+                        :menu="plan?.guardMenu" :disabled="loading || busy" />
         <label v-if="choices.trainIds.length" class="horses">
           <input v-model="choices.trainHorses" type="checkbox" :disabled="busy" /> 自动补装时给护卫配空闲快马
         </label>

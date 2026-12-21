@@ -30,7 +30,14 @@ def assess(swords, stock, learner, guard, entry, horses):
     return shots[1], notes
 
 
-def recommend(swords, members, stock, teams, eligible, learner, entry, horses, gear_details):
+def guard_row(slot, guard, candidates):
+    def describe(m):
+        return dict(id=m["serial"], label=m["label"], level=m["level"], fatigue=m["fatigue"])
+    return dict(slot=slot, current=describe(guard), candidates=[describe(m) for m in candidates])
+
+
+def recommend(swords, members, stock, teams, eligible, learner, entry, horses, gear_details,
+              *, pinned=None, menu=None):
     sid = learner["serial"]
     options = []
     for number, party in teams.items():
@@ -56,9 +63,14 @@ def recommend(swords, members, stock, teams, eligible, learner, entry, horses, g
                 shots, notes = result
                 score = (before != after, before[1] != escort, -shots, -guard["fatigue"], -guard["level"], team)
                 options.append((score, before, after, guard, shots, notes))
-    if not options:
+    ranked = sorted(options, key=lambda v: v[0])
+    best = next((o for o in ranked if pinned is None or o[3]["serial"] == pinned), None)
+    if not best:
         return None
-    score, before, after, guard, shots, notes = min(options, key=lambda v: v[0])
+    score, before, after, guard, shots, notes = best
+    if menu is not None:
+        candidates = [o[3] for o in ranked if o[0][-1] == score[-1] and o[3] != guard]
+        menu.update(team=score[-1], pair=True, rows=[guard_row(2, guard, candidates)])
     if gear_details is not None:
         gear_details.extend(notes)
     params = dict(team_no=score[-1], chapter=1, map_no=4, rotate_captain=False, auto_march=False,

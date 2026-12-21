@@ -330,3 +330,66 @@ def test_pin_cannot_force_unfit_map_or_reserved_team(state):
         training.recommend(["5"], set(), pinned_chapter=5)
     with pytest.raises(ValueError, match="占用"):
         training.recommend(["7"], {3}, pinned_team=3)
+
+
+def test_guard_menu_and_individual_pins(state):
+    swords = state["swords"]
+    for sid in ("7", "8", "9", "10"):
+        swords[sid].update(protect=1, level=99)
+    del swords["7"]["status"]  # 同步刀帐没有开工时的状态字段
+    swords["8"]["protect"] = 0
+    swords["9"]["hp"] = 1
+    opts = dict(goals=["training"], trainIds=["5"], trainChapter=1)
+    _, preview = delegation.build(opts)
+    rows = preview["guardMenu"]["rows"]
+    assert [r["slot"] for r in rows] == [1, 2, 3, 4, 6]
+    assert {m["id"] for m in rows[1]["candidates"]} == {"7", "10"}
+    opts["trainGuards"] = dict(team=3, pair=False, slots={"2": "7", "3": "10"})
+    _, report = delegation.build(opts)
+    assert report["ready"] and not report["guardMenu"]["rows"][0]["candidates"]
+    request = dict(choices=opts, signature=report["signature"], limits=report["limits"])
+    params = delegation.verified(request)["nodes"][-2]["params"]
+    assert params["training_party"]["after"] == ["1", "7", "10", "4", "5", "6"]
+    assert params["chapter"] == 1
+    assert "2位刀7" in str(report["review"])
+    assert not delegation.build(dict(opts, trainTeam=4))[1]["ready"]
+    state["formation"]["teams"]["2"] = dict(home=True, slots={"1": "7"})
+    with pytest.raises(ValueError):
+        delegation.verified(request)
+    assert not delegation.build(opts)[1]["ready"]
+    del opts["trainGuards"]["slots"]["2"]
+    assert delegation.build(opts)[0]["nodes"][-2]["params"]["training_party"]["after"][1:3] == ["2", "10"]
+
+
+@pytest.mark.parametrize("slots", [{"5": "7"}, {"2": "5"}, {"1": "7", "2": "7"},
+                                  {"2": "3"}, {"2": "9"}, {"7": "7"}, {}, {"1": True}])
+def test_invalid_guard_does_not_fall_back(state, slots):
+    state["swords"]["7"].update(protect=1, level=99)
+    opts = dict(goals=["training"], trainIds=["5"], trainGuards=dict(team=3, pair=False, slots=slots))
+    plan, preview = delegation.build(opts)
+    assert not preview["ready"]
+    assert not any(n["type"] == "sortie" for n in plan["nodes"])
+
+
+def test_pair_guard_switch_only_uses_confirmed_escort(state, monkeypatch):
+    monkeypatch.setattr(training.sword_db, "find_game_sword", lambda n: (
+        n, dict(name_zh=f"刀{n}", type="短刀", slots=1), "normal" if n == 7 else "kiwame"))
+    state["swords"]["7"]["level"] = 12
+    gear = [dict(serial_id="99", equip_id=12, soldier=8)]
+    for row in state["swords"].values():
+        row.update(equip_serial_id1=None, equip_serial_id2=None, equip_serial_id3=None)
+    for sid in ("2", "3"):
+        for i in (1, 2):
+            item = sid + str(i)
+            state["swords"][sid][f"equip_serial_id{i}"] = item
+            gear.append(dict(serial_id=item, equip_id=30, soldier=6))
+    monkeypatch.setattr(training.lineup_equipment, "archived_equipment", lambda _: gear)
+    opts = dict(goals=["training"], trainIds=["7"])
+    menu = delegation.build(opts)[1]["guardMenu"]
+    assert menu["pair"] and menu["rows"][0]["current"]["id"] == "2"
+    assert [m["id"] for m in menu["rows"][0]["candidates"]] == ["3"]
+    opts["trainGuards"] = dict(team=3, pair=True, slots={"2": "3"})
+    params = delegation.build(opts)[0]["nodes"][-2]["params"]
+    assert params["training_party"]["after"][:2] == ["7", "3"]
+    state["swords"]["3"]["fatigue"] = 49
+    assert not delegation.build(opts)[1]["ready"]

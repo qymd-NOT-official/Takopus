@@ -7,6 +7,13 @@ import type { HonmaruHomeData, HonmaruProfile, HonmaruNote, HonmaruSituation, Wo
 import type { CustomFormation, CustomFormationDraft, HonmaruFormationProfile } from './types'
 import type { ExpeditionSchedule, DayTimeline, DayBooking, DayScheduleBlock } from './types'
 
+export type TrainingGuard = { id: string; label: string; level: number; fatigue: number }
+export type GuardMenu = {
+  team: number; pair: boolean
+  rows: Array<{ slot: number; current: TrainingGuard; candidates: TrainingGuard[] }>
+}
+export type GuardPins = { team: number; pair: boolean; slots: Record<number, string> }
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
   const body = await response.json()
@@ -49,6 +56,7 @@ export const api = {
     releaseOption?: { key: string; count: number; swords: number; names: string } | null
     canTotal: boolean; todayTarget: number | null
     trainingMaps: number[]
+    guardMenu?: GuardMenu | null
     floorAdvice?: { floor: number | null; reason: string } | null
     advice: Partial<Record<string, string[]>>
     dispatchChoices: Array<{ team: number; reason: string }>

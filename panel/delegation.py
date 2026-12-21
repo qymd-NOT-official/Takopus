@@ -60,6 +60,7 @@ def build(options, *, approved=None):
     warnings = []
     dispatch_choices = []
     training_maps = []
+    guard_menu = {} if approved is None else None
     floor_advice = None
     targets = []
 
@@ -208,7 +209,8 @@ def build(options, *, approved=None):
                     targets, busy, auto_equip=params.get("auto_equip", True) in (True, "true", "1", "on", "yes"),
                     horses=options.get("trainHorses") is True, gear_details=details.setdefault("equipment", []),
                     release=release, pinned_team=options.get("trainTeam"),
-                    pinned_chapter=options.get("trainChapter"))
+                    pinned_chapter=options.get("trainChapter"), guard_pins=options.get("trainGuards"),
+                    guard_menu=guard_menu)
                 records = options.get("trainRecords", [])
                 if (not isinstance(records, list) or any(type(n) is not int or n not in range(2, 6) for n in records)):
                     raise ValueError("练级记录只能选记录二至五")
@@ -302,6 +304,7 @@ def build(options, *, approved=None):
     advice = dict(event=details["event"][1:], training=[] if targets else details["training"][1:])
     return preset, dict(signature=signature, details=details, warnings=warnings, advice=advice,
                         review=[dict(title=k, lines=v) for k, v in review if v],
+                        guardMenu=guard_menu or None,
                         dispatchChoices=dispatch_choices, trainingMaps=training_maps, floorAdvice=floor_advice,
                         releaseOption=release.get("option"),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,

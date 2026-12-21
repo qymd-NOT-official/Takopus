@@ -77,8 +77,47 @@ def _fits(entry, learners, escorts):
     return grades, flowers
 
 
+def _guard_pins(pins, ids):
+    if pins is None:
+        return None, False, {}
+    if not isinstance(pins, dict):
+        raise ValueError("请重新选择护卫")
+    team, pair, slots = pins.get("team"), pins.get("pair"), pins.get("slots")
+    if (type(team) is not int or team not in range(1, 6) or type(pair) is not bool
+            or not isinstance(slots, dict) or not slots
+            or not set(slots) <= ({"2"} if pair else set("123456"))
+            or not all(isinstance(s, str) and s.isdecimal() and s not in ids for s in slots.values())
+            or len(set(slots.values())) != len(slots)):
+        raise ValueError("请重新选择护卫，不能与点名刀或其他护卫重复")
+    return team, pair, {int(k) - 1: s for k, s in slots.items()}
+
+
+def _available_guards(state, members, positions, ids):
+    # 只借本丸里未编队、已锁定的刀。原队成员按原有借还流程核对。
+    return {s: m for s, m in members.items()
+            if s not in positions and s not in ids and not _issue(m)
+            and _number(state["swords"][s].get("protect")) == 1
+            # 同步刀帐通常不含 status，开工时 lineup_plan 用最新数据核实。
+            and ("status" not in state["swords"][s] or str(state["swords"][s]["status"]) == "0")}
+
+
+def _guard_menu(menu, team, members, after, ids, available, entry):
+    learners = [members[s] for s in ids]
+    menu.update(team=team, pair=False, rows=[])
+    for i, sid in enumerate(after):
+        if sid in ids:
+            continue
+        others = [members[s] for s in after if s != sid]
+        names = {m["name"] for m in others}
+        guards = [m for m in others if m["serial"] not in ids]
+        candidates = [m for s, m in available.items() if s != sid and m["name"] not in names
+                      and _fits(entry, learners, guards + [m])]
+        candidates.sort(key=lambda m: (-m["level"], -m["fatigue"], m["serial"]))
+        menu["rows"].append(training_pair.guard_row(i + 1, members[sid], candidates))
+
+
 def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None, release=None,
-              pinned_team=None, pinned_chapter=None):
+              pinned_team=None, pinned_chapter=None, guard_pins=None, guard_menu=None):
     if (not isinstance(ids, list) or not 1 <= len(ids) <= 3
             or not all(isinstance(s, str) and s.isdecimal() for s in ids) or len(set(ids)) != len(ids)):
         raise ValueError("请选择一到三振不同的刀")
@@ -102,6 +141,11 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
     excluded = set(reserved) | set(scheduler.managed_teams())
     if occupied & excluded:
         raise ValueError("目标所在部队已被其他安排占用，请调整本次委托")
+    guard_team, pair_only, pins = _guard_pins(guard_pins, ids)
+    if guard_team is not None:
+        if pinned_team is not None and (type(pinned_team) is not int or pinned_team != guard_team):
+            raise ValueError(f"指定护卫属于部队{guard_team}的带练方案，请先恢复自动选护卫")
+        pinned_team = guard_team
     if pinned_team is not None:
         if type(pinned_team) is not int or pinned_team not in range(1, 6):
             raise ValueError("请选择有效的练级部队")
@@ -119,13 +163,21 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
             raise ValueError("该地图暂不支持点名带练，请恢复推荐")
     stock = lineup_equipment.archived_equipment(state) if auto_equip else None
     low = next((m for m in maps if m["chapter"] == 1 and m["map_no"] == 4), None)
-    if len(ids) == 1 and stock and low:
+    if len(ids) == 1 and stock and low and (not pins or pair_only):
         pair = training_pair.recommend(
             state["swords"], {s: m for s, m in members.items() if not _issue(m)}, stock, teams,
             lambda t: t not in excluded and (not occupied or t in occupied),
-            learners[0], low, horses, gear_details)
+            learners[0], low, horses, gear_details, pinned=pins.get(1), menu=guard_menu)
         if pair:
             return pair
+    if pair_only:
+        raise ValueError("指定的双人护卫已不适合 1-4，请核对气力、远战刀装或恢复自动选护卫")
+    available = _available_guards(state, members, positions, ids) if pins or guard_menu is not None else {}
+    for i, sid in pins.items():
+        if sid not in available:
+            reason = (f"已在部队{positions[sid][0]}" if sid in positions else
+                      (_issue(members[sid]) or "未锁定或不在待命状态") if sid in members else "未在刀帐中找到")
+            raise ValueError(f"{i+1}号位护卫{reason}，请解除该位置的指定")
     for number, party in teams.items():
         team = int(number)
         if team in excluded or (occupied and team not in occupied) or party.get("home") is not True:
@@ -133,9 +185,13 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
         before = [str(party["slots"].get(k)) for k in "123456"]
         if len(set(before)) != 6 or any(s not in members or _issue(members[s]) for s in before):
             continue
-        free = [i for i, s in enumerate(before) if s not in ids]
+        if any(before[i] in ids for i in pins):
+            raise ValueError("指定护卫的位置已有点名刀，请恢复自动选护卫")
+        free = [i for i, s in enumerate(before) if s not in ids and i not in pins]
         for indices in combinations(reversed(free), len(incoming)):
             after = before.copy()
+            for i, sid in pins.items():
+                after[i] = sid
             for i, sid in zip(indices, incoming):
                 after[i] = sid
             if len({members[s]["name"] for s in after}) != 6:
@@ -151,11 +207,15 @@ def recommend(ids, reserved, *, auto_equip=True, horses=False, gear_details=None
                     options.append((score, before, after, entry, escorts, fit[0], gear_summary, gear))
                     break
     if not options:
+        if pins:
+            raise ValueError("指定护卫与当前阵容或地图不匹配，请调整地图或恢复自动选护卫")
         if pinned_team is not None or pinned_chapter is not None:
             raise ValueError("指定条件下没有合适的队伍。请检查部队是否在家、伤势和护卫练度，或恢复推荐")
         raise ValueError("未找到在本丸、无伤且护卫够用的完整队伍。可少选一振，或清空点名沿用原队")
     score, before, after, entry, escorts, grades, gear_summary, gear = min(options, key=lambda x: x[0])
     team = score[-1]
+    if guard_menu is not None:
+        _guard_menu(guard_menu, team, members, after, ids, available, entry)
     labels = {sid: members[sid]["label"] for sid in before + after}
     changes = [f"{i}位{labels[b]}换下{labels[a]}" for i, (a, b) in enumerate(zip(before, after), 1) if a != b]
     notes = ["想练 · " + "、".join(f"{m['label']} {m['level']}级" for m in learners),
