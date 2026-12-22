@@ -32,13 +32,16 @@ def departures(routes, before, counts, end):
     return pending
 
 
-def wait(goal, pending):
+def wait(goal, pending, *, partial=None):
     if not pending or time.time() >= goal["end"]:
         return
     wake = min(r["due"] for r in pending)
     label = time.strftime("%m/%d %H:%M", time.localtime(wake))
     yield f"[小判远征] 预计 {label} 收取，等待期间可做其他事"
-    raise workflow.WorkflowPaused(wake, dict(reason="koban", goal=goal, pending=pending))
+    resume = dict(reason="koban", goal=goal, pending=pending)
+    if partial:
+        resume["partial"] = partial
+    raise workflow.WorkflowPaused(wake, resume)
 
 
 def resume(config_path, params, make_agent):

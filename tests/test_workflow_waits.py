@@ -446,3 +446,65 @@ def test_koban_manual_replacement_cancel_and_expiry(monkeypatch):
     waits.resume_due(now+3600, runner)
     runner.start.assert_not_called()
     assert not waits.public_records()
+
+
+def test_partial_rewards_preserve_koban_wait_and_report(monkeypatch, tmp_path):
+    from panel import activity_automation
+    from touken.flows.report_judge import Verdict
+
+    def expedition(agent, params, config):
+        agent._koban_watch = dict(goal={"end": 9999999999}, pending=[
+            dict(team=4, code="B1", stamp="sample", due=9999999000, left=1)])
+        yield "已派遣"
+        return Verdict(True)
+
+    def fail(agent, params, config):
+        yield "日常领取未确认"
+        return Verdict(False, "✗ 未确认领取结果：日常")
+
+    monkeypatch.setattr(activity_automation, "_pending", lambda: None)
+    for name, fn in [("expedition", expedition), ("task_rewards", fail)]:
+        monkeypatch.setitem(workflow.NODE_REGISTRY[name], "run", fn)
+    nodes = [{"type": "expedition"}, {"type": "task_rewards"}]
+    agent = SimpleNamespace(current_location="本丸", navigate_to_stream=lambda _: iter(()))
+    with pytest.raises(workflow.WorkflowPaused) as pause:
+        list(workflow.run_workflow("qa", nodes, lambda _: agent, defer_wait=True,
+                                   delegation_limits={}, report_partial=True))
+    resume = pause.value.resume
+    assert resume["partial"] == [workflow.NODE_REGISTRY["task_rewards"]["label"]]
+    assert waits.park("partial", "qa", {}, pause.value.wake_at, resume, "test")
+    waits.finish("partial", "partial")
+    assert waits.load()["partial"]["status"] == "waiting"
+    report = json.loads((tmp_path / "latest_report.json").read_text(encoding="utf8"))
+    assert report["finished"] and not report["all_green"]
+    assert "未确认领取结果" in str(report["steps"])
+
+
+def test_koban_worker_reports_partial_separately_from_timer(monkeypatch, capsys):
+    import sys
+    from panel import script_runner, worker
+
+    def partial(path, params):
+        yield "任务奖励未确认"
+        raise workflow.WorkflowPaused(200, dict(reason="koban", goal=dict(end=300),
+            pending=[dict(team=4, code="B1", stamp="old", due=200, left=1)], partial=["领任务奖励"]))
+
+    monkeypatch.setattr(sys, "argv", ["worker", "workflow", "qa"])
+    monkeypatch.setattr(worker, "_rescue_stdout", lambda: None)
+    monkeypatch.setenv("MAAMARU_WORKER_PARAMS", "{}")
+    monkeypatch.setitem(script_runner._SCRIPTS["workflow"], "fn", partial)
+    with pytest.raises(SystemExit) as stop:
+        worker.main()
+    assert stop.value.code == script_runner.EXIT_PARTIAL
+    output = capsys.readouterr().out
+    assert "未完成项目：领任务奖励" in output
+    store = Mock()
+    monkeypatch.setattr(script_runner, "get_store", lambda: store)
+    monkeypatch.setattr(script_runner, "_telemetry_for_script", lambda _: Mock(run_summary=lambda _: None))
+    runner = script_runner.ScriptRunner()
+    proc = SimpleNamespace(stdout=output.splitlines(), wait=lambda: stop.value.code)
+    runner._proc = proc
+    runner._pump(proc, "fixture", "workflow")
+    assert runner.last_run_result == ("fixture", "partial")
+    assert waits.load()["fixture"]["status"] == "waiting"
+    assert "小判远征已保留归来安排" in capsys.readouterr().out

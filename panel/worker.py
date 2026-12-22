@@ -85,6 +85,9 @@ def main():
     except WorkflowPaused as exc:
         print("@@MAAMARU_WORKFLOW_WAIT@@" + json.dumps({"params": params,
             "config_path": config_path, "wake_at": exc.wake_at, "resume": exc.resume}, ensure_ascii=False), flush=True)
+        if exc.resume.get("reason") == "koban" and exc.resume.get("partial"):
+            print("[委托] 部分完成，未完成项目：" + "、".join(exc.resume["partial"]), flush=True)
+            sys.exit(EXIT_PARTIAL)
         sys.exit(44)
     except WorkflowFailed as exc:
         # 翻车断点交给面板落盘；退出码 45 = 翻车收摊（不算跑完，也不是崩溃）

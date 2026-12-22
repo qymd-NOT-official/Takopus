@@ -275,3 +275,28 @@ def test_verdict_all_confirmed_is_green():
                                           confirms=[True]))
     assert verdict.ok is True
     assert verdict.status == "✓ 所有任务奖励领取完毕"
+
+
+def test_cn_same_gray_template_match_needs_button_background():
+    import numpy as np
+    from unittest.mock import Mock
+    from touken.device_adapter import Point
+    from touken.flows.task_rewards_cn import CnTaskRewardsViewMixin
+
+    host = CnTaskRewardsViewMixin()
+    host.device = Mock()
+    cfg = dict(claim_button=dict(template="一键领取.png"))
+    frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+    host.device.screenshot.return_value = frame
+    # 两个模板都能命中同一块按钮，初次识别、失效补点和点后确认要用同一判据。
+    point = Point(1168, 619)
+    host.device.template_match.return_value = point
+    frame[579:659, 1118:1218] = (8, 116, 211)
+    assert host._task_reward_claim_button_state(cfg) == ("active", point)
+    frame[579:659, 1118:1218] = 128
+    assert host._task_reward_claim_button_state(cfg) == ("inactive", None)
+    assert host._task_reward_wait_confirmation(cfg, False) == (True, False)
+    with patch("touken.flows.task_rewards_cn.time.sleep"):
+        assert host._task_reward_wait_claim_button(cfg) is None
+    frame[:] = 45
+    assert host._task_reward_claim_button_state(cfg) == (None, None)

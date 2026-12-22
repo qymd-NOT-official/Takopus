@@ -351,7 +351,8 @@ class ScriptRunner:
         elif stop_reason == "watchdog":
             final = f"[脚本] 看门狗已处决卡死的工人进程 — run {run_id}"
         elif rc == EXIT_PARTIAL:
-            final = f"[脚本] 部分完成，请查看成绩单 — run {run_id}"
+            follow = "，小判远征已保留归来安排" if pause_saved and pause_reason == "koban" else ""
+            final = f"[脚本] 部分完成{follow}，请查看成绩单 — run {run_id}"
         elif rc == 0:
             final = f"[脚本] 完成 — run {run_id}"
         elif rc == 44:

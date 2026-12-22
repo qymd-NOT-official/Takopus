@@ -1037,11 +1037,13 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
              "game_closed": game_closed, "reason": "failure",
              "forge_ran": bool(getattr(agent, "_workflow_forge_ran", False))},
             failed_breakpoint["label"])
+    failed = []
     if report_partial and completed:
         failed = [name for name, status in report if str(status).lstrip().startswith(("✗", "⚠"))]
-        if failed:
-            raise WorkflowPartial("、".join(failed))
     if completed and delegation_limits is not None and defer_wait and agent._koban_watch:
         from .koban_returns import wait
-        yield from wait(**agent._koban_watch)
+        # 远征已经实际出发；独立保存归来安排，保留其他步骤的失败结果。
+        yield from wait(**agent._koban_watch, partial=failed)
+    if completed and failed:
+        raise WorkflowPartial("、".join(failed))
     return completed

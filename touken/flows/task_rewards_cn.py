@@ -12,8 +12,8 @@ device、config 或像素坐标。
     标题顶部正中；物品格横排，首格 x=311、格距 110、格宽 104；
     图标行 y≈150~256，数量黑框行 y≈260~296（数量带千分位逗号，要洗掉）。
     物品种类和数量随标签页变，不能写死格子数，按格扫到空格为止。
-  - 同源 MuMu 运行帧实测：真按钮为 1.000；蓝/灰模板互相串台约
-    0.838~0.846。任务页必须越过串台分数，不能用通用的宽松门槛。
+  - 国服橙色和灰色「一键领取」在灰度匹配下都可达 1.000。
+    模板只定位，颜色取同一张 MuMu 运行帧中的按钮底色。
 """
 from __future__ import annotations
 
@@ -33,8 +33,6 @@ _POPUP_CELL_W = 104
 _POPUP_ICON_Y = (150, 256)
 _POPUP_QTY_Y = (260, 296)
 _POPUP_MAX_CELLS = 8
-# 同源 MuMu 运行帧实测：真按钮为 1.000；蓝/灰模板互相串台约
-# 0.838~0.846。任务页必须越过串台分数，不能用通用的宽松门槛。
 _CLAIM_BUTTON_THRESHOLD = 0.95
 _POPUP_ICONS = (("资源/icon木炭.png", "木炭"), ("资源/icon玉钢.png", "玉钢"),
                 ("资源/icon冷却材.png", "冷却材"), ("资源/icon砥石.png", "砥石"),
@@ -151,26 +149,30 @@ class CnTaskRewardsViewMixin:
         time.sleep(0.8)
 
     def _task_reward_claim_button_state(self, task_config):
-        """一键领取按钮状态：("active", 点) / ("inactive", None) / (None, None)。
-
-        蓝/灰模板会互相串台，两个都用越串台的高门槛；蓝的不在才看灰的。
-        """
-        claim_config = task_config["claim_button"]
-        self.device.screenshot(force=True)
-        claim_result = self.device.template_match(
-            template=claim_config["template"],
-            roi=None,
-            threshold=_CLAIM_BUTTON_THRESHOLD
-        )
-        if claim_result:
-            return "active", claim_result
-        inactive_template = claim_config.get(
-            "inactive_template", "一键领取_灰.png")
-        if self.device.template_match(
-                template=inactive_template, roi=None,
-                threshold=_CLAIM_BUTTON_THRESHOLD):
-            return "inactive", None
-        return None, None
+        """模板定位后，用按钮内部底色区分可领和已灰，避开边框及折角。"""
+        cfg = task_config["claim_button"]
+        frame = self.device.screenshot(force=True)
+        active = self.device.template_match(
+            template=cfg["template"], roi=None, threshold=_CLAIM_BUTTON_THRESHOLD)
+        point = active or self.device.template_match(
+            template=cfg.get("inactive_template", "一键领取_灰.png"),
+            roi=None, threshold=_CLAIM_BUTTON_THRESHOLD)
+        if not point:
+            return None, None
+        if getattr(frame, "shape", None) == (720, 1280, 3):
+            crop = frame[point.y-40:point.y+40, point.x-50:point.x+50]
+            if crop.shape != (80, 100, 3):
+                return None, None
+            # 同源实测底色 BGR 分别为 (8,116,211) 和 (128,128,128)。
+            # 要求过半区域是正确底色，白字、暗幕和过渡帧都不能单独作证。
+            pixels = crop.astype(int)
+            if (abs(pixels - (8, 116, 211)).max(axis=2) <= 24).mean() > 0.5:
+                return "active", point
+            if (abs(pixels - (128, 128, 128)).max(axis=2) <= 16).mean() > 0.5:
+                return "inactive", None
+            return None, None
+        # 仅提供模板定位的适配器沿用原判据。
+        return ("active", active) if active else ("inactive", None)
 
     def _task_reward_click_claim(self, task_config, point):
         """点击一键领取并等动画；返回本次操作的数据通道边界。"""
@@ -194,14 +196,10 @@ class CnTaskRewardsViewMixin:
 
     def _task_reward_wait_claim_button(self, task_config):
         """失效弹窗确认后等一键领取按钮画回来；返回按钮点或 None。"""
-        claim_config = task_config["claim_button"]
         for _ in range(8):
             time.sleep(0.5)
-            self.device.screenshot(force=True)
-            retry = self.device.template_match(
-                template=claim_config["template"], roi=None,
-                threshold=_CLAIM_BUTTON_THRESHOLD)
-            if retry:
+            state, retry = self._task_reward_claim_button_state(task_config)
+            if state == "active":
                 return retry
         return None
 
@@ -211,18 +209,9 @@ class CnTaskRewardsViewMixin:
         Returns:
             (button_confirmed, late_popup)
         """
-        claim_config = task_config["claim_button"]
-        inactive_template = claim_config.get(
-            "inactive_template", "一键领取_灰.png")
         for _ in range(6):
-            self.device.screenshot(force=True)
-            still_active = self.device.template_match(
-                template=claim_config["template"], roi=None,
-                threshold=_CLAIM_BUTTON_THRESHOLD)
-            now_inactive = self.device.template_match(
-                template=inactive_template, roi=None,
-                threshold=_CLAIM_BUTTON_THRESHOLD)
-            if now_inactive and not still_active:
+            state, _ = self._task_reward_claim_button_state(task_config)
+            if state == "inactive":
                 return True, False
             if not popup_seen and self.device.exists("ui完成任务.png"):
                 return False, True
