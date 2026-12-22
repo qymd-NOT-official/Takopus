@@ -19,11 +19,18 @@ function readRecords(): number[] {
     return recordNumbers.filter(n => Array.isArray(list) && list.includes(n))
   } catch { return [] }
 }
-const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
+const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, flowerTickets: 0, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
   trainTeam: null as number | null, trainChapter: null as number | null, skipDispatch: [] as number[],
   trainMode: 'full', trainRetreat: null as boolean | null,
   trainGuards: null as GuardPins | null, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
+const flower = computed(() => plan.value?.flower)
+watch(() => choices.goals.includes('event'), active => {
+  if (!active) choices.flowerTickets = 0
+})
+watch(() => choices.eventRuns, n => {
+  if (choices.flowerTickets > n) choices.flowerTickets = 0
+})
 const routes = computed(() => plan.value?.routeAdvice)
 const reviewing = ref(false)
 const busy = ref(false)
@@ -40,7 +47,7 @@ const selected = computed(() => choices.goals.includes(focus.value))
 const held = computed(() => host.control.value !== 'auto' || host.running.value)
 const date = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
 const hints = computed(() => ({
-  daily: '每日固定事项', event: plan.value?.eventName || '暂无可确认活动',
+  daily: '每日固定事项', event: flower.value?.upcoming ? (plan.value?.eventName || '预告') + ' · 秘宝之里即将开放' : plan.value?.eventName || '暂无可确认活动',
   training: choices.trainIds.length ? `点名 ${choices.trainIds.length} 振 · ${choices.loops} 圈` : `合战场 ${choices.chapter}-${choices.map} · ${choices.loops} 圈`, expedition: '收取奖励 · 按常用安排派遣',
 }))
 const summary = computed(() => {
@@ -111,6 +118,7 @@ async function start() {
     const result = await api.run('workflow', { workflow_id: 'builtin-delegation', choices, signature: plan.value.signature, limits: plan.value.limits })
     if (!result.ok) throw new Error('未能启动委托')
     choices.releaseBench = ''
+    choices.flowerTickets = 0
     await host.pollStatus()
   } catch (err) {
     notice.value = err instanceof Error ? err.message : '未确认委托状态，请刷新'
@@ -148,7 +156,7 @@ async function start() {
             本次不派部队{{ choices.skipDispatch.join('、') }}，独立排班照常。
           </small>
           <small v-if="group.title === '活动' && plan.osaka">按指定层出阵，请先确认已解锁。{{ plan.floorAdvice?.reason }}</small>
-          <small v-else-if="group.title === '活动'">只用现有手形或令牌，不买票。</small>
+          <small v-else-if="group.title === '活动' && !choices.flowerTickets">只用现有手形或令牌，不买票。</small>
           <template v-if="group.title === '练级' && choices.trainGuards">
             <small v-for="row in plan.guardMenu?.rows.filter(r => choices.trainGuards?.slots[r.slot])" :key="row.slot">
               指定护卫 · {{ row.slot }}号位 {{ row.current.label }} {{ row.current.level }}级 · #{{ row.current.id }}
@@ -224,6 +232,24 @@ async function start() {
         只用二至五队里待命的现成队，避开远征排班，不换人、不套预设。没有合适的队就跳过。
         <template v-if="choices.autoPractice === 'matchup'">三盾极太迎战极短用横队阵，极短抢先用逆行阵，其他情况沿用日课阵形。</template>
       </p>
+      <div v-if="flower && focus === 'event'" class="suggest flower">
+        <b>秘宝之里 · {{ flower.upcoming ? '即将开放' : '花牌收集' }} · 目标 {{ flower.target.toLocaleString() }} 玉</b>
+        <small>{{ flower.period }}（北京时间） · <a :href="flower.source" target="_blank" rel="noopener noreferrer">活动公告</a></small>
+        <div class="milestones">
+          <span v-for="(step, i) in flower.steps" :key="step" :class="{ earned: (flower.current ?? 0) >= step }">
+            {{ (flower.current ?? 0) >= step ? '✓ ' : '' }}{{ step / 10000 }} 万玉 · {{ flower.reward }} × {{ i + 1 }}
+          </span>
+        </div>
+        <small v-for="line in flower.lines" :key="line">{{ line }}</small>
+        <small v-if="flower.upcoming">本期尚未开放，以下委托只针对当前活动。</small>
+        <template v-else-if="plan?.harvest && selected">
+          <button v-if="flower.dailyRuns" :disabled="busy" @click="choices.eventRuns = flower.dailyRuns">
+            按日均填入 {{ flower.dailyRuns }} 次
+          </button>
+          <label>这次最多补 <input v-model.number="choices.flowerTickets" aria-label="本次补票上限" type="number" min="0" :max="choices.eventRuns" /> 张</label>
+          <small>{{ choices.flowerTickets ? '用完手形后最多花 ' + (choices.flowerTickets * flower.price).toLocaleString() + ' 小判。' : '填 0 只用现有手形。' }}达到累计目标即停，补票额度只对本次委托有效。</small>
+        </template>
+      </div>
       <template v-if="focus === 'event'">
         <p>{{ plan?.eventName || '没有确认到唯一开放的适配活动。可取消活动勾选，其他安排照常。' }}</p>
         <label v-if="plan?.canTotal || choices.eventMode === 'today'">活动目标
@@ -372,7 +398,7 @@ async function start() {
         <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
       </details>
       <div v-if="plan?.details.event.length && focus === 'daily'">{{ plan.details.event[0] }} · 不买票</div>
-      <p v-if="!plan?.osaka && (focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。活动按玩法设置出阵，不执行日课里的自动编队。</p>
+      <p v-if="!choices.flowerTickets && !plan?.osaka && (focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。活动按玩法设置出阵，不执行日课里的自动编队。</p>
 
     </div>
     </template>
@@ -427,6 +453,10 @@ async function start() {
 .floors > small { margin-top:4px }
 .delegate .note,.warn:not(:empty) { padding:12px; background:#f5f6ed; border-radius:9px; margin:12px 0 0; font-size:13px }
 .warn:not(:empty) { grid-column:1/-1; background:#fff2d9; color:#825126; margin:0 }
+.delegate .flower button { display:block; margin:10px 0; padding:7px 12px; color:#205840; background:#fff; border:1px solid #b7cbb7; border-radius:7px }
+.flower a { color:inherit; text-decoration:underline }
+.milestones { display:flex; flex-wrap:wrap; gap:5px 14px; margin:8px 0; font-size:13px }
+.milestones .earned { color:#205840; font-weight:700 }
 .routes { margin:10px 0; border-block:1px solid #d8e3d3; padding:9px 0 }
 .routes summary { cursor:pointer; font-weight:650 }
 .routes small { margin:5px 0 }

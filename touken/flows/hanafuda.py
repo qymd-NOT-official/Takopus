@@ -97,6 +97,10 @@ class HanafudaMixin:
             yield f"[花札] 配置里没有部队{team_no}的坐标"
             return Verdict(False, f"✗ 配置里没有部队{team_no}的坐标")
 
+        goal = kwargs.get("flower_goal")
+        entered_at = time.time() if goal else None
+        if goal and not goal["start"] <= entered_at < goal["end"]:
+            return Verdict(False, "✗ 秘宝之里已换期或未开放")
         # ========== 1. 导航到出阵 ==========
         yield "[花札] 正在导航到出阵…"
         for nav_msg in self.navigate_to_stream("出阵"):
@@ -122,12 +126,16 @@ class HanafudaMixin:
             # 旧口径：「进不去活动界面」不在翻车词表里，词表判绿（假绿存疑，
             # 汇报待定夺）；本批照旧口径自报，不改色。
             yield "[花札] 进不去活动界面（秘宝之里过季了？）"
-            return Verdict(True)
+            return Verdict(False, "✗ 未进入秘宝之里") if goal else Verdict(True)
         yield "[花札] 到达秘宝之里入口"
         self.set_progress("hanafuda")
 
         # ========== 3. 主循环：一圈一圈跑 ==========
-        self._hanafuda_points_after = None
+        remaining = available_tickets(goal) if goal and auto_refill else 0
+        if goal and auto_refill and not cfg.get("ticket_recover", {}).get("quantity_ocr", {}).get("roi"):
+            yield "[花札] 未配置补票数量核对，只用现有手形"
+            auto_refill = False
+        self._hanafuda_points_after = entered_at
         runs_done = 0
         total_tama = 0
         team_record_saved = False
@@ -141,15 +149,32 @@ class HanafudaMixin:
                 yield "[花札] 🚩 远征排班请求接管：不开新圈，安全收工"
                 break
 
+            if goal and not goal["start"] <= time.time() < goal["end"]:
+                yield "[花札] 不在委托的活动期内，停止开新圈"
+                return Verdict(False, "✗ 秘宝之里已换期或未开放")
             tama_before = self._read_tama_total(cfg)
+            if goal:
+                if tama_before is None:
+                    yield "[花札] 未读到本期累计玉，停止开新圈"
+                    return Verdict(False, "✗ 未确认本期玉数")
+                if (not runs_done or tama_before >= goal["target"]) and hasattr(self, "record_event"):
+                    self.record_event("hanafuda.total_observed", tama_total=tama_before)
+                if tama_before >= goal["target"]:
+                    yield f"[花札] 已有 {tama_before:,} 玉，达到本期目标，不再出阵"
+                    return Verdict(True, "✓ 本期玉数已达标")
+            refill_state = {"goal": goal}
             self._hanafuda_points_after = time.time()
             yield f"[花札] 🎴 第 {runs_done + 1} 圈开场（难度·{label}）"
 
             entered, team_record_saved = yield from self._enter_hanafuda_map_stream(
                 cfg, team_no, card, repair_threshold, auto_equip,
-                team_record_saved, auto_refill=auto_refill,
+                team_record_saved, auto_refill=auto_refill and (not goal or remaining > 0),
                 rotate_captain=rotate_captain,
-                rotate_captain_margin=rotate_captain_margin)
+                rotate_captain_margin=rotate_captain_margin,
+                **({"refill_state": refill_state} if goal else {}))
+            if goal and refill_state.get("used"):
+                remaining -= 1
+                yield f"[花札] 已补一张，本次还可补 {remaining} 张"
             if not entered:
                 yield "[花札] 没能进图，安全收工"
                 abort_status = "✗ 没能进图，安全收工"
@@ -199,6 +224,10 @@ class HanafudaMixin:
                 else:
                     yield f"[花札] ✓ 第 {runs_done} 圈收工（玉数没读出来，不碍事）"
 
+            if goal and tama_after is not None and tama_after >= goal["target"]:
+                yield f"[花札] 已达本期目标 {goal['target']:,} 玉，收工"
+                break
+
         yield f"[花札] 收工，跑了 {runs_done} 圈，合计带回 {total_tama} 个玉"
         if abort_status is not None:
             return Verdict(False, abort_status)
@@ -211,7 +240,7 @@ class HanafudaMixin:
                           team_record_saved: bool,
                           auto_refill: bool = False,
                           rotate_captain: bool = False,
-                          rotate_captain_margin: int = 10):
+                          rotate_captain_margin: int = 10, refill_state=None):
         """点难度块→部队选择→挂委托→通用安全出阵链→令牌确认，直到进图。
 
         选队、伤势检查、刀装处理、重伤拦截全部走 BattleMixin 的
@@ -235,6 +264,10 @@ class HanafudaMixin:
             return False, team_record_saved
 
         departure_cfg = dict(cfg)
+        if refill_state and refill_state.get("goal"):
+            # 委托只走能核对补一张的花牌补充页。
+            departure_cfg.pop("ticket_refill", None)
+            departure_cfg["_flower_budget"] = refill_state["goal"]
         # 花札自己的补充页是滑条式（补充→确认），优先用 hanafuda 段的
         # ticket_recover；老配置还没有就退回联队战样式（恢复一个→确定）。
         departure_cfg["ticket_recover"] = (
@@ -245,6 +278,7 @@ class HanafudaMixin:
             repair_threshold=repair_threshold,
             auto_equip=auto_equip,
             team_record_saved=team_record_saved,
+            **({"refill_state": refill_state} if refill_state is not None else {}),
             auto_refill=auto_refill,
             rotate_captain=rotate_captain,
             rotate_captain_margin=rotate_captain_margin)
@@ -403,3 +437,39 @@ class HanafudaMixin:
                 str(out / f"hanafuda_{name}_{time.strftime('%H%M%S')}.png"))
         except Exception:
             pass
+
+
+def available_tickets(goal):
+    from ..telemetry import get_telemetry_store
+    if not goal.get("budget") or not goal.get("tickets"):
+        return 0
+    try:
+        used = get_telemetry_store()._conn().execute(
+            "SELECT count(*) FROM events WHERE event_type='hanafuda.ticket_reserved' "
+            "AND json_extract(payload,'$.budget')=?", (goal["budget"],)).fetchone()[0]
+        return max(0, goal["tickets"] - used)
+    except Exception:
+        return 0
+
+
+def reserve_ticket(goal):
+    """确认前占一张，结果未明也不重发额度。远征插队、暂停续跑沿用同一笔。"""
+    import json
+    from ..telemetry import get_telemetry_store
+    now = time.time()
+    if not goal.get("budget") or not goal["start"] <= now < goal["end"]:
+        return False
+    try:
+        store = get_telemetry_store()
+        db = store._conn()
+        with db:
+            row = db.execute(
+                "INSERT INTO events(ts,run_id,script,event_type,payload) "
+                "SELECT ?,?,?,'hanafuda.ticket_reserved',? WHERE "
+                "(SELECT count(*) FROM events WHERE event_type='hanafuda.ticket_reserved' "
+                "AND json_extract(payload,'$.budget')=?) < ?",
+                (now, *store.runtime_context(), json.dumps({"budget": goal["budget"]}),
+                 goal["budget"], goal["tickets"]))
+        return row.rowcount == 1
+    except Exception:
+        return False

@@ -124,6 +124,17 @@ def build(options, *, approved=None):
         event = tuple(event)
     count = max(6 if daily else 0, number("eventRuns", 6) if "event" in goals else 0)
     event_name = workflow.NODE_REGISTRY[event[0]]["label"] if event else ""
+    from . import hanafuda_goal
+    from touken import advisor, telemetry
+    from touken.runtime_paths import STATUS_DIR
+    card = advisor.load_event_cards(STATUS_DIR).get("秘宝之里") or {}
+    flower = None
+    harvest = bool(event and event[0] == "hanafuda" and card.get("reward_steps"))
+    if approved is None and card.get("reward_steps"):
+        flower = hanafuda_goal.preview(telemetry.get_telemetry_store(), card, time.time(),
+                                        saved.get("hanafuda", {}).get("difficulty", 4))
+    if options.get("flowerTickets") and not (harvest and "event" in goals):
+        raise ValueError("当前委托没有开放的秘宝之里，请清除补票上限")
     mode = options.get("eventMode", "extra") if "event" in goals else "extra"
     if mode not in ("today", "extra"):
         raise ValueError("请选择活动次数的计算方式")
@@ -162,6 +173,14 @@ def build(options, *, approved=None):
         kind = event[0]
         params = scheduled_gameplay.merged_params(kind, saved.get(kind, {}))
         params.update(runs=count, auto_refill=False, use_koban_refill=False, auto_buy_ticket=False)
+        if harvest:
+            goal = hanafuda_goal.settings(card, options, count)
+            if goal["tickets"]:
+                from uuid import uuid4
+                goal["budget"] = uuid4().hex if approved is None else approved.get("flowerBudget")
+                if not isinstance(goal["budget"], str) or len(goal["budget"]) != 32:
+                    raise ValueError("请重新核对本次补票额度")
+            params.update(flower_goal=goal, use_koban_refill=bool(goal["tickets"]))
         if kind == "hyakki":
             params["auto_equip"] = True
         team = "部队1" if kind == "hyakki" else reserve(params, event_name)
@@ -175,7 +194,12 @@ def build(options, *, approved=None):
         if can_total and daily and not total and progress:
             estimate = max(progress[-1]["remainingMax"] if progress[-1]["remainingMax"] is not None else 6,
                            number("eventRuns", 6) if "event" in goals else 0)
-        details["event"].append(f"{event_name} · {team} · 最多 {estimate} 次")
+        line = f"{event_name} · {team} · 最多 {estimate} 次"
+        if harvest:
+            line += f" · 累计 {goal['target']:,} 玉即停"
+            if goal["tickets"]:
+                line += f" · 最多补 {goal['tickets']} 张（{goal['tickets'] * goal['price']:,} 小判）"
+        details["event"].append(line)
         if kind == "osaka" and approved is None:
             from .formation_preview import flower_advice, recent_troops
             from touken import game_sword_archive
@@ -313,6 +337,8 @@ def build(options, *, approved=None):
                       eventRuns=count, login=int(scope[1]) if scope and scope[1] else None,
                       extra=number("eventRuns", 6) if not total and "event" in goals else 0,
                       target=target if total else (6 if daily and can_total else None))
+        if harvest and count and goal["tickets"]:
+            limits["flowerBudget"] = goal["budget"]
     signature = _digest([preset, identities, options, limits])
     # 只把实际编入委托的安排放进确认单，原队诊断和控花建议单独展示。
     daily_end = len(details["daily"]) - len(finish)
@@ -334,7 +360,7 @@ def build(options, *, approved=None):
                         dispatchChoices=dispatch_choices, trainingMaps=training_maps, floorAdvice=floor_advice,
                         releaseOption=release.get("option"),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,
-                        eventName=event_name, osaka=bool(event and event[0] == "osaka"),
+                        flower=flower, harvest=harvest, eventName=event_name, osaka=bool(event and event[0] == "osaka"),
                         ready=not blocked and bool(goals) and ("event" not in goals or bool(event)))
 
 

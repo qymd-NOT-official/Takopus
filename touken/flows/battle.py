@@ -539,6 +539,11 @@ class BattleMixin:
             confirm = self._match_template_config(rec_cfg["confirm_button"])
             if not confirm:
                 break
+            if not clicks and cfg.get("_flower_budget"):
+                from .hanafuda import reserve_ticket
+                if not reserve_ticket(cfg["_flower_budget"]):
+                    yield f"{tag} 补票额度已用完或暂时无法核对，未点确认"
+                    return
             self.device.click(confirm)
             clicks += 1
             time.sleep(1.5)

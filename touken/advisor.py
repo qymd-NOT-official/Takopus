@@ -1391,10 +1391,20 @@ def latest_currency_total(store, card: dict, *, mechanics: str) -> dict | None:
     """
     total_field = CURRENCY_MECHANICS[mechanics]["total_field"]
     latest = None
-    for ts, payload in _currency_period_events(store, card,
-                                               mechanics=mechanics):
+    # 入场观察只更新累计，不作为跑圈、圈速或场均样本。
+    if mechanics == "hanafuda":
+        start, end, _, _ = _currency_window_ts(card)
+        for event in store.recent_events(limit=1, event_type="hanafuda.total_observed"):
+            ts = event.get("ts")
+            value = (event.get("payload") or {}).get(total_field)
+            if (type(value) is int and value >= 0 and isinstance(ts, (int, float))
+                    and (start is None or start <= ts) and (end is None or ts < end)
+                    and (not latest or ts > latest["observed_at"])):
+                latest = {"current": value, "observed_at": ts}
+    for ts, payload in _currency_period_events(store, card, mechanics=mechanics):
         total = payload.get(total_field)
-        if isinstance(total, (int, float)) and total >= 0:
+        if (isinstance(total, (int, float)) and total >= 0
+                and (not latest or ts >= latest["observed_at"])):
             latest = {"current": int(total), "observed_at": ts}
     return latest
 

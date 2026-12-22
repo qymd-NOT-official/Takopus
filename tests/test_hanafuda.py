@@ -607,3 +607,57 @@ def test_verdict_full_run_is_green():
     verdict = run_verdict(host.hanafuda_stream(max_runs=1))
     assert verdict.ok is True
     assert verdict.status == "✓ 跑了 1 圈，合计带回 677 个玉"
+
+
+def test_commission_stops_at_target_and_does_not_spend_on_completed_goal():
+    goal = dict(start=0, end=9999999999, target=300000, tickets=0)
+    for values in [(300000,), (299900, 300200)]:
+        host = _VerdictHost(tama=values)
+        messages = list(host.hanafuda_stream(max_runs=27, flower_goal=goal))
+        assert sum("圈开场" in m for m in messages) == len(values)-1
+        assert any("目标" in m for m in messages)
+    assert not run_verdict(_VerdictHost(tama=(None,)).hanafuda_stream(flower_goal=goal)).ok
+    assert not run_verdict(_VerdictHost().hanafuda_stream(flower_goal=dict(goal, end=1))).ok
+
+
+def test_commission_resumed_budget_is_not_renewed(tmp_path, monkeypatch):
+    from touken import telemetry
+    from touken.flows.hanafuda import available_tickets, reserve_ticket
+    store = telemetry.TelemetryStore(tmp_path / "ledger.db")
+    monkeypatch.setattr(telemetry, "get_telemetry_store", lambda: store)
+    goal = dict(start=0, end=9999999999, target=300000, tickets=1, budget="a")
+    assert available_tickets(goal) == 1
+    assert reserve_ticket(goal)
+    assert not reserve_ticket(goal)
+    assert available_tickets(goal) == 0
+    assert available_tickets(dict(goal, budget="b")) == 1
+    assert not reserve_ticket(dict(goal, budget="b", end=1))
+    host = _VerdictHost()
+    host.config["hanafuda"]["ticket_recover"] = {"quantity_ocr": {"roi": [1, 2, 3, 4]}}
+    entered = host._enter_hanafuda_map_stream
+    def check(*args, **kwargs):
+        assert not kwargs["auto_refill"]
+        return (yield from entered(*args, **kwargs))
+    host._enter_hanafuda_map_stream = check
+    assert run_verdict(host.hanafuda_stream(flower_goal=goal, auto_refill=True)).ok
+
+
+def test_slider_checks_quantity_before_reserving_and_rejects_second_spend(tmp_path, monkeypatch):
+    from touken import telemetry, game_state
+    from touken.flows.hanafuda import available_tickets
+    store = telemetry.TelemetryStore(tmp_path / "tickets.db")
+    monkeypatch.setattr(telemetry, "get_telemetry_store", lambda: store)
+    monkeypatch.setattr(game_state, "begin_operation", lambda _: 0)
+    monkeypatch.setattr(game_state, "confirm_ticket", lambda *_: {"spent": 300})
+    goal = dict(start=0, end=9999999999, tickets=1, budget="one")
+    cfg = dict(_flower_budget=goal, ticket_recover=dict(
+        popup_button="open", confirm_button="confirm", quantity_ocr={"roi": [1, 2, 3, 4]}))
+    for quantity, confirms, remaining in [(2, 0, 1), (1, 3, 0), (1, 0, 0)]:
+        clicks = []
+        host = SimpleNamespace(
+            device=SimpleNamespace(screenshot=lambda **k: None, click=clicks.append),
+            _match_template_config=lambda key: key if clicks.count("confirm") < 3 else None,
+            _ocr_refill_quantity=lambda _: quantity)
+        list(BattleMixin._recover_ticket_stream(host, cfg))
+        assert clicks.count("confirm") == confirms
+        assert available_tickets(goal) == remaining

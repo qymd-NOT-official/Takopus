@@ -754,6 +754,7 @@ def _build_hanafuda(agent, config_path, params):
     runs = _positive_run_count(
         params, 6, "max_runs", "refill_run_limit")
     return (yield from agent.hanafuda_stream(
+        **({"flower_goal": params["flower_goal"]} if params.get("flower_goal") else {}),
         team_no=team_no,
         difficulty=_i(params, "difficulty", 4),
         max_runs=runs,

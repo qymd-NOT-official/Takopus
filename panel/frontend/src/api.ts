@@ -56,6 +56,11 @@ export const api = {
     ready: boolean; signature: string; eventName: string; osaka: boolean
     releaseOption?: { key: string; count: number; swords: number; names: string } | null
     canTotal: boolean; todayTarget: number | null
+    harvest?: boolean
+    flower?: {
+      upcoming: boolean; period: string; target: number; current: number | null; reward: string
+      steps: number[]; dailyRuns: number; lines: string[]; price: number; source: string
+    } | null
     trainingMaps: number[]
     guardMenu?: GuardMenu | null
     routeAdvice?: {
