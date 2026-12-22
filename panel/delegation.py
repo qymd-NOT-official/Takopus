@@ -319,6 +319,18 @@ def build(options, *, approved=None):
         reserved = _reserved(plan + battles[1:], False)
         y["delegate_reserved"] = sorted(reserved - {0})
         details["daily"].insert(len(chores) + 1, "原队受阻时自动借队，临时换人后归还")
+    if flower and flower["cost"] is not None:
+        from . import koban_outlook
+        reserve_cash = options.get("reserveCash", 1_000_000)
+        team, preset_team, _ = _resolve_team(saved.get("hanafuda", {}), 3)
+        busy = set(reservations) | {r["team_no"] for r in routes}
+        if "expedition" in goals:
+            busy.update(skip)
+        if type(reserve_cash) is int and 0 <= reserve_cash <= 100_000_000:
+            flower["outlook"] = koban_outlook.compare(
+                telemetry.get_telemetry_store().client_item_inventory(time.time()),
+                flower["cost"], flower["days"], reserve_cash, team, preset_team, busy,
+                max(0, (hanafuda_goal.window(card)[1].timestamp() - time.time()) / 3600))
     plan.extend(chores + battles)
     if goals:
         plan.append({"type": "task_rewards", "params": {}})

@@ -19,7 +19,7 @@ function readRecords(): number[] {
     return recordNumbers.filter(n => Array.isArray(list) && list.includes(n))
   } catch { return [] }
 }
-const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, flowerTickets: 0, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
+const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, flowerTickets: 0, reserveCash: 1000000, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
   trainTeam: null as number | null, trainChapter: null as number | null, skipDispatch: [] as number[],
   trainMode: 'full', trainRetreat: null as boolean | null,
   trainGuards: null as GuardPins | null, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
@@ -241,6 +241,7 @@ async function start() {
           </span>
         </div>
         <small v-for="line in flower.lines" :key="line">{{ line }}</small>
+        <small v-if="flower.outlook?.warning" class="team-caution">{{ flower.outlook.warning }}</small>
         <small v-if="flower.upcoming">本期尚未开放，以下委托只针对当前活动。</small>
         <template v-else-if="plan?.harvest && selected">
           <button v-if="flower.dailyRuns" :disabled="busy" @click="choices.eventRuns = flower.dailyRuns">
@@ -250,6 +251,19 @@ async function start() {
           <small>{{ choices.flowerTickets ? '用完手形后最多花 ' + (choices.flowerTickets * flower.price).toLocaleString() + ' 小判。' : '填 0 只用现有手形。' }}达到累计目标即停，补票额度只对本次委托有效。</small>
         </template>
       </div>
+      <details v-if="flower && (focus === 'event' || focus === 'expedition')" class="routes koban">
+        <summary>秘宝之里 · 留多少小判？</summary>
+        <label>想保留的现钱 <input v-model.number="choices.reserveCash" type="number" min="0" max="100000000" step="10000" aria-label="想保留的小判" /></label>
+        <small>只用于这次试算，不限制补票，不开箱，不改排班。</small>
+        <template v-if="flower.outlook">
+          <small v-for="line in flower.outlook.cash" :key="line">{{ line }}</small>
+          <div v-if="flower.outlook.routes.length" class="route">
+            <b>如果保留原有箱子，靠远征补</b>
+            <small v-for="line in flower.outlook.routes" :key="line">{{ line }}</small>
+          </div>
+        </template>
+        <small v-else>需要有效目标、小判库存和票费估值才能试算。</small>
+      </details>
       <template v-if="focus === 'event'">
         <p>{{ plan?.eventName || '没有确认到唯一开放的适配活动。可取消活动勾选，其他安排照常。' }}</p>
         <label v-if="plan?.canTotal || choices.eventMode === 'today'">活动目标
@@ -454,6 +468,8 @@ async function start() {
 .delegate .note,.warn:not(:empty) { padding:12px; background:#f5f6ed; border-radius:9px; margin:12px 0 0; font-size:13px }
 .warn:not(:empty) { grid-column:1/-1; background:#fff2d9; color:#825126; margin:0 }
 .delegate .flower button { display:block; margin:10px 0; padding:7px 12px; color:#205840; background:#fff; border:1px solid #b7cbb7; border-radius:7px }
+.delegate .koban input { width:9em; max-width:100% }
+.delegate .flower .team-caution { color:#825126; font-weight:650 }
 .flower a { color:inherit; text-decoration:underline }
 .milestones { display:flex; flex-wrap:wrap; gap:5px 14px; margin:8px 0; font-size:13px }
 .milestones .earned { color:#205840; font-weight:700 }
