@@ -20,7 +20,7 @@ function readRecords(): number[] {
   } catch { return [] }
 }
 const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, flowerTickets: 0, reserveCash: 1000000, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
-  trainTeam: null as number | null, trainChapter: null as number | null, skipDispatch: [] as number[], kobanDispatch: false,
+  trainTeam: null as number | null, trainChapter: null as number | null, skipDispatch: [] as number[], kobanDispatch: false, kobanRepeats: 0,
   trainMode: 'full', trainRetreat: null as boolean | null,
   trainGuards: null as GuardPins | null, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
 const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
@@ -30,6 +30,9 @@ watch(() => choices.goals.includes('event'), active => {
 })
 watch(() => choices.goals.includes('expedition'), active => {
   if (!active) choices.kobanDispatch = false
+})
+watch(() => choices.kobanDispatch, enabled => {
+  if (!enabled) choices.kobanRepeats = 0
 })
 watch(() => choices.eventRuns, n => {
   if (choices.flowerTickets > n) choices.flowerTickets = 0
@@ -51,7 +54,7 @@ const held = computed(() => host.control.value !== 'auto' || host.running.value)
 const date = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
 const hints = computed(() => ({
   daily: '每日固定事项', event: flower.value?.upcoming ? (plan.value?.eventName || '预告') + ' · 秘宝之里即将开放' : plan.value?.eventName || '暂无可确认活动',
-  training: choices.trainIds.length ? `点名 ${choices.trainIds.length} 振 · ${choices.loops} 圈` : `合战场 ${choices.chapter}-${choices.map} · ${choices.loops} 圈`, expedition: choices.kobanDispatch ? '收取奖励 · 按秘宝缺口派首趟' : '收取奖励 · 按常用安排派遣',
+  training: choices.trainIds.length ? `点名 ${choices.trainIds.length} 振 · ${choices.loops} 圈` : `合战场 ${choices.chapter}-${choices.map} · ${choices.loops} 圈`, expedition: choices.kobanDispatch ? (choices.kobanRepeats ? '小判远征 · 每队最多续派 ' + choices.kobanRepeats + ' 趟' : '收取奖励 · 按秘宝缺口派首趟') : '收取奖励 · 按常用安排派遣',
 }))
 const summary = computed(() => {
   const d = plan.value?.details
@@ -430,7 +433,16 @@ async function start() {
         <label class="horses"><input v-model="choices.kobanDispatch" type="checkbox" />
           这次为秘宝攒小判
         </label>
-        <small>勾选后替代本次常用安排，只派核对单里的首趟，够钱就不派。不换队、不刷花，独立排班照常。</small>
+        <small>替代本次常用安排，够钱就不派。不换队、不刷花，独立排班照常。</small>
+        <template v-if="choices.kobanDispatch">
+          <label>归来后
+            <select v-model.number="choices.kobanRepeats" class="team" aria-label="小判远征续派">
+              <option :value="0">只派首趟，归来自己收</option>
+              <option v-for="n in 3" :key="n" :value="n">自动收取，每队最多再派 {{ n }} 趟</option>
+            </select>
+          </label>
+          <small v-if="choices.kobanRepeats">委托顺利结束后等归来。请保持游戏在本丸，空闲时按缺口续派原队原图，末趟也收。「我要玩」期间暂停，可在「今日时间表」取消。</small>
+        </template>
       </div>
       <div v-if="focus === 'expedition' && selected && plan?.dispatchChoices?.length" class="suggest">
         <b>这次哪些队不派远征？</b>

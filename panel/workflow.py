@@ -752,6 +752,7 @@ def _pause_for_expedition(agent, plan, index, report, remaining=None):
         raise WorkflowError('让位时未确认回到本丸，续跑停止')
     raise WorkflowPaused(time.time() + 5, {'nodes': plan, 'next_index': index,
         'report': report, 'game_closed': False, 'reason': 'expedition',
+        'koban_watch': getattr(agent, '_koban_watch', None),
         'checkpoint': ('after_steps' if index == len(plan) else 'before_node') if remaining is None else 'remaining',
         'remaining_runs': remaining, 'forge_ran': agent._workflow_forge_ran, 'player_hold': player})
 
@@ -837,6 +838,7 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
         if not ok:
             raise WorkflowError("续跑前登录未确认，停止")
     agent._workflow_forge_ran = bool((resume or {}).get("forge_ran", False))
+    agent._koban_watch = (resume or {}).get("koban_watch")
     check_loan = delegation_limits is not None
     completed = True
     failed_breakpoint = None
@@ -1039,4 +1041,7 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
         failed = [name for name, status in report if str(status).lstrip().startswith(("✗", "⚠"))]
         if failed:
             raise WorkflowPartial("、".join(failed))
+    if completed and delegation_limits is not None and defer_wait and agent._koban_watch:
+        from .koban_returns import wait
+        yield from wait(**agent._koban_watch)
     return completed

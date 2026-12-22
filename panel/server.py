@@ -2247,6 +2247,14 @@ def _build_workflow(config_path, params):
     """自定义工作流入口：按 id 读预设，再交给 workflow 引擎编排。"""
     from touken.flow_control import FlowAborted
     preset_id = str(params.get("workflow_id") or "")
+    from . import koban_returns
+    if preset_id == koban_returns.ID:
+        from .workflow_waits import load
+        record = load().get(params.get("workflow_wait_root"), {})
+        if (record.get("status") not in ("launching", "running") or record.get("params") != params
+                or params.get("workflow_resume", {}).get("reason") != "koban"):
+            raise FlowAborted("没有对应的小判远征等待记录")
+        return (yield from koban_returns.resume(config_path, params, _make_agent))
     scheduled_runs = params.get("scheduled_raid_runs")
     if (params.get("workflow_resume", {}).get("reason") == "expedition"
             and params.get("scheduled_deadline") is not None
@@ -2772,7 +2780,9 @@ async def api_run_script(request: Request, server: str = ""):
     script_name = body.get("script", "")
     params = body.get("params", {})
     game_server = _game_server(server)
-    from . import delegation
+    from . import delegation, koban_returns
+    if script_name == "workflow" and params.get("workflow_id") == koban_returns.ID:
+        raise HTTPException(409, "小判续派只能从已确认的归来安排启动")
     if script_name == "workflow" and params.get("workflow_id") == delegation.ID:
         params = {k: params.get(k) for k in ("workflow_id", "choices", "signature", "limits")}
         if not isinstance(params["limits"], dict):

@@ -31,7 +31,7 @@ def current_event():
     return opened[0] if len(opened) == 1 else None
 
 
-def build(options, *, approved=None):
+def build(options, *, approved=None, completed_expedition=None):
     from .server import _bool, _load_panel_settings, _resolve_team
     if not isinstance(options, dict):
         raise ValueError("请重新选择委托")
@@ -131,7 +131,7 @@ def build(options, *, approved=None):
     flower = None
     harvest = bool(event and event[0] == "hanafuda" and card.get("reward_steps"))
     koban = "expedition" in goals and options.get("kobanDispatch") is True
-    if (approved is None or koban) and card.get("reward_steps"):
+    if (approved is None or (koban and completed_expedition is None)) and card.get("reward_steps"):
         flower = hanafuda_goal.preview(telemetry.get_telemetry_store(), card, time.time(),
                                         saved.get("hanafuda", {}).get("difficulty", 4))
     if options.get("flowerTickets") and not (harvest and "event" in goals):
@@ -297,6 +297,9 @@ def build(options, *, approved=None):
         if not isinstance(skip, list) or any(type(n) is not int or n not in range(2, 6) for n in skip):
             raise ValueError("请选择本次不派远征的部队")
         if koban:
+            repeats = options.get("kobanRepeats", 0)
+            if type(repeats) is not int or not 0 <= repeats <= 3:
+                raise ValueError("每队最多续派 0 到 3 趟")
             # 本次替代常用安排，绝不沿用其刷花开关或编队预设。
             values = {"sakura_before_dispatch": False}
             if goal_budget:
@@ -306,8 +309,13 @@ def build(options, *, approved=None):
                 for team, code in departures.items():
                     values[f"enabled_{team}"] = True
                     values[f"map_{team}"] = code
+                if repeats and departures:
+                    goal_budget["repeats"] = repeats
                 values["koban_goal"] = goal_budget
-            if not goal_budget or not flower.get("outlook"):
+            if completed_expedition is not None:
+                # 让位后复核原核对单。已经派出的一队此刻自然不在家，不重算已完成步骤。
+                values = dict(completed_expedition)
+            elif not goal_budget or not flower.get("outlook"):
                 warnings.append("暂时算不出秘宝预算，本次远征只收奖励。")
         for team in range(2, 6):
             if koban and team in skip:
@@ -323,8 +331,12 @@ def build(options, *, approved=None):
         routes = expedition_routes(values, scheduler.find_map, set())
         details["expedition"].append("收取归来奖励")
         if koban:
-            details["expedition"].append("小判远征只派首趟，收取后按缺口减派，不刷花、不换队" if routes
-                                         else "本次不加派小判远征")
+            if routes and repeats:
+                details["expedition"].append(
+                    f"小判远征归来自动收取，每队原图最多再派 {repeats} 趟，含末趟收取。够钱就不续，不刷花、不换队")
+            else:
+                details["expedition"].append("小判远征只派首趟，收取后按缺口减派，不刷花、不换队" if routes
+                                             else "本次不加派小判远征")
         for route in routes:
             if route.get("formation_id"):
                 route_team, formation, error = _resolve_team({"team_no": "preset:" + route["formation_id"]})
@@ -401,7 +413,10 @@ def build(options, *, approved=None):
 
 
 def verified(params):
-    preset, summary = build(params.get("choices"), approved=params.get("limits"))
+    resume = params.get("workflow_resume") or {}
+    done = (resume.get("nodes") or [])[:resume.get("next_index", 0)]
+    completed = next((node["params"] for node in done if node["type"] == "expedition"), None)
+    preset, summary = build(params.get("choices"), approved=params.get("limits"), completed_expedition=completed)
     if not summary["ready"] or params.get("signature") != summary["signature"]:
         raise ValueError("委托内容有变化，请刷新预览再委托")
     return preset

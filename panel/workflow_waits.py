@@ -53,6 +53,11 @@ def park(run_id, config_path, params, deadline, resume, name, path=None, script=
         # 续跑过程被取消后，不允许下一段等待把取消状态复活。
         if runs.get(root, {}).get("status") == "cancelled":
             return False
+        if resume.get("reason") == "koban":
+            from .koban_returns import ID, NAME
+            # 原委托已经做完，后续仅保留远征的许可和进度。
+            params = {"workflow_id": ID}
+            name = NAME
         if resume.get("player_hold"):
             resume = {**resume, "manual_at": time.time()}
         runs[root] = {"id": root, "run_id": run_id, "name": name,
@@ -168,10 +173,15 @@ def resume_due(now, runner, path=None):
                 record.update(status='cancelled', reason='所属今日安排已停止或变更')
                 _save(runs, path)
                 continue
-            if record["params"].get("workflow_resume", {}).get("reason") == "expedition":
-                deadline = record["params"].get("scheduled_deadline")
+            resume = record["params"].get("workflow_resume", {})
+            if resume.get("reason") in ("expedition", "koban"):
+                deadline = (resume["goal"]["end"] if resume["reason"] == "koban"
+                            else record["params"].get("scheduled_deadline"))
                 if deadline is not None and now >= deadline:
-                    record.update(status="interrupted", reason="本日安排或活动已结束，剩余圈数未补跑")
+                    if resume["reason"] == "koban":
+                        record.update(status="completed", reason="秘宝已结束，不再自动收派")
+                    else:
+                        record.update(status="interrupted", reason="本日安排或活动已结束，剩余圈数未补跑")
                     _save(runs, path)
                     continue
                 from .scheduler import load_config, has_pending_dispatch
@@ -255,6 +265,11 @@ def public_records(path=None):
             nodes = []
             steps = []
         reason = record.get("reason")
+        if resume.get("reason") == "koban" and record["status"] == "waiting":
+            reason = "、".join(f"部队{r['team']} {r['code']} " +
+                              time.strftime("%m/%d %H:%M", time.localtime(r["due"])) + " 归来，" +
+                              (f"最多再派 {r['left']} 趟" if r['left'] else "只收取")
+                              for r in resume["pending"])
         if record["status"] == "waiting" and (manual or resume.get("reason") == "expedition"):
             reason = "你在操作，交还后再继续" if manual else "等待远征派遣结束后继续"
             remaining = resume.get("remaining_runs")

@@ -230,7 +230,7 @@ def forecast(store, flower, goal, busy, now, events=()):
                    (goal["end"] - now) / 3600, now=now, store=store, events=events)
 
 
-def dispatch_stream(agent, routes, goal):
+def dispatch_stream(agent, routes, goal, *, returning=False):
     """收取后重新算，只能从已核对的队伍、地图中减项。"""
     import time
     from touken import game_state, telemetry
@@ -247,7 +247,18 @@ def dispatch_stream(agent, routes, goal):
         flower = hanafuda_goal.preview(store, card, now, goal["difficulty"])
         busy = set(range(2, 6)) - {row["team_no"] for row in routes}
         result = forecast(store, flower, goal, busy, now, events)
+        from touken import player_control
+        if player_control.held():
+            return []
         allowed = result["departures"] if result else {}
         return [r for r in routes if allowed.get(r["team_no"]) == r["map_code"]]
 
-    return (yield from agent._daily_expedition_step(routes, recheck=recheck))
+    repeats = goal.get("repeats", 0) if not returning else 0
+    before = scheduler.expedition_records() if repeats else {}
+    result = yield from agent._daily_expedition_step(routes, recheck=recheck)
+    if repeats and result.ok:
+        from .koban_returns import departures
+        pending = departures(routes, before, {r["team_no"]: repeats for r in routes}, goal["end"])
+        if pending:
+            agent._koban_watch = dict(goal=goal, pending=pending)
+    return result

@@ -413,3 +413,36 @@ def test_counted_gameplay_resume_uses_only_remaining_budget(kind, params, remain
     for field in ('select_floor', 'target_floor', 'osaka_select_floor', 'osaka_target_floor'):
         if field in params:
             assert calls[1][field] == params[field]
+
+
+def test_koban_manual_replacement_cancel_and_expiry(monkeypatch):
+    from panel import koban_returns as returns
+    from touken import player_control
+    from touken.flow_control import FlowAborted
+
+    monkeypatch.setattr(player_control, "held", lambda: False)
+    now = 1798090000
+    monkeypatch.setattr(returns.time, "time", lambda: now)
+    root = "koban"
+    pending = [dict(team=4, code="B1", due=now, left=2, stamp="original")]
+    resume = dict(reason="koban", pending=pending, goal=dict(end=now+3600))
+    assert waits.park(root, "qa", {}, now, resume, "委托")
+    params = waits.load()[root]["params"]
+    assert "归来" in waits.public_records()[0]["reason"]
+    factory = Mock()
+    monkeypatch.setattr(returns.scheduler, "expedition_records",
+                        lambda: {"4": dict(map_code="B1", dispatched_at="manual")})
+    assert "另行派遣" in "".join(returns.resume("qa", params, factory))
+    factory.assert_not_called()
+    monkeypatch.setattr(returns.scheduler, "expedition_records", lambda: {})
+    factory.return_value._collect_at_home.return_value = False
+    with pytest.raises(FlowAborted, match="不在本丸"):
+        list(returns.resume("qa", params, factory))
+    factory.return_value.collect_expedition_stream.assert_not_called()
+    assert waits.cancel(root)
+    assert not waits.park("child", "qa", params, now, resume, "委托")
+    assert waits.park("expired", "qa", {}, now, resume, "委托")
+    runner = Mock(is_running=False)
+    waits.resume_due(now+3600, runner)
+    runner.start.assert_not_called()
+    assert not waits.public_records()

@@ -344,3 +344,108 @@ def test_koban_dispatch_rechecks_after_collection(koban_plan, monkeypatch, daily
               server._build_workflow_expedition(Agent(), None, params))
     list(stream)
     assert calls == ["collect", *expected]
+
+
+def test_koban_wait_resume_keeps_completed_dispatch(koban_plan, monkeypatch):
+    from panel import koban_outlook
+    opts = dict(goals=["expedition"], kobanDispatch=True, kobanRepeats=2, reserveCash=30000)
+    preset, preview = delegation.build(opts)
+    assert "最多再派 2 趟" in str(preview["review"])
+    params = dict(choices=opts, signature=preview["signature"], limits=preview["limits"])
+    assert delegation.verified(params) == preset
+    monkeypatch.setattr(koban_outlook, "members", lambda *_: [])
+    with pytest.raises(ValueError):
+        delegation.verified(params)
+    params["workflow_resume"] = dict(nodes=preset["nodes"], next_index=3)
+    assert delegation.verified(params) == preset
+    for invalid in (True, -1, 4, 1.5):
+        with pytest.raises(ValueError, match="最多续派"):
+            delegation.build(dict(opts, kobanRepeats=invalid))
+
+
+def test_koban_returns_end_to_end(koban_plan, tmp_path, monkeypatch):
+    import time
+    from types import SimpleNamespace
+    from panel import activity_automation, koban_returns, workflow_waits as waits
+    from touken import expedition_sakura, game_state, player_control
+    from touken.flows import expedition
+    from touken.flows.daily import DailyMixin
+
+    clock = [int(time.time())]
+    held = [False]
+    calls, records = [], {}
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    monkeypatch.setattr(waits, "PATH", tmp_path / "waits.json")
+    monkeypatch.setattr(workflow, "STATUS_DIR", tmp_path)
+    monkeypatch.setattr(workflow, "_finale", lambda *a, **kw: iter(()))
+    monkeypatch.setattr(activity_automation, "_pending", lambda: None)
+    monkeypatch.setattr(player_control, "held", lambda: held[0])
+    monkeypatch.setattr(scheduler, "expedition_records", lambda: copy.deepcopy(records))
+    monkeypatch.setattr(scheduler, "has_pending_dispatch", lambda *_: False)
+    monkeypatch.setattr(game_state, "available_events", lambda _: [])
+    monkeypatch.setattr(expedition, "_load_exp_record", lambda: records)
+    monkeypatch.setattr(expedition, "reconcile_records_with_game", lambda _: [])
+    monkeypatch.setattr(waits, "waiting_teams", lambda: set())
+
+    def recover(agent):
+        yield "已核对"
+        return True
+
+    monkeypatch.setattr(expedition_sakura, "recover_stream", recover)
+
+    class Agent(DailyMixin):
+        device = SimpleNamespace(screenshot=lambda **kw: None)
+        current_location = "本丸"
+
+        def _collect_at_home(self):
+            return True
+
+        def navigate_to_stream(self, where):
+            self.current_location = where
+            yield "返回本丸"
+
+        def collect_expedition_stream(self, redispatch):
+            calls.append("collect")
+            yield "已收取"
+            return True
+
+        def expedition_stream(self, team_no, **kw):
+            calls.append(team_no)
+            records[str(team_no)] = dict(dispatched_at=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(clock[0])),
+                                         map_code="B1" if team_no == 4 else "D4",
+                                         duration_min=90 if team_no == 4 else 360)
+            self.current_location = "远征"
+            yield "已出发"
+
+    monkeypatch.setattr(server, "_make_agent", lambda _: Agent())
+    opts = dict(goals=["expedition"], kobanDispatch=True, kobanRepeats=1, reserveCash=30000)
+    preset, _ = delegation.build(opts)
+    nodes = [n for n in preset["nodes"] if n["type"] == "expedition"]
+    with pytest.raises(workflow.WorkflowPaused) as pause:
+        list(workflow.run_workflow("qa", nodes, server._make_agent, defer_wait=True, delegation_limits={}))
+    assert calls == ["collect", 2, 4]
+    assert waits.park("start", "qa", {"choices": opts}, pause.value.wake_at, pause.value.resume, "委托")
+    assert waits.public_records()[0]["name"] == koban_returns.NAME
+    launched = []
+    runner = SimpleNamespace(is_running=False, start=lambda *args: launched.append(args) or "child")
+    for expected in ([4], [], [2], []):
+        clock[0] = waits.load()["start"]["wake_at"]
+        waits.recover()
+        held[0] = True
+        waits.resume_due(clock[0], runner)
+        assert not launched
+        held[0] = False
+        waits.resume_due(clock[0], runner)
+        script, path, params = launched.pop()
+        assert "choices" not in params and script == "workflow"
+        waits.segment_started("start", "child")
+        calls.clear()
+        try:
+            list(server._build_workflow(path, params))
+        except workflow.WorkflowPaused as paused:
+            assert waits.park("child", path, params, paused.wake_at, paused.resume, "续派")
+        else:
+            waits.finish("child", "completed")
+        assert calls == ["collect", *expected]
+    assert waits.load()["start"]["status"] == "completed"
+    assert not waits.public_records()

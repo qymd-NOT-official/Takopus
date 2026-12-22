@@ -433,7 +433,7 @@ class DailyMixin:
             # 恢复失败的 ✗ 话术已在上面的扫红里体现，这里如实收红
             return Verdict(False)
         if recheck is not None:
-            if not ok:
+            if not ok or verdict is False:
                 yield "[远征] 结算未确认，本次不加派小判远征"
                 return Verdict(False)
             routes = recheck() if routes else []

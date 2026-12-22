@@ -187,7 +187,7 @@ class ScriptRunner:
                     self._current_workflow = {"id": params["workflow_id"], "name": params["workflow_name"]}
                 if script_name == "workflow":
                     from .workflow import find_preset
-                    from . import delegation
+                    from . import delegation, koban_returns
                     workflow_id = str((params or {}).get("workflow_id") or "")
                     preset = delegation.verified(params) if workflow_id == delegation.ID else find_preset(workflow_id)
                     if preset:
@@ -195,6 +195,8 @@ class ScriptRunner:
                         resume = (params or {}).get("workflow_resume")
                         nodes = resume["nodes"][resume["next_index"]:] if resume else preset.get("nodes", [])
                         self._workflow_snapshot = json.loads(json.dumps({"nodes": nodes}))
+                    elif workflow_id == koban_returns.ID:
+                        self._current_workflow = {"id": workflow_id, "name": koban_returns.NAME}
                     elif ((params or {}).get("workflow_id") == "builtin-scheduled-raid"
                           and "scheduled_raid_runs" in (params or {})):
                         self._current_workflow = {
