@@ -669,6 +669,7 @@ class JpSortie(jp_sally.Sally):
                            formation=formation, retreat_before_boss=retreat_before_boss)
         done = 0
         for round_no in range(1, rounds + 1):
+            self._xp_prepared_at = time.time()
             try:
                 self._run_one(round_no, rounds, chapter, map_no, team_no,
                               party_watch, **options)
@@ -676,6 +677,7 @@ class JpSortie(jp_sally.Sally):
                 # 通信错误页：自愈后本轮重试一次；恢复途中圈已收完
                 # （瞬断回本丸）就不再重跑
                 if not self._recover_error():
+                    self._xp_prepared_at = time.time()
                     try:
                         self._run_one(round_no, rounds, chapter, map_no,
                                       team_no, party_watch, **options)

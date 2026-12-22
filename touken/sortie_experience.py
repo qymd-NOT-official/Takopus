@@ -3,7 +3,7 @@ import json
 import logging
 import time
 
-from . import game_state, sword_db, youzu_log
+from . import game_state, sortie_cost, sword_db, youzu_log
 
 LOG = logging.getLogger(__name__)
 
@@ -24,7 +24,9 @@ def roster(slots, pool):
         sword, level, exp = map(int, values)
         if not level or not sword or not key.isdecimal():
             return None
-        result[key] = dict(slot=int(slot), sword_id=sword, level=level, exp=exp)
+        result[key] = dict(slot=int(slot), sword_id=sword, level=level, exp=exp,
+                           hp=youzu_log._int(row.get("hp"), -1), max_hp=youzu_log._int(row.get("hp_max")),
+                           gear=sortie_cost.snapshot(row))
     return result or None
 
 
@@ -42,7 +44,8 @@ def delta(before, after):
         name = (found[1].get("name_zh") or found[1].get("name")) if found else None
         gains.append(dict(serial_id=sid, sword_id=old["sword_id"], slot=old["slot"],
                           name=name or f'{old["slot"]}位', level_from=old["level"], level_to=new["level"],
-                          gain=gain, effective=gain if old["level"] < 99 else 0))
+                          gain=gain, effective=gain if old["level"] < 99 else 0,
+                          **sortie_cost.losses(old, new, found)))
     return dict(members=gains, effective=sum(m["effective"] for m in gains))
 
 
@@ -53,7 +56,8 @@ def summary(result):
             continue
         up = f'（升到{m["level_to"]}级）' if m["level_to"] > m["level_from"] else ""
         parts.append(f'{m["slot"]}位{m["name"]} +{m["gain"]:,}{up}')
-    return f'本圈有效经验 +{result["effective"]:,} · ' + ("、".join(parts) or "出发时已全员满级")
+    gains = "、".join(parts) or "出发时已全员满级"
+    return f'本圈有效经验 +{result["effective"]:,} · {gains}。全队{sortie_cost.describe(result["members"])}'
 
 
 def cn_delta(events, team, start, end):
@@ -98,7 +102,7 @@ def cn_delta(events, team, start, end):
     return delta(before, after)
 
 
-def record_cn(host, team, chapter, map_no, start, retreat):
+def record_cn(host, team, chapter, map_no, start, retreat, prepared_at=None):
     from .selection_identity import client_events
     if not getattr(getattr(host, "device", None), "adb_path", None):
         return None
@@ -108,7 +112,9 @@ def record_cn(host, team, chapter, map_no, start, retreat):
         if result:
             host.record_event("sortie.experience", server="cn", chapter=chapter, map_no=map_no,
                               team_no=team, retreat_before_boss=retreat,
-                              seconds=round(end-start, 2), **result)
+                              seconds=round(end-start, 2),
+                              prep_seconds=round(start-prepared_at, 2) if prepared_at and prepared_at <= start else None,
+                              **result)
             return summary(result)
     except Exception:
         LOG.debug("本圈经验资料不完整", exc_info=True)
@@ -126,8 +132,10 @@ def jp_finish(nav, payload, team, chapter, map_no, retreat):
     try:
         before = jp_roster(payload, team)
         if before:
+            prepared_at = getattr(nav, "_xp_prepared_at", None)
             nav._xp_pending = nav.record_event("sortie.experience_pending", server="jp", team_no=team, chapter=chapter,
                              map_no=map_no, before=before, retreat_before_boss=retreat,
+                             prep_seconds=round(nav._last_departure_at-prepared_at, 2) if prepared_at else None,
                              seconds=round(time.time()-nav._last_departure_at, 2))
             if nav._xp_pending:
                 nav.log("本圈经验待下一次队伍同步")
@@ -181,22 +189,34 @@ def history(store, order, chapter, map_no, retreat, targets):
     focus = set(map(str, targets)) or wanted
     if not wanted or not focus <= wanted:
         return None
-    runs = gain = seconds = 0
+    samples = []
     for event in store.recent_events(300, event_type="sortie.experience"):
         p = event["payload"]
         if (p["chapter"], p["map_no"], p["retreat_before_boss"]) != (chapter, map_no, retreat):
             continue
         if {m["serial_id"] for m in p["members"]} != wanted or p["seconds"] <= 0:
             continue
-        runs += 1
-        seconds += p["seconds"]
-        gain += sum(m["effective"] for m in p["members"] if m["serial_id"] in focus)
-        if runs >= 20:
+        samples.append(p)
+        if len(samples) >= 20:
             break
-    if runs:
+    if samples:
+        # 只合计口径一致的圈，老记录仍可单独展示出阵效率。
+        timed = [p for p in samples if p.get("prep_seconds") is not None and p["prep_seconds"] >= 0]
+        selected = timed or samples
+        runs = len(selected)
+        members = [m for p in selected for m in p["members"]]
+        gain = sum(m["effective"] for m in members if m["serial_id"] in focus)
+        seconds = sum(p["seconds"] for p in selected)
         label = "点名刀" if targets else "全队"
+        if timed:
+            prep = sum(p["prep_seconds"] for p in timed)
+            seconds += prep
+            timing = f"含整备 {round(prep)} 秒"
+        else:
+            timing = "旧记录缺整备耗时，按出阵时间"
         return (f"同阵容同路线最近 {runs} 圈，{label}有效经验 +{gain:,}，"
-                f"按出阵耗时折合每小时约 {round(3600 * gain / seconds):,}，不含整备。")
+                f"{timing}，折合每小时约 {round(3600 * gain / seconds):,}。"
+                f"全队{sortie_cost.describe(members)}。")
 
 
 def preview(params, retreat):

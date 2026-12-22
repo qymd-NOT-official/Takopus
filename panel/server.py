@@ -763,10 +763,15 @@ def _build_hanafuda(agent, config_path, params):
 
 
 def _build_sortie(agent, config_path, params):
-    if params.get("training_party"):
-        from .training_plan import run
-        return (yield from run(agent, config_path, params, _run_sortie))
-    return (yield from _run_sortie(agent, config_path, params))
+    previous = getattr(agent, "_sortie_prepared_at", None)
+    agent._sortie_prepared_at = time.time()
+    try:
+        if params.get("training_party"):
+            from .training_plan import run
+            return (yield from run(agent, config_path, params, _run_sortie))
+        return (yield from _run_sortie(agent, config_path, params))
+    finally:
+        agent._sortie_prepared_at = previous
 
 
 def _run_sortie(agent, config_path, params):

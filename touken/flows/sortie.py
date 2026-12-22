@@ -178,6 +178,7 @@ class SortieLoopMixin:
                    "（撤退得脚本盯着小地图走），本轮改用脚本手动行军")
             auto_march = False
 
+        prepared_at = getattr(self, "_sortie_prepared_at", None) or time.time()
         # ========== 1. 导航到出阵（默认就在合战场） ==========
         yield "[出阵] 正在导航到出阵..."
         for nav_msg in self.navigate_to_stream("出阵"):
@@ -631,6 +632,7 @@ class SortieLoopMixin:
                 self.current_location = "本丸"
                 end_loop("sortie.interrupted", "interrupted",
                          reason=interrupt_reason)
+                prepared_at = time.time()
                 continue
             elif retreated:
                 # 王点前主动撤退算完成一圈（练级打法），回满状态接着进下一圈
@@ -646,7 +648,9 @@ class SortieLoopMixin:
 
             if cfg_key == "sortie":
                 from ..sortie_experience import record_cn
-                note = record_cn(self, team_no, chapter, map_no, loop_started_at, retreat_before_boss)
+                note = record_cn(self, team_no, chapter, map_no, loop_started_at, retreat_before_boss,
+                                 prepared_at=prepared_at)
+                prepared_at = time.time()
                 if note:
                     yield "[出阵] " + note
 
