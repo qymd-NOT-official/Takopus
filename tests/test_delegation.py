@@ -239,3 +239,108 @@ def test_review_excludes_advisory_changes(data, monkeypatch):
     _, preview = delegation.build(dict(goals=["training"]))
     assert preview["advice"]["training"] == ["建议换护卫"]
     assert "建议换护卫" not in str(preview["review"])
+
+
+@pytest.fixture
+def koban_plan(monkeypatch):
+    from panel import hanafuda_goal, koban_outlook
+    from touken import advisor, telemetry
+    import time
+    from datetime import datetime
+
+    now = time.time()
+    card = dict(start_at=datetime.fromtimestamp(now-60).isoformat(),
+                end_at=datetime.fromtimestamp(now+864000).isoformat(), reward_steps=[100])
+    monkeypatch.setattr(advisor, "load_event_cards", lambda _: {"秘宝之里": card})
+    monkeypatch.setattr(hanafuda_goal, "preview", lambda *_: dict(cost=1000, days=10))
+    monkeypatch.setattr(koban_outlook.game_sword_archive, "read_archive", lambda _: None)
+    monkeypatch.setattr(koban_outlook, "members", lambda *_: [
+        dict(sword_type="打刀", injury=None, level=90, fatigue=100)]*6)
+    schedule = dict(common_plan=[dict(team_no=2, enabled=True, map_code="C1", formation_id="old")],
+                    automation=dict(enabled=False, teams=[2, 3, 4], sakura_before_dispatch=True))
+    monkeypatch.setattr(scheduler, "load_config", lambda: schedule)
+
+    class Store:
+        def client_item_inventory(self, at):
+            return {"resources": {"小判": {"count": 1000, "observed_at": now-20}}}
+
+        def recent_events(self, **kwargs):
+            return []
+
+    monkeypatch.setattr(telemetry, "get_telemetry_store", Store)
+    return schedule
+
+
+def test_koban_dispatch_is_opt_in_and_only_uses_spare_teams(koban_plan):
+    opts = dict(goals=["expedition"], kobanDispatch=True, reserveCash=30000)
+    original = copy.deepcopy(koban_plan)
+    preset, preview = delegation.build(opts)
+    assert delegation.verified(dict(choices=opts, limits=preview["limits"], signature=preview["signature"])) == preset
+    params = next(n["params"] for n in preset["nodes"] if n["type"] == "expedition")
+    assert params["map_2"] == "D4" and params["map_4"] == "B1"
+    assert not params.get("enabled_3") and not params.get("preset_2") and not params["sakura_before_dispatch"]
+    assert "D4" in str(preview["review"]) and "B1" in str(preview["review"])
+    assert koban_plan == original
+    koban_plan["automation"].update(enabled=True, mode="custom")
+    koban_plan["entries"] = [{"team_no": 2, "enabled": True}]
+    _, preview = delegation.build(dict(opts, skipDispatch=[4]))
+    assert not preview["flower"]["outlook"]["departures"]
+    assert "不加派" in str(preview["review"])
+    assert [row["team"] for row in preview["dispatchChoices"]] == [4]
+    _, preview = delegation.build(dict(opts, goals=["daily", "expedition"]))
+    assert not preview["flower"]["outlook"]["departures"]
+
+
+@pytest.mark.parametrize("daily", [False, True])
+@pytest.mark.parametrize("cash,change,expected", [
+    (1000, "", [2, 4]), (30900, "", [4]), (31000, "", []),
+    (1000, "owned", [4]), (1000, "failed", []), (1000, "expired", []),
+])
+def test_koban_dispatch_rechecks_after_collection(koban_plan, monkeypatch, daily, cash, change, expected):
+    import time
+    from touken import expedition_sakura, game_state
+    from touken.flows import expedition
+    from touken.flows.daily import DailyMixin
+
+    opts = dict(goals=["expedition"], kobanDispatch=True, reserveCash=30000)
+    preset, _ = delegation.build(opts)
+    params = next(n["params"] for n in preset["nodes"] if n["type"] == "expedition")
+    calls = []
+
+    class Agent(DailyMixin):
+        def collect_expedition_stream(self, redispatch):
+            assert redispatch is None
+            calls.append("collect")
+            if change == "failed":
+                yield "[远征] ✗ 收取失败"
+                return
+            if change == "owned":
+                koban_plan["automation"].update(enabled=True, mode="custom")
+                koban_plan["entries"] = [{"team_no": 2, "enabled": True}]
+            if change == "expired":
+                from touken import advisor
+                monkeypatch.setattr(advisor, "load_event_cards", lambda _: {})
+            yield "已收取"
+
+        def expedition_stream(self, **kwargs):
+            assert not kwargs.get("sakura_before_dispatch")
+            calls.append(kwargs["team_no"])
+            yield "已派遣"
+
+    def recover(agent):
+        yield "已核对"
+        return True
+
+    def events(device):
+        assert calls == ["collect"]
+        return [dict(direction="S->C", status=200, endpoint="/home",
+                     payload=dict(status=0, now_time=time.time()-1, currency=dict(money=cash)))]
+
+    monkeypatch.setattr(game_state, "available_events", events)
+    monkeypatch.setattr(expedition_sakura, "recover_stream", recover)
+    monkeypatch.setattr(expedition, "reconcile_records_with_game", lambda _: [])
+    monkeypatch.setattr(expedition, "_load_exp_record", lambda: {})
+    stream = (workflow.NODE_REGISTRY["expedition"]["daily_run"](Agent(), params, None) if daily else
+              server._build_workflow_expedition(Agent(), None, params))
+    list(stream)
+    assert calls == ["collect", *expected]

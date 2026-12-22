@@ -2227,6 +2227,9 @@ def _build_workflow_expedition(agent, config_path, params):
     from .scheduler import find_map, managed_teams
     from .task_parameters import expedition_routes
     routes = expedition_routes(params, find_map, managed_teams())
+    if "koban_goal" in params:
+        from .koban_outlook import dispatch_stream
+        return (yield from dispatch_stream(agent, routes, params["koban_goal"]))
     yield from _build_expedition_manager(agent, config_path, {"_routes": routes})
 
 

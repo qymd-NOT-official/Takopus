@@ -392,7 +392,7 @@ class DailyMixin:
         照旧走翻车词表判红。"""
         return (yield from self.sugar_stream())
 
-    def _daily_expedition_step(self, routes, fallback_redispatch="same"):
+    def _daily_expedition_step(self, routes, fallback_redispatch="same", *, recheck=None):
         """收菜后按独立“远征”的常用安排补派；不读取自动排班。"""
         if routes is None:
             # 非面板调用保持旧配置兼容。
@@ -432,6 +432,14 @@ class DailyMixin:
         if not recovered_ok:
             # 恢复失败的 ✗ 话术已在上面的扫红里体现，这里如实收红
             return Verdict(False)
+        if recheck is not None:
+            if not ok:
+                yield "[远征] 结算未确认，本次不加派小判远征"
+                return Verdict(False)
+            routes = recheck() if routes else []
+            if not routes:
+                yield "[远征] 重新核对预算和队伍后无需或无法加派，本次只收取归来奖励"
+                return Verdict(True)
         if not routes:
             yield "[远征] 没有启用常用安排，本次只收取归来奖励"
             return Verdict(ok)
@@ -478,7 +486,8 @@ class DailyMixin:
                     yield f"[远征] ✗ 部队{team}的预设没套好，本次不派这队"
                     ok = False
                     continue
-            yield (f"[远征] 按常用安排派部队{team}去 {route['map_code']}"
+            source = "小判委托" if recheck else "常用安排"
+            yield (f"[远征] 按{source}派部队{team}去 {route['map_code']}"
                    f"「{route.get('map_name') or ''}」")
             word_ok, verdict = yield from relay(self.expedition_stream(
                 era=int(route["era"]), map_slot=int(route["map_slot"]),

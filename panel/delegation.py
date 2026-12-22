@@ -130,7 +130,8 @@ def build(options, *, approved=None):
     card = advisor.load_event_cards(STATUS_DIR).get("秘宝之里") or {}
     flower = None
     harvest = bool(event and event[0] == "hanafuda" and card.get("reward_steps"))
-    if approved is None and card.get("reward_steps"):
+    koban = "expedition" in goals and options.get("kobanDispatch") is True
+    if (approved is None or koban) and card.get("reward_steps"):
         flower = hanafuda_goal.preview(telemetry.get_telemetry_store(), card, time.time(),
                                         saved.get("hanafuda", {}).get("difficulty", 4))
     if options.get("flowerTickets") and not (harvest and "event" in goals):
@@ -277,6 +278,15 @@ def build(options, *, approved=None):
                     warnings.append("8-2 本次不会在桥前自动撤退。想走不过桥路线，请手动操作。")
                 elif (params["chapter"], params["map_no"]) == (8, 3):
                     warnings.append("8-3 本次不会在玉钢点前自动撤退。想提前回城，请手动操作。")
+    from . import koban_outlook
+    goal_budget = None
+    reserve_cash = options.get("reserveCash", 1_000_000)
+    if flower and type(reserve_cash) is int and 0 <= reserve_cash <= 100_000_000:
+        activity_team, preset_team, error = _resolve_team(saved.get("hanafuda", {}), 3)
+        if not error and activity_team in range(1, 6):
+            goal_budget = dict(reserve=reserve_cash, team=activity_team, preset=bool(preset_team),
+                               end=hanafuda_goal.window(card)[1].timestamp(),
+                               difficulty=saved.get("hanafuda", {}).get("difficulty", 4))
     routes = []
     if "expedition" in goals or practice_slots:
         schedule = scheduler.load_config()
@@ -286,23 +296,43 @@ def build(options, *, approved=None):
         skip = options.get("skipDispatch", [])
         if not isinstance(skip, list) or any(type(n) is not int or n not in range(2, 6) for n in skip):
             raise ValueError("请选择本次不派远征的部队")
+        if koban:
+            # 本次替代常用安排，绝不沿用其刷花开关或编队预设。
+            values = {"sakura_before_dispatch": False}
+            if goal_budget:
+                flower["outlook"] = koban_outlook.forecast(
+                    telemetry.get_telemetry_store(), flower, goal_budget, set(reservations) | set(skip), time.time())
+                departures = (flower["outlook"] or {}).get("departures", {})
+                for team, code in departures.items():
+                    values[f"enabled_{team}"] = True
+                    values[f"map_{team}"] = code
+                values["koban_goal"] = goal_budget
+            if not goal_budget or not flower.get("outlook"):
+                warnings.append("暂时算不出秘宝预算，本次远征只收奖励。")
         for team in range(2, 6):
+            if koban and team in skip:
+                dispatch_choices.append(dict(team=team, reason=""))
+                continue
             if values.get(f"enabled_{team}") not in (True, "true"):
                 continue
             reason = ("自动排班负责" if team in managed else
                       "留给" + "、".join(reservations[team]) if team in reservations else "")
-            dispatch_choices.append(dict(team=team, reason=reason))
+            dispatch_choices.append(dict(team=team, reason=values[f"map_{team}"] if koban else reason))
         for team in set(reservations) | managed | set(skip):
             values[f"enabled_{team}"] = False
         routes = expedition_routes(values, scheduler.find_map, set())
         details["expedition"].append("收取归来奖励")
+        if koban:
+            details["expedition"].append("小判远征只派首趟，收取后按缺口减派，不刷花、不换队" if routes
+                                         else "本次不加派小判远征")
         for route in routes:
             if route.get("formation_id"):
                 route_team, formation, error = _resolve_team({"team_no": "preset:" + route["formation_id"]})
                 if error or route_team != route["team_no"]:
                     raise ValueError(error or "远征预设的目标部队已变化，请检查常用安排")
                 identities.append(formation)
-            details["expedition"].append(f"部队{route['team_no']} · {route['map_name']}" +
+            label = (route["map_code"] + " " if koban else "") + route["map_name"]
+            details["expedition"].append(f"部队{route['team_no']} · {label}" +
                                           (" · 使用预设编队" if route.get("formation_id") else ""))
         plan.append({"type": "expedition", "params": values})
     if practice_slots:
@@ -319,20 +349,12 @@ def build(options, *, approved=None):
         reserved = _reserved(plan + battles[1:], False)
         y["delegate_reserved"] = sorted(reserved - {0})
         details["daily"].insert(len(chores) + 1, "原队受阻时自动借队，临时换人后归还")
-    if flower and flower["cost"] is not None:
-        from . import koban_outlook
-        reserve_cash = options.get("reserveCash", 1_000_000)
-        team, preset_team, _ = _resolve_team(saved.get("hanafuda", {}), 3)
+    if not koban and flower and goal_budget:
         busy = set(reservations) | {r["team_no"] for r in routes}
         if "expedition" in goals:
             busy.update(skip)
-        if type(reserve_cash) is int and 0 <= reserve_cash <= 100_000_000:
-            now = time.time()
-            store = telemetry.get_telemetry_store()
-            flower["outlook"] = koban_outlook.compare(
-                store.client_item_inventory(now),
-                flower["cost"], flower["days"], reserve_cash, team, preset_team, busy,
-                max(0, (hanafuda_goal.window(card)[1].timestamp() - now) / 3600), now=now, store=store)
+        flower["outlook"] = koban_outlook.forecast(
+            telemetry.get_telemetry_store(), flower, goal_budget, busy, time.time())
     plan.extend(chores + battles)
     if goals:
         plan.append({"type": "task_rewards", "params": {}})

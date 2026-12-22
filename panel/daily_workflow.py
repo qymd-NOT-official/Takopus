@@ -106,6 +106,9 @@ def install_daily_template(workflow, scripts, *, _load_settings, config, daily_s
 
     def daily_expedition(agent, params, config_path):
         routes = plan_inputs({"expedition": params})[4]
+        if "koban_goal" in params:
+            from .koban_outlook import dispatch_stream
+            return (yield from dispatch_stream(agent, routes, params["koban_goal"]))
         return (yield from agent._daily_expedition_step(routes))  # Verdict 接力
 
     def daily_snapshot(agent, params, config_path):

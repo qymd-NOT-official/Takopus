@@ -1,4 +1,4 @@
-"""小判目标的纸面比较。优先留箱，远征和开箱建议，不写入委托。"""
+"""秘宝小判预算。仅按本次委托派首趟，开箱始终只给建议。"""
 from datetime import datetime
 from itertools import groupby, product
 from math import ceil
@@ -112,7 +112,7 @@ def today_income(store, now, observed):
     return f"今日远征已确认收入 {total:,} 小判。{note}"
 
 
-def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, *, now=None, store=None):
+def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, *, now=None, store=None, events=()):
     stock = ((inventory.get("resources") or {}).get("小判") or {}).get("count")
     boxes = inventory.get("koban_boxes") or {}
     boxed = inventory.get("koban_reserve")
@@ -140,6 +140,8 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
     if gap and reserve:
         cash.append(f"想保留 {reserve:,} 现钱，还要补 {gap:,}，按活动天数日均 {ceil(gap/max(1, days)):,}。")
     state = game_sword_archive.read_archive(None) or {}
+    if events:
+        state = game_sword_archive.update_archive(events, state) or state
     activity = members(state, activity_team) if activity_team and not preset else []
     tired = sum(0 <= m["fatigue"] < 20 for m in activity)
     warning = ""
@@ -149,15 +151,17 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
         warning = "花牌使用预设编队，请在开场前核对实际气力。"
     lines = []
     income = 0
+    departures = {}
     if gap and activity_team:
-        auto = scheduler.load_config().get("automation", {})
+        schedule = scheduler.load_config()
+        auto = schedule.get("automation", {})
         teams = auto.get("teams") or [2, 3, 4]
         maps = expedition_planner.load_maps()
-        used = set(busy) | {activity_team}
+        used = set(busy) | {activity_team} | scheduler.managed_teams(schedule)
         lanes = {}
         daily = 0
         if auto.get("enabled"):
-            lines.append("独立排班已开启，以下为模板对照，不能与原排班收益相加。")
+            lines.append("已留出独立排班负责的队伍。")
         for team, lane in zip(teams, scheduler.PRESETS["小判"]):
             if team in used or team not in range(2, 6):
                 continue
@@ -176,10 +180,10 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
         if daily:
             rounds, picks, income = project(lanes, maps, gap, hours)
             lines.append(f"每轮 {daily:,} 小判。按现在起每天一轮、全程大成功试算，未扣等待和刷花时间。")
+            departures = {team: lane[0] for team, lane in (lanes if rounds else picks).items()}
             if now is not None:
                 upcoming = []
-                for team, lane in (lanes if rounds else picks).items():
-                    code = lane[0]
+                for team, code in departures.items():
                     end = datetime.fromtimestamp(now + maps[code]["duration_min"] * 60, advisor._TZ)
                     upcoming.append(f"部队{team} {code} 约 {end:%m/%d %H:%M} 回来")
                 if upcoming:
@@ -208,4 +212,42 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
             fallback = "票费可能不够，开箱前请核对实际缺口和库存。"
     elif income < gap:
         lines.append("票费预计够付，可以暂时低于保留目标，箱子先留着。")
-    return dict(cash=cash, routes=lines, warning=warning, fallback=fallback)
+    return dict(cash=cash, routes=lines, warning=warning, fallback=fallback, departures=departures)
+
+
+def forecast(store, flower, goal, busy, now, events=()):
+    if not flower or flower["cost"] is None or now >= goal["end"]:
+        return None
+    inventory = store.client_item_inventory(now)
+    if events:
+        from touken import game_state
+        cash = game_state.resource_facts(events).get("小判")
+        previous = (inventory.get("resources") or {}).get("小判") or {}
+        if cash and previous.get("observed_at", 0) <= cash["observed_at"] <= now:
+            inventory = {**inventory, "resources": {"小判": cash}}
+    return compare(inventory, flower["cost"], flower["days"],
+                   goal["reserve"], goal["team"], goal["preset"], busy,
+                   (goal["end"] - now) / 3600, now=now, store=store, events=events)
+
+
+def dispatch_stream(agent, routes, goal):
+    """收取后重新算，只能从已核对的队伍、地图中减项。"""
+    import time
+    from touken import game_state, telemetry
+    from touken.runtime_paths import STATUS_DIR
+    from . import hanafuda_goal
+
+    def recheck():
+        events = game_state.available_events(getattr(agent, "device", None))
+        now = time.time()
+        card = advisor.load_event_cards(STATUS_DIR).get("秘宝之里")
+        if not card or hanafuda_goal.window(card)[1].timestamp() != goal["end"] or now >= goal["end"]:
+            return []
+        store = telemetry.get_telemetry_store()
+        flower = hanafuda_goal.preview(store, card, now, goal["difficulty"])
+        busy = set(range(2, 6)) - {row["team_no"] for row in routes}
+        result = forecast(store, flower, goal, busy, now, events)
+        allowed = result["departures"] if result else {}
+        return [r for r in routes if allowed.get(r["team_no"]) == r["map_code"]]
+
+    return (yield from agent._daily_expedition_step(routes, recheck=recheck))
