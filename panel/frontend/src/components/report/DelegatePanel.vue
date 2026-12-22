@@ -258,9 +258,13 @@ async function start() {
         <template v-if="flower.outlook">
           <small v-for="line in flower.outlook.cash" :key="line">{{ line }}</small>
           <div v-if="flower.outlook.routes.length" class="route">
-            <b>如果保留原有箱子，靠远征补</b>
+            <b>先靠远征补小判</b>
             <small v-for="line in flower.outlook.routes" :key="line">{{ line }}</small>
           </div>
+          <details v-if="flower.outlook.fallback">
+            <summary>预计票费仍不够，查看备选办法</summary>
+            <small>{{ flower.outlook.fallback }}</small>
+          </details>
         </template>
         <small v-else>需要有效目标、小判库存和票费估值才能试算。</small>
       </details>

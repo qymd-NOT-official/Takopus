@@ -1,5 +1,5 @@
-"""小判目标的纸面比较。开箱和小判排班互为备选，不写入委托。"""
-from itertools import groupby
+"""小判目标的纸面比较。优先留箱，远征和开箱建议，不写入委托。"""
+from itertools import groupby, product
 from math import ceil
 
 from touken import expedition_planner, game_sword_archive, sword_db, youzu_log
@@ -53,6 +53,39 @@ def members(state, team):
     return rows
 
 
+def steps(lane):
+    groups = [(code, len(list(group))) for code, group in groupby(lane)]
+    return " → ".join(f"{code}×{n}" if n > 1 else code for code, n in groups)
+
+
+def project(lanes, maps, gap, hours):
+    """每天同一时刻起跑。最后一天只取各队路线前缀，优先少跑，再比回程时间。"""
+    daily = sum(maps[c]["小判"] for lane in lanes.values() for c in lane)
+    if not daily or gap <= 0 or hours <= 0:
+        return 0, {}, 0
+    rounds = min((gap - 1) // daily, ceil(hours / 24) - 1)
+    remaining = gap - rounds * daily
+    options = []
+    for lane in lanes.values():
+        choices = [(0, 0, 0)]
+        minutes = income = 0
+        for n, code in enumerate(lane, 1):
+            minutes += maps[code]["duration_min"]
+            if minutes >= (hours - rounds * 24) * 60:
+                break
+            income += maps[code]["小判"]
+            choices.append((n, minutes, income))
+        options.append(choices)
+
+    def rank(combo):
+        trips, times, values = zip(*combo)
+        return max(0, remaining - sum(values)), sum(trips), max(times), sum(values)
+
+    last = min(product(*options), key=rank)
+    picks = {team: lanes[team][:n] for team, (n, _, _) in zip(lanes, last) if n}
+    return rounds, picks, rounds * daily + sum(value for _, _, value in last)
+
+
 def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours):
     stock = ((inventory.get("resources") or {}).get("小判") or {}).get("count")
     boxes = inventory.get("koban_boxes") or {}
@@ -61,19 +94,18 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours):
         return None
     balance = stock - cost
     gap = max(0, reserve - balance)
-    cash = [f"按上次同步，现钱 {stock:,}，扣票费后预计余 {balance:,}。"]
+    cash = [f"上次同步有现钱 {stock:,}，预计票费 {cost:,}。"]
+    if balance >= 0:
+        cash.append(f"现钱够付，箱子先不动。扣完票费预计余 {balance:,}。")
+    else:
+        cash.append(f"票费还差 {-balance:,}，先靠远征补，补票前看实际到账。")
     if boxed is not None:
-        cash.append(f"未开箱另有 {boxed:,}，合计预计余 {balance + boxed:,}。")
+        cash.append(f"未开箱另有 {boxed:,}。" + (
+            f"连箱算预计余 {balance + boxed:,}。" if balance + boxed >= 0 else ""))
     else:
         cash.append("小判箱记录不全，暂不计入。")
-    if gap:
-        cash.append(f"离现钱目标差 {gap:,}，活动期每天平均补 {ceil(gap/days):,}。")
-        combination = boxes_for(gap, boxes)
-        if combination:
-            amount, label = combination
-            cash.append(f"只靠库存补齐可开{label}，共 {amount:,}，预计余 {balance + amount:,}。")
-        elif boxed is not None:
-            cash.append(f"全开仍差 {max(0, gap-boxed):,}。")
+    if gap and reserve:
+        cash.append(f"想保留 {reserve:,} 现钱，还要补 {gap:,}，按活动天数日均 {ceil(gap/max(1, days)):,}。")
     state = game_sword_archive.read_archive(None) or {}
     activity = members(state, activity_team) if activity_team and not preset else []
     tired = sum(0 <= m["fatigue"] < 20 for m in activity)
@@ -83,12 +115,14 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours):
     elif preset:
         warning = "花牌使用预设编队，请在开场前核对实际气力。"
     lines = []
+    income = 0
     if gap and activity_team:
         auto = scheduler.load_config().get("automation", {})
         teams = auto.get("teams") or [2, 3, 4]
         maps = expedition_planner.load_maps()
         used = set(busy) | {activity_team}
-        daily = capacity = 0
+        lanes = {}
+        daily = 0
         if auto.get("enabled"):
             lines.append("独立排班已开启，以下为模板对照，不能与原排班收益相加。")
         for team, lane in zip(teams, scheduler.PRESETS["小判"]):
@@ -104,20 +138,31 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours):
             value = sum(maps[code]["小判"] for code in lane)
             daily += value
             minutes = sum(maps[code]["duration_min"] for code in lane)
-            groups = [(code, len(list(group))) for code, group in groupby(lane)]
-            steps = " → ".join(f"{code}×{n}" if n > 1 else code for code, n in groups)
-            lines.append(f"部队{team} · {steps} · {minutes/60:g} 小时 · {value:,} 小判")
-            # 按模板每天同一时刻开班，最后一班只计收摊前能回来的部分。
-            elapsed = 0
-            for code in lane:
-                elapsed += maps[code]["duration_min"]
-                capacity += max(0, ceil((hours*60 - elapsed) / 1440)) * maps[code]["小判"]
+            lanes[team] = lane
+            lines.append(f"部队{team} · {steps(lane)} · {minutes/60:g} 小时 · {value:,} 小判")
         if daily:
-            lines.append(f"合计每轮 {daily:,}，需 {ceil(gap/daily)} 轮。按全程大成功估算，所得箱子需另开。")
-            if gap > capacity:
-                lines.append(f"即使现在起每天一轮，收摊前预计仍差 {gap-capacity:,}。")
-            lines.append("仅按上次队伍和已知条件试算，未扣等待和刷花时间。")
+            rounds, picks, income = project(lanes, maps, gap, hours)
+            lines.append(f"每轮 {daily:,} 小判。按现在起每天一轮、全程大成功试算，未扣等待和刷花时间。")
+            if income >= gap:
+                last = "、".join(f"部队{team} 跑 {steps(lane)}" for team, lane in picks.items())
+                prefix = f"跑完 {rounds} 轮后，" if rounds else ""
+                lines.append(f"{prefix}{last} 即可。预计共收 {income:,}，扣票费后余 {balance+income:,}。")
+            else:
+                lines.append(f"收摊前预计最多收 {income:,}，离目标仍差 {gap-income:,}。")
         else:
             lines.append("上次同步没有可按整条路线估算的空闲队。")
-        lines.insert(0, f"留出花牌部队{activity_team}，按小判模板比较整轮收益。")
-    return dict(cash=cash, routes=lines, warning=warning)
+        lines.insert(0, f"留出花牌部队{activity_team}，按小判模板试算，收益到账后才算现钱。")
+    fallback = ""
+    shortage = -balance - income
+    if shortage > 0:
+        combination = boxes_for(shortage, boxes)
+        if combination:
+            amount, label = combination
+            fallback = f"若远征后票费仍差 {shortage:,}，可手动开{label}，共 {amount:,}。"
+        elif boxed is not None and boxed < shortage:
+            fallback = f"即使算上未开的箱子，票费还差 {shortage-boxed:,}。"
+        else:
+            fallback = "票费可能不够，开箱前请核对实际缺口和库存。"
+    elif income < gap:
+        lines.append("票费预计够付，可以暂时低于保留目标，箱子先留着。")
+    return dict(cash=cash, routes=lines, warning=warning, fallback=fallback)

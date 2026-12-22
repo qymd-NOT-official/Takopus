@@ -60,7 +60,7 @@ export const api = {
     flower?: {
       upcoming: boolean; period: string; target: number; current: number | null; reward: string
       steps: number[]; dailyRuns: number; lines: string[]; price: number; source: string
-      outlook?: { cash: string[]; routes: string[]; warning: string } | null
+      outlook?: { cash: string[]; routes: string[]; warning: string; fallback?: string } | null
     } | null
     trainingMaps: number[]
     guardMenu?: GuardMenu | null
