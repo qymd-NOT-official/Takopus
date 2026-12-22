@@ -58,6 +58,36 @@ const summary = computed(() => {
     d.event[0], d.training[0]].filter(Boolean)
 })
 let revision = 0
+const budget = ref<HTMLDetailsElement>()
+const staleBudget = ref(false)
+// 展开时只更新试算。核对单、授权额度和玩家正在编辑的选项仍走原来的刷新流程。
+watch(budget, (box, _, cleanup) => {
+  if (!box) return
+  let pending = false
+  const visible = () => box.open && box.isConnected && !document.hidden && box.getClientRects().length > 0
+  async function syncBudget() {
+    if (!visible() || pending || loading.value || busy.value || reviewing.value || !plan.value) return
+    const current = revision
+    pending = true
+    try {
+      const updated = await api.delegatePreview(choices)
+      if (current === revision && visible() && !reviewing.value && !busy.value) {
+        plan.value.flower = updated.flower
+        staleBudget.value = false
+      }
+    } catch {
+      if (current === revision) staleBudget.value = true
+    } finally { pending = false }
+  }
+  const timer = window.setInterval(syncBudget, 30000)
+  box.addEventListener('toggle', syncBudget)
+  document.addEventListener('visibilitychange', syncBudget)
+  cleanup(() => {
+    window.clearInterval(timer)
+    box.removeEventListener('toggle', syncBudget)
+    document.removeEventListener('visibilitychange', syncBudget)
+  })
+})
 async function refresh() {
   reviewing.value = false
   const current = ++revision
@@ -68,6 +98,7 @@ async function refresh() {
     const preview = await api.delegatePreview(choices)
     if (current === revision) {
       plan.value = preview
+      staleBudget.value = false
       if (choices.releaseBench && choices.releaseBench !== preview.releaseOption?.key) {
         choices.releaseBench = ''
         return
@@ -251,10 +282,11 @@ async function start() {
           <small>{{ choices.flowerTickets ? '用完手形后最多花 ' + (choices.flowerTickets * flower.price).toLocaleString() + ' 小判。' : '填 0 只用现有手形。' }}达到累计目标即停，补票额度只对本次委托有效。</small>
         </template>
       </div>
-      <details v-if="flower && (focus === 'event' || focus === 'expedition')" class="routes koban">
+      <details v-if="flower && (focus === 'event' || focus === 'expedition')" ref="budget" class="routes koban">
         <summary>秘宝之里 · 留多少小判？</summary>
         <label>想保留的现钱 <input v-model.number="choices.reserveCash" type="number" min="0" max="100000000" step="10000" aria-label="想保留的小判" /></label>
-        <small>只用于这次试算，不限制补票，不开箱，不改排班。</small>
+        <small>展开时每 30 秒重算，不限制补票，不开箱，不改排班。</small>
+        <small v-if="staleBudget" class="team-caution">暂时没能更新，仍显示上次试算。</small>
         <template v-if="flower.outlook">
           <small v-for="line in flower.outlook.cash" :key="line">{{ line }}</small>
           <div v-if="flower.outlook.routes.length" class="route">

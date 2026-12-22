@@ -1,8 +1,9 @@
 """小判目标的纸面比较。优先留箱，远征和开箱建议，不写入委托。"""
+from datetime import datetime
 from itertools import groupby, product
 from math import ceil
 
-from touken import expedition_planner, game_sword_archive, sword_db, youzu_log
+from touken import advisor, expedition_planner, game_sword_archive, sword_db, youzu_log
 from . import scheduler
 
 
@@ -86,7 +87,32 @@ def project(lanes, maps, gap, hours):
     return rounds, picks, rounds * daily + sum(value for _, _, value in last)
 
 
-def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours):
+def today_income(store, now, observed):
+    """只展示已确认的远征奖励，现金余额始终以库存为准。"""
+    start = advisor._next_game_day_reset(now) - 86400
+    total = latest = 0
+    before = None
+    while True:
+        rows = store.recent_events(limit=500, script="youzu_log", event_type="resource.change",
+                                   from_ts=start, to_ts=now + 1, before_id=before)
+        for row in rows:
+            p = row["payload"]
+            if (row["ts"] <= now and p.get("resource") == "小判"
+                    and p.get("source") == "youzu_log.conquest/complete"
+                    and p.get("attribution") == "confirmed" and type(p.get("delta")) is int
+                    and p["delta"] > 0):
+                total += p["delta"]
+                latest = max(latest, row["ts"])
+        if len(rows) < 500:
+            break
+        before = rows[-1]["id"]
+    if not total:
+        return ""
+    note = "有奖励晚于余额记录，等现钱同步后再扣减缺口。" if latest > (observed or 0) else "按现钱重算，不重复加。"
+    return f"今日远征已确认收入 {total:,} 小判。{note}"
+
+
+def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, *, now=None, store=None):
     stock = ((inventory.get("resources") or {}).get("小判") or {}).get("count")
     boxes = inventory.get("koban_boxes") or {}
     boxed = inventory.get("koban_reserve")
@@ -94,7 +120,12 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours):
         return None
     balance = stock - cost
     gap = max(0, reserve - balance)
-    cash = [f"上次同步有现钱 {stock:,}，预计票费 {cost:,}。"]
+    observed = inventory["resources"]["小判"].get("observed_at")
+    stamp = datetime.fromtimestamp(observed, advisor._TZ).strftime("%m/%d %H:%M") if observed else "上次同步"
+    cash = [f"{stamp} 现钱 {stock:,}，预计票费 {cost:,}。"]
+    if store is not None and now is not None:
+        if receipt := today_income(store, now, observed):
+            cash.append(receipt)
     if balance >= 0:
         cash.append(f"现钱够付，箱子先不动。扣完票费预计余 {balance:,}。")
     else:
@@ -104,6 +135,8 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours):
             f"连箱算预计余 {balance + boxed:,}。" if balance + boxed >= 0 else ""))
     else:
         cash.append("小判箱记录不全，暂不计入。")
+    if not gap:
+        cash.append("扣完票费也达到保留目标，不用再为秘宝加派远征。")
     if gap and reserve:
         cash.append(f"想保留 {reserve:,} 现钱，还要补 {gap:,}，按活动天数日均 {ceil(gap/max(1, days)):,}。")
     state = game_sword_archive.read_archive(None) or {}
@@ -143,6 +176,16 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours):
         if daily:
             rounds, picks, income = project(lanes, maps, gap, hours)
             lines.append(f"每轮 {daily:,} 小判。按现在起每天一轮、全程大成功试算，未扣等待和刷花时间。")
+            if now is not None:
+                upcoming = []
+                for team, lane in (lanes if rounds else picks).items():
+                    code = lane[0]
+                    end = datetime.fromtimestamp(now + maps[code]["duration_min"] * 60, advisor._TZ)
+                    upcoming.append(f"部队{team} {code} 约 {end:%m/%d %H:%M} 回来")
+                if upcoming:
+                    lines.insert(0, "现在出发，" + "，".join(upcoming) + "。")
+                else:
+                    lines.append("现在出发也赶不上收摊，先不加派。")
             if income >= gap:
                 last = "、".join(f"部队{team} 跑 {steps(lane)}" for team, lane in picks.items())
                 prefix = f"跑完 {rounds} 轮后，" if rounds else ""

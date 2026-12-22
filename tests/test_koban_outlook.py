@@ -67,3 +67,41 @@ def test_only_unfunded_tickets_get_a_box_fallback(monkeypatch):
     stock["koban_reserve"] = 0
     stock["koban_boxes"] = {}
     assert "票费还差 200" in plan(3)["fallback"]
+
+
+def test_replan_after_manual_return_and_ticket_change(tmp_path, monkeypatch):
+    import json
+    from datetime import datetime
+    from touken.telemetry import TelemetryStore
+
+    store = TelemetryStore(tmp_path / "ledger.db")
+    start = datetime.fromisoformat("2026-12-25T04:00:00+08:00").timestamp()
+    receipt = dict(resource="小判", delta=200, attribution="confirmed",
+                   source="youzu_log.conquest/complete")
+    with store._conn() as conn:
+        for offset, change in [(-1, {}), (0, {}), (1, {"attribution": "inferred"}),
+                               (2, {"source": "other"}), (4, {})]:
+            conn.execute("INSERT INTO events(ts, script, event_type, payload) "
+                         "VALUES (?, 'youzu_log', 'resource.change', ?)",
+                         (start + offset, json.dumps({**receipt, **change})))
+    assert k.today_income(store, start - 1, start - 1).startswith("今日远征已确认收入 200")
+    assert "400" in k.today_income(store, start + 4, start + 4)
+    monkeypatch.setattr(k.game_sword_archive, "read_archive", lambda _: {})
+    monkeypatch.setattr(k.scheduler, "load_config", lambda: {})
+    monkeypatch.setattr(k, "members", lambda *_: [
+        dict(sword_type="打刀", injury=None, level=90, fatigue=100)]*6)
+
+    def preview(cash, stamp, cost=300, hours=8):
+        stock = inventory()
+        stock["resources"]["小判"] = dict(count=cash, observed_at=stamp)
+        return k.compare(stock, cost, 1, 1000, 3, None, set(), hours,
+                         now=start + 3, store=store)
+
+    old = preview(1000, start - 1)
+    assert "晚于余额" in str(old["cash"]) and "还要补 300" in str(old["cash"])
+    assert "部队2 D4 约 12/25 10:00" in str(old["routes"])
+    new = preview(1200, start + 2)
+    assert "收入 200" in str(new["cash"]) and "还要补 100" in str(new["cash"])
+    assert "部队4 B1 约 12/25 05:30" in str(new["routes"])
+    assert "赶不上" in str(preview(1200, start + 2, hours=1)["routes"])
+    assert not preview(1200, start + 2, cost=0)["routes"]

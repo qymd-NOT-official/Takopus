@@ -327,10 +327,12 @@ def build(options, *, approved=None):
         if "expedition" in goals:
             busy.update(skip)
         if type(reserve_cash) is int and 0 <= reserve_cash <= 100_000_000:
+            now = time.time()
+            store = telemetry.get_telemetry_store()
             flower["outlook"] = koban_outlook.compare(
-                telemetry.get_telemetry_store().client_item_inventory(time.time()),
+                store.client_item_inventory(now),
                 flower["cost"], flower["days"], reserve_cash, team, preset_team, busy,
-                max(0, (hanafuda_goal.window(card)[1].timestamp() - time.time()) / 3600))
+                max(0, (hanafuda_goal.window(card)[1].timestamp() - now) / 3600), now=now, store=store)
     plan.extend(chores + battles)
     if goals:
         plan.append({"type": "task_rewards", "params": {}})
