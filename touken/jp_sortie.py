@@ -720,6 +720,8 @@ class JpSortie(jp_sally.Sally):
             self._pick_map(chapter, map_no)
             latest = self._await_party_data(party_watch, after=self._last_departure_at)
         self._check_party(party_watch, team_no, latest)
+        from .sortie_experience import jp_refresh, jp_finish
+        jp_refresh(self, latest)
         if getattr(self, 'expedition_sakura_team', None) != team_no:
             from .jp_expedition_sakura import guard_team
             guard_team(latest[1], team_no)
@@ -767,6 +769,8 @@ class JpSortie(jp_sally.Sally):
             if outcome == 'retreated_before_boss':
                 self.record_event('sortie.retreated_before_boss', server='jp',
                                   chapter=chapter, map_no=map_no, run=round_no)
+        jp_finish(self, getattr(departure, "expected_payload", {}), team_no, chapter, map_no,
+                  retreat_before_boss)
 
 
 class _CommError(Exception):

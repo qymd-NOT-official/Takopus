@@ -245,6 +245,10 @@ def build(options, *, approved=None):
             if approved is None:
                 from .training_routes import compare
                 route_advice = compare(params)
+                from touken.sortie_experience import preview
+                measured = preview(params, _bool(params.get("retreat_before_boss")))
+                if measured:
+                    details["training"].append(measured)
                 if (params["chapter"], params["map_no"]) == (8, 2):
                     warnings.append("8-2 本次不会在桥前自动撤退。想走不过桥路线，请手动操作。")
                 elif (params["chapter"], params["map_no"]) == (8, 3):

@@ -644,6 +644,12 @@ class SortieLoopMixin:
                 yield "[出阵] ⚠️ 行军监控超过安全上限，强制停，你去看看卡哪了"
                 return "✗ 行军监控超过安全上限，强制停"
 
+            if cfg_key == "sortie":
+                from ..sortie_experience import record_cn
+                note = record_cn(self, team_no, chapter, map_no, loop_started_at, retreat_before_boss)
+                if note:
+                    yield "[出阵] " + note
+
         yield f"[出阵] ✓ 全部 {max_loops} 圈跑完，部队{team_no}辛苦啦，收工！"
         return f"✓ 全部 {max_loops} 圈跑完，部队{team_no}辛苦啦，收工！"
 

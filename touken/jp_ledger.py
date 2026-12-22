@@ -193,6 +193,9 @@ class JpLedgerSession:
                 _record(self.store, ts, "home.observed", observation, self.script)
 
         path = jp_import.endpoint_path(tx.path or tx.url)
+        if path in ("/sally", "/conquest", "/party/list") and payload.get("party") and payload.get("sword"):
+            from .sortie_experience import settle_jp
+            settle_jp(self.store, ts, payload)
         roster = jp_import.sword_roster(payload)
         # 已核对的所持列表决定成员；其他画面的读数只更新单振状态。
         roster_scope = "full" if path == "/party/list" else "partial"
