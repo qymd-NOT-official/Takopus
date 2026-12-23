@@ -142,17 +142,17 @@ class DailyMixin:
         #   顶栏五资源靠各循环的 quick_peek 顺路更新，不再专程跑腿）
         steps = [
             ("签到", lambda: self.signin_stream()),
-            ("万屋", lambda: self.claim_free_gift_stream()),
+            ("万屋", lambda: self._daily_free_gift_step()),
             ("演练", lambda: self._daily_practice_step(
                 plan.get("practice", {}))),
             ("远征", lambda: self._daily_expedition_step(
                 expedition_override,
                 fallback_redispatch=plan.get("expedition_redispatch", "same"))),
             ("内番", lambda: self.naihanka_stream()),
-            ("锻刀", lambda: self.forge_stream(
+            ("锻刀", lambda: self._daily_forge_step(
                 times=plan.get("forge_times", 3), recipe=forge_recipe)),
             ("刀解", lambda: self._dismantle_step()),
-            ("合成", lambda: self.synthesize_stream()),
+            ("合成", lambda: self._daily_synthesize_step()),
             ("手入", lambda: self._daily_repair_step()),
             ("炼糖", lambda: self._daily_sugar_step()),
             ("任务奖励", lambda: self.claim_task_rewards_stream()),
@@ -388,6 +388,42 @@ class DailyMixin:
             yield "[日课] ✓ 游戏记录显示今天已经刀解过了（你自己动手的？），这步跳过"
             return Verdict(True)
         return (yield from self.dismantle_stream(max_dismantle=1))
+
+    def _daily_free_gift_step(self):
+        """日课的万屋步：玩家手动领过暖心礼包（/shop/buy shop_id==1 成功）
+        就跳过；读不到记录维持旧行为照常去领。"""
+        from .chore_facts import free_gift_claimed_today
+        claimed = free_gift_claimed_today(getattr(self, "device", None))
+        if claimed:
+            yield "[日课] ✓ 游戏记录显示今天已经领过暖心礼包了（你自己动手的？），这步跳过"
+            return Verdict(True, "✓ 今日已领过暖心礼包，跳过")
+        return (yield from self.claim_free_gift_stream())
+
+    def _daily_synthesize_step(self):
+        """日课的合成步：玩家手动合成过就跳过——合成要消耗白名单素材刀，
+        重复喂是真实损失，与刀解步同款保护。读不到记录维持旧行为。"""
+        from .chore_facts import synthesize_done_today
+        done = synthesize_done_today(getattr(self, "device", None))
+        if done:
+            yield "[日课] ✓ 游戏记录显示今天已经合成过了（你自己动手的？），这步跳过"
+            return Verdict(True, "✓ 今日已合成过，跳过")
+        return (yield from self.synthesize_stream())
+
+    def _daily_forge_step(self, times, recipe):
+        """日课的锻刀步：玩家手动点过火的次数从本次计划里扣掉——
+        游戏内日课按点火次数计，玩家锻过的部分不重复烧资源。
+        加速完成与收旧炉不算点火；读不到记录按计划全锻。"""
+        from .chore_facts import today_forge_count
+        done = today_forge_count(getattr(self, "device", None))
+        if done is None:
+            pass
+        elif done >= times:
+            yield f"[日课] ✓ 游戏记录显示今天已锻刀 {done} 次（含你自己动手的），达标跳过"
+            return Verdict(True, f"✓ 今日已锻刀 {done} 次，跳过")
+        elif done:
+            yield f"[日课] 今天已锻刀 {done} 次（含你自己动手的），只补 {times - done} 次"
+            times = times - done
+        return (yield from self.forge_stream(times=times, recipe=recipe))
 
     def _daily_repair_step(self):
         """日课的手入步：出阵打完的伤刀当天顺手修一遍。
