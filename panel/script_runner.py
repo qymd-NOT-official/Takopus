@@ -46,6 +46,7 @@ EXIT_FLOW_ABORTED = 42
 EXIT_ENGINE_DEAD = 43
 EXIT_WORKFLOW_BREAKPOINT = 45
 EXIT_PARTIAL = 46
+EXIT_NODE_FAILED = 47  # 流程自报失败（Verdict(False)/False）——不许记成「完成」
 
 
 def register_script(name: str, label: str, desc: str,
@@ -367,6 +368,8 @@ class ScriptRunner:
                      "建议重启模拟器后再跑")
         elif rc == EXIT_WORKFLOW_BREAKPOINT:
             final = f"[脚本] 任务流翻车停住，断点已记录，修好现场后可在今日日程续跑 — run {run_id}"
+        elif rc == EXIT_NODE_FAILED:
+            final = f"[脚本] 流程自报未跑完，请查看成绩单 — run {run_id}"
         else:
             final = f"[脚本] 工人进程异常退出（代码 {rc}）— run {run_id}"
         status = ("stopped" if stop_reason == "user" else

@@ -41,6 +41,76 @@ class WorkflowRunStatusTests(unittest.TestCase):
         finish.assert_called_once_with("test-recovery", "failed")
         self.assertIn("已安全停止且未计作完成", store.append.call_args.args[2])
 
+    def _run_worker(self, name, fn):
+        """在本进程里过一遍 worker.main()，返回 (退出码, 输出)。"""
+        import io
+        from panel import worker, script_runner
+
+        output = io.StringIO()
+        with patch.object(worker, "_rescue_stdout"), \
+             patch("sys.argv", ["worker", name, "fake.json"]), \
+             patch.dict(script_runner._SCRIPTS, {name: {"label": "测试", "fn": fn}}), \
+             patch("sys.stdout", output):
+            try:
+                worker.main()
+            except SystemExit as stopped:
+                return stopped.code, output.getvalue()
+        return 0, output.getvalue()
+
+    def _pump_result(self, name, output, rc):
+        from panel import script_runner
+        import io
+
+        self.proc.stdout = io.StringIO(output)
+        self.proc.wait.return_value = rc
+        store = Mock()
+        with patch.object(script_runner, "get_store", return_value=store), \
+             patch.object(self.runner, "_emit"), \
+             patch("panel.workflow_waits.finish") as finish, \
+             patch("sys.stdout", io.StringIO()):
+            self.runner._pump(self.proc, name, "sortie")
+        return finish, store
+
+    def test_verdict_failure_reaches_panel_as_failed_run(self):
+        from panel import script_runner
+        from touken.flows.report_judge import Verdict
+
+        def failed_script(config_path, params):
+            yield "干了点活"
+            return Verdict(False, "✗ 没干成")
+
+        rc, output = self._run_worker("test_verdict_fail", failed_script)
+        self.assertEqual(rc, script_runner.EXIT_NODE_FAILED)
+        self.assertIn("流程自报失败：✗ 没干成", output)
+
+        finish, store = self._pump_result("test-verdict", output, rc)
+        finish.assert_called_once_with("test-verdict", "failed")
+        self.assertIn("流程自报未跑完", store.append.call_args.args[2])
+
+    def test_plain_false_return_also_fails_the_run(self):
+        from panel import script_runner
+
+        def false_script(config_path, params):
+            yield "干了点活"
+            return False
+
+        rc, output = self._run_worker("test_false_return", false_script)
+        self.assertEqual(rc, script_runner.EXIT_NODE_FAILED)
+        self.assertIn("流程自报未跑完", output)
+
+    def test_green_verdict_and_none_still_exit_zero(self):
+        from touken.flows.report_judge import Verdict
+
+        def green_script(config_path, params):
+            yield "干完了"
+            return Verdict(True, "✓ 干完了")
+
+        def silent_script(config_path, params):
+            yield "干完了"
+
+        self.assertEqual(self._run_worker("test_green", green_script)[0], 0)
+        self.assertEqual(self._run_worker("test_silent", silent_script)[0], 0)
+
     def setUp(self):
         self.runner = ScriptRunner()
         self.proc = Mock()

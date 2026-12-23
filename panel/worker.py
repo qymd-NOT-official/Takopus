@@ -67,8 +67,9 @@ def main():
     # 注意：_SCRIPTS 是 panel.script_runner 的模块级字典，server 只是往里注册，
     # 所以要从 script_runner 拿，不能 from .server import _SCRIPTS（会 ImportError）
     from . import server as _server  # noqa: F401
-    from .script_runner import _SCRIPTS, EXIT_PARTIAL
+    from .script_runner import _SCRIPTS, EXIT_PARTIAL, EXIT_NODE_FAILED
     from touken.flow_control import FlowAborted
+    from touken.flows.report_judge import Verdict
     from .workflow import WorkflowPaused, WorkflowFailed, WorkflowPartial
     info = _SCRIPTS.get(script_name)
     if not info:
@@ -77,7 +78,14 @@ def main():
 
     print(f"[工人] 上岗：{info['label']}（pid {os.getpid()}）", flush=True)
     try:
-        for msg in info["fn"](config_path, params):
+        runner = info["fn"](config_path, params)
+        result = None
+        while True:
+            try:
+                msg = next(runner)
+            except StopIteration as stop:
+                result = stop.value
+                break
             print(msg, flush=True)
     except WorkflowPartial as exc:
         print(f"[委托] 部分完成，未完成项目：{exc}", flush=True)
@@ -105,6 +113,13 @@ def main():
         print(f"[工人] 脚本崩了: {exc}", flush=True)
         traceback.print_exc()
         sys.exit(1)
+    # 治本：流程自报失败就不许以退出码 0 收工，否则面板把翻车记成「完成」
+    if isinstance(result, Verdict) and not result.ok:
+        print(f"[工人] 流程自报失败：{result.status or '未给原因'}", flush=True)
+        sys.exit(EXIT_NODE_FAILED)
+    if result is False:
+        print("[工人] 流程自报未跑完（返回 False）", flush=True)
+        sys.exit(EXIT_NODE_FAILED)
 
 
 if __name__ == "__main__":
