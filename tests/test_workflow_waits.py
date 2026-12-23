@@ -442,10 +442,12 @@ def test_koban_manual_replacement_cancel_and_expiry(monkeypatch):
     assert waits.cancel(root)
     assert not waits.park("child", "qa", params, now, resume, "委托")
     assert waits.park("expired", "qa", {}, now, resume, "委托")
+    from panel import scheduler
+    monkeypatch.setattr(scheduler, "has_pending_dispatch", lambda *_: False)
     runner = Mock(is_running=False)
     waits.resume_due(now+3600, runner)
-    runner.start.assert_not_called()
-    assert not waits.public_records()
+    runner.start.assert_called_once()
+    assert waits.load()["expired"]["status"] == "launching"
 
 
 def test_partial_rewards_preserve_koban_wait_and_report(monkeypatch, tmp_path):

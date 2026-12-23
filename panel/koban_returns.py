@@ -10,8 +10,12 @@ ID = "builtin-koban-return"
 NAME = "秘宝小判远征"
 
 
+class _PlayerHeld(Exception):
+    pass
+
+
 def departures(routes, before, counts, end):
-    """记录由共用派遣流程确认并写入。旧记录或同队另一次派遣不算。"""
+    """记录由共用派遣流程确认并写入。旧记录或同队另一次派遣不算；过线末趟仍收录只收。"""
     records = scheduler.expedition_records()
     pending = []
     for route in routes:
@@ -26,14 +30,14 @@ def departures(routes, before, counts, end):
         except (ValueError, KeyError, TypeError, OverflowError):
             continue
         due = started + minutes * 60 + 5
-        if minutes > 0 and due < end:
+        if minutes > 0:
             pending.append(dict(team=team, code=route["map_code"], stamp=stamp,
-                                due=due, left=counts[team]))
+                                due=due, left=0 if due >= end else counts[team]))
     return pending
 
 
 def wait(goal, pending, *, partial=None):
-    if not pending or time.time() >= goal["end"]:
+    if not pending:
         return
     wake = min(r["due"] for r in pending)
     label = time.strftime("%m/%d %H:%M", time.localtime(wake))
@@ -51,8 +55,7 @@ def resume(config_path, params, make_agent):
     now = time.time()
     goal = state["goal"]
     if now >= goal["end"]:
-        yield "[小判远征] 秘宝已结束，不再自动收派"
-        return
+        yield "[小判远征] 秘宝已结束，只收取已派出的归来奖励，不再续派"
     records = scheduler.expedition_records()
     ready, later = [], []
     for item in state["pending"]:
@@ -76,14 +79,29 @@ def resume(config_path, params, make_agent):
     counts = {}
     for item in ready:
         team = item["team"]
-        if item["left"] > 0:
+        if item["left"] > 0 and now < goal["end"]:
             values[f"enabled_{team}"] = True
             values[f"map_{team}"] = item["code"]
             counts[team] = item["left"] - 1
-    owned = scheduler.managed_teams() | workflow_waits.waiting_teams()
+    reserved = {t for t in goal.get("reservations", ()) if type(t) is int}
+    owned = scheduler.managed_teams() | workflow_waits.waiting_teams() | reserved
     routes = expedition_routes(values, scheduler.find_map, owned)
     # 末趟也走同一收取流程。复算可以少派，不能增加队伍、更改地图。
-    result = yield from dispatch_stream(agent, routes, goal, returning=True)
+    original_collect = agent.collect_expedition_stream
+
+    def guarded_collect(*args, **kwargs):
+        if player_control.held():
+            raise _PlayerHeld
+        yield from original_collect(*args, **kwargs)
+
+    agent.collect_expedition_stream = guarded_collect
+    try:
+        result = yield from dispatch_stream(agent, routes, goal, returning=True)
+    except _PlayerHeld:
+        yield from wait(goal, ready + later)
+        return
+    finally:
+        agent.collect_expedition_stream = original_collect
     if not result.ok:
         raise FlowAborted("小判远征未完成，停止续派")
     later.extend(departures(routes, records, counts, goal["end"]))

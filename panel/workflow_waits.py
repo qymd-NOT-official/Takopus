@@ -175,13 +175,11 @@ def resume_due(now, runner, path=None):
                 continue
             resume = record["params"].get("workflow_resume", {})
             if resume.get("reason") in ("expedition", "koban"):
-                deadline = (resume["goal"]["end"] if resume["reason"] == "koban"
-                            else record["params"].get("scheduled_deadline"))
+                # 小判过线后仍可能挂着已派出的归来计时，只收不派由 koban_returns.resume 收口。
+                deadline = (record["params"].get("scheduled_deadline")
+                            if resume["reason"] == "expedition" else None)
                 if deadline is not None and now >= deadline:
-                    if resume["reason"] == "koban":
-                        record.update(status="completed", reason="秘宝已结束，不再自动收派")
-                    else:
-                        record.update(status="interrupted", reason="本日安排或活动已结束，剩余圈数未补跑")
+                    record.update(status="interrupted", reason="本日安排或活动已结束，剩余圈数未补跑")
                     _save(runs, path)
                     continue
                 from .scheduler import load_config, has_pending_dispatch

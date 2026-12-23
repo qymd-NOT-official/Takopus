@@ -303,6 +303,7 @@ def build(options, *, approved=None, completed_expedition=None):
             # 本次替代常用安排，绝不沿用其刷花开关或编队预设。
             values = {"sakura_before_dispatch": False}
             if goal_budget:
+                goal_budget["reservations"] = sorted(reservations)
                 flower["outlook"] = koban_outlook.forecast(
                     telemetry.get_telemetry_store(), flower, goal_budget, set(reservations) | set(skip), time.time())
                 departures = (flower["outlook"] or {}).get("departures", {})
