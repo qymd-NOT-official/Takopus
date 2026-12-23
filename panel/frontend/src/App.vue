@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { applyCompanion } from './companion'
 import { applyScenery } from './scenery'
+import { matchResult, type DelegateResult } from './components/report/delegation/resultModel'
 import { activityTitle } from './components/report/reportModel'
 import { provide, computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from './api'
@@ -127,7 +128,9 @@ function openWorkshop() {
 }
 function openWorkshopTab(value: WorkshopTab) { tab.value = value }
 const ledgerMode = ref(false)
-provide('delegation', { enabled: computed(() => !jpMode && !ledgerMode.value),
+const submitted = ref('')
+const delegationResult = ref<DelegateResult | null>(null)
+provide('delegation', { submitted, lastResult: delegationResult, enabled: computed(() => !jpMode && !ledgerMode.value),
   control, changingControl, running, handover, pollStatus })
 const reportEntry = ref<'report' | 'records'>('report')
 const launcherAvailable = ref(false)
@@ -525,6 +528,9 @@ async function pollStatus() {
     failedPolls = 0
     connectionLost.value = false
     const result = state.last_result
+    if (!jpMode && !state.running && result?.run_id === submitted.value) {
+      delegationResult.value = matchResult(submitted.value, result, dashboard?.latest_report, delegationResult.value)
+    }
     if (!state.running && result && lastResultId !== undefined && result.run_id !== lastResultId) {
       window.clearTimeout(resultTimer)
       stageResult.value = result.status === 'completed' ? 'done'

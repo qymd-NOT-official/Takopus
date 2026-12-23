@@ -1,0 +1,76 @@
+<script setup lang="ts">
+import { useDelegate, names } from './useDelegate'
+import TrainingOptions from './TrainingOptions.vue'
+import EventOptions from './EventOptions.vue'
+import ExpeditionOptions from './ExpeditionOptions.vue'
+const { focus, choices, selected, plan, busy, advice, actions, editing } = useDelegate()
+</script>
+
+<template>
+  <section class="sheet main-plan" aria-label="调整安排">
+    <div class="heading">
+      <button @click="editing = false">‹ 总览</button>
+      <h3>{{ names[focus] }}</h3>
+      <button v-if="!selected" :disabled="busy" @click="choices.goals.push(focus)">加入委托</button>
+      <button v-else :disabled="busy" @click="choices.goals = [focus]">只做{{ names[focus] }}</button>
+    </div>
+    <p v-if="focus === 'daily'">沿用日课的名单和配方。异去今天补到 3 次，{{ plan?.canTotal ? '百鬼补到 6 次，和活动目标合并。' : '其他适配活动最多安排 6 次。' }}</p>
+    <label v-if="focus === 'daily' && selected">本次演练
+      <select v-model="choices.autoPractice" class="team">
+        <option :value="false">沿用日课安排</option>
+        <option :value="true">按对手选队</option>
+        <option value="matchup">按对手选队和阵形</option>
+      </select>
+    </label>
+    <label v-if="focus === 'daily' && selected">本次异去
+      <select v-model="choices.yosariTeam" class="team">
+        <option :value="null">优先原队</option>
+        <option v-for="n in 5" :key="n" :value="n">部队{{ n }}</option>
+      </select>
+    </label>
+    <p v-if="focus === 'daily' && selected && choices.autoPractice">
+      只用二至五队里待命的现成队，避开远征排班，不换人、不套预设。没有合适的队就跳过。
+      <template v-if="choices.autoPractice === 'matchup'">三盾极太迎战极短用横队阵，极短抢先用逆行阵，其他情况沿用日课阵形。</template>
+    </p>
+    <EventOptions v-if="focus === 'event' || focus === 'expedition' || (focus === 'daily' && plan?.osaka)" />
+    <TrainingOptions v-if="focus === 'training'" />
+    <ExpeditionOptions v-if="focus === 'expedition'" />
+    <small v-if="selected && focus === 'daily' && plan?.choreNotes?.length" class="chore-hint">记录不全时，锻刀、刀解和合成先看游戏日常任务，仍无法确认就跳过。出阵圈数不明时只用现有免费票，可能超过今日目标。</small>
+    <ol v-if="selected && plan && actions.length">
+      <li v-for="(line, index) in actions" :key="index">
+        {{ line }}
+        <small v-if="focus === 'daily' && plan.choreNotes?.[index]">{{ plan.choreNotes[index] }}</small>
+      </li>
+    </ol>
+    <div v-if="selected && advice.length" class="note">
+      <b>供你参考 · 不会照建议自动调队</b>
+      <div v-for="line in advice" :key="line">{{ line }}</div>
+    </div>
+    <p v-if="!selected">尚未加入本次委托。</p>
+    <details v-if="focus === 'training' && selected && plan?.details.equipment?.length" class="gear">
+      <summary>查看每振刀装和马匹</summary>
+      <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
+    </details>
+    <div v-if="selected && plan?.details.event.length && focus === 'daily'">{{ plan.details.event[0] }}</div>
+    <p v-if="!choices.flowerTickets && !plan?.osaka && (focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。活动按玩法设置出阵，不执行日课里的自动编队。</p>
+    <button class="back" @click="editing = false">回到总览</button>
+  </section>
+</template>
+
+<style scoped>
+.heading { display:flex; align-items:center; gap:14px }
+.heading small { background:#e9f1df; padding:2px 8px; border-radius:5px }
+.heading button:last-child { margin-left:auto }
+.main-plan p { margin:6px 0 14px; color:#486454 }
+.main-plan ol { display:grid; grid-template-columns:repeat(auto-fit,minmax(205px,1fr)); gap:0 20px; padding:0; list-style:none; counter-reset:step }
+.main-plan li { padding:10px 0; border-bottom:1px solid #dee6d9; counter-increment:step; font-weight:600 }
+.main-plan li::before { content:counter(step,decimal-leading-zero); margin-right:12px; color:#78927c; font:13px monospace }
+.main-plan li small { margin-left:28px }
+.main-plan .chore-hint { margin:8px 0; color:#825126 }
+.gear { font-size:14px; line-height:1.6; overflow-wrap:anywhere }
+.gear summary { cursor:pointer; font-weight:700; padding:8px 0 }
+.gear div { padding:6px 0; border-top:1px solid #dee6d9 }
+.heading { flex-wrap:wrap; margin-bottom:12px }
+.back { margin-top:16px }
+
+</style>
