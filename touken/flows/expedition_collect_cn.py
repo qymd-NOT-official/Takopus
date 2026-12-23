@@ -37,6 +37,7 @@ class CnExpeditionCollectViewMixin:
 
     def _collect_trigger_return_animation(self):
         """远征界面 → 回本丸，强制换场景勾出归来动画；到位返回 True。"""
+        self._settlement_seen_in_navigation = False
         yield "[收菜] 🧺 先绕去远征界面再回本丸，勾一下归来动画..."
         for nav_msg in self.navigate_to_stream("远征"):
             yield nav_msg
@@ -130,6 +131,9 @@ class CnExpeditionCollectViewMixin:
 
         if record:
             self._record_visual_settlement(obs, sequence)
+            if via == "open_menu":
+                # 回城时已结算，打开目录又翻过了结果页。只修正本轮提示，不重复记账或派遣。
+                self._settlement_seen_in_navigation = True
         if fingerprint and seen is not None:
             seen.append(fingerprint)
         return obs

@@ -128,6 +128,9 @@ class ExpeditionCollectMixin:
 
         if collected > 0:
             yield f"[收菜] ✅ 收了 {collected} 份远征奖励"
+        elif getattr(self, "_settlement_seen_in_navigation", False) is True:
+            yield "[收菜] ✓ 导航时已处理远征结算，没有其他待收奖励"
+            return True
         else:
             yield "[收菜] ✓ 没有远征回来，本丸风平浪静～"
             return True

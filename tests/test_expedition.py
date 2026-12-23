@@ -864,6 +864,33 @@ class _OpenMenuFlow(NavigationMixin, ExpeditionMixin):
 
 
 class OpenMenuSettlementTests(unittest.TestCase):
+    def test_return_already_settled_before_collection_is_not_reported_empty(self):
+        device = _OpenMenuMaa(_bright_frame(), _settle_texts(
+            result_tokens=[("大成功", Point(700, 60))]))
+        flow = _OpenMenuFlow(device)
+        receipt = {"payload": {"receipt_key": "before", "team_no": 2, "map_code": "A1"}}
+
+        def navigate(dest):
+            if device.stage == "settle":
+                self.assertTrue(flow._open_menu())
+            flow.current_location = dest
+            yield "已到达" + dest
+
+        with patch("touken.navigator.time.sleep"), \
+                patch("touken.flows.expedition._load_exp_record", return_value={}), \
+                patch.object(flow, "_collect_gate", return_value=None), \
+                patch.object(flow, "_collect_at_home", return_value=True), \
+                patch.object(flow, "_collect_at_banner", return_value=False), \
+                patch.object(flow, "navigate_to_stream", navigate), \
+                patch.object(flow, "_settlement_receipt_for", return_value=receipt), \
+                patch.object(flow, "_collection_facts", side_effect=[[receipt], [], [receipt], []]):
+            messages = list(flow.collect_expedition_stream(redispatch="same"))
+            self.assertTrue(any("导航时已处理远征结算" in msg for msg in messages))
+            self.assertFalse(any("没有远征回来" in msg for msg in messages))
+            self.assertEqual(flow.events, [])  # 已同步的收入不重记
+            again = list(flow.collect_expedition_stream())
+            self.assertTrue(any("没有远征回来" in msg for msg in again))
+
     def test_open_menu_records_settlement_before_skipping(self):
         device = _OpenMenuMaa(
             _bright_frame(),
