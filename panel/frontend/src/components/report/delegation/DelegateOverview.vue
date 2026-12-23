@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useDelegate, type Goal } from './useDelegate'
 
 const emit = defineEmits<{ edit: [goal: Goal, showBudget?: boolean] }>()
-const { choices, plan, flower, notice, loading, refresh } = useDelegate()
+const { choices, plan, flower, notice, loading } = useDelegate()
 const sections: Record<string, Goal> = { '日课': 'daily', '活动': 'event', '练级': 'training', '远征': 'expedition' }
 const groups = computed(() => (plan.value?.review ?? []).map(group => {
   const goal = sections[group.title]
@@ -18,7 +18,7 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
   <section class="sheet overview" :aria-busy="loading">
     <div class="top">
       <h3>本次安排</h3>
-      <button :disabled="loading" @click="refresh">{{ loading ? '核对中…' : '刷新预览 ↻' }}</button>
+      <small v-if="plan?.progress?.length">北京时间 4 点换日</small>
     </div>
     <p v-if="notice">预览未更新，重新预览后再核对安排。</p>
     <p v-else-if="!choices.goals.length">勾选想交给麻麻露的事，可以只做一项。</p>
@@ -29,10 +29,14 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
             <b>{{ item.label }}</b>
             <span v-if="item.confirmed == null">进度待确认</span>
             <span v-else>{{ item.confirmed }} / {{ item.target }} 次</span>
+            <span class="meter" :class="{ unknown: item.confirmed == null }" aria-hidden="true">
+              <i v-for="n in Math.min(12, item.target)" :key="n"
+                :class="{ filled: item.confirmed != null && n * item.target <= item.confirmed * Math.min(12, item.target) }"></i>
+            </span>
             <small v-if="item.remainingMax != null">{{ item.remainingMax ? '至多还差 ' + item.remainingMax + ' 次' : '今日已达标' }}</small>
             <small v-else>每日目标 {{ item.target }} 次</small>
           </summary>
-          <small>{{ item.last }} {{ item.basis }} · 北京时间 4 点换日</small>
+          <small>{{ item.last }} {{ item.basis }}</small>
         </details>
       </div>
       <small v-if="plan.progress?.length && !choices.goals.includes('daily') && !plan.todayTarget">按本次指定次数执行，不扣除已打次数。</small>
@@ -54,7 +58,7 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
           <span>目标 {{ flower.target.toLocaleString() }} 玉</span>
           <button @click="emit('edit', 'event', true)">看预算 ›</button>
         </div>
-        <small>{{ flower.lines[0] }}{{ flower.dailyRuns ? '按日均约 ' + flower.dailyRuns + ' 次。' : '' }}</small>
+        <small>{{ flower.lines[0] }}{{ flower.dailyRuns ? '每天约 ' + flower.dailyRuns + ' 次。' : '' }}</small>
       </div>
     </template>
     <p v-else>正在核对本丸记录…</p>
@@ -64,19 +68,31 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
 <style scoped>
 .overview { min-height:100% }
 .top,.outlook>div { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px }
-.top button,.outlook button { margin-left:auto; font-size:13px }
-.progress { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); gap:8px; margin:12px 0 4px }
-details { padding:10px 14px; background:var(--wash); border-radius:10px }
+.top small,.outlook button { margin-left:auto; font-size:13px }
+.progress { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr)); gap:8px; margin:12px 0 4px }
+details { padding:8px 12px; background:#f1f5eb; border:1px solid var(--rule) }
 summary { cursor:pointer; display:grid; grid-template-columns:1fr auto; align-items:center; gap:0 6px }
 summary span { color:var(--accent); font-weight:650 }
 summary small { grid-column:1/-1 }
+.meter { grid-column:1/-1; display:flex; gap:2px; height:7px; margin:6px 0 }
+.meter i { flex:1; background:#d3dece }
+.meter i.filled { background:#368265 }
+.meter.unknown i { background:repeating-linear-gradient(135deg,#c7d2c0 0 2px,#e6ebe0 2px 4px) }
 summary small::after { content:' ＋'; float:right }
 details[open] summary small::after { content:' −' }
 ol { list-style:none; padding:0; margin:8px 0 0 }
-li { display:grid; grid-template-columns:3em 1fr auto; gap:8px; padding:12px 0; align-items:baseline }
+li { display:grid; grid-template-columns:3em 1fr auto; gap:8px; padding:10px 0; align-items:baseline }
 li+li { border-top:1px solid var(--rule) }
-li button { font-size:13px }
-.outlook { background:#f8f3e7; padding:10px 14px; border-radius:10px; margin-top:4px }
+li button { font-size:13px; padding:1px 8px; border:1px solid #a5b5a7; background:var(--chrome); box-shadow:inset 1px 1px white,inset -1px -1px #c3cdc0 }
+.outlook { background:#fcf5d9; padding:8px 12px; border-left:3px solid #d2a650; margin-top:4px }
 .outlook b { color:#784d22 }
 .outlook span { font-size:13px }
+@media (max-width: 500px) {
+  .progress { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  details { padding:7px 8px }
+  summary { grid-template-columns:1fr }
+  summary span { font-size:13px }
+  summary small { font-size:12px }
+  li { gap:6px; grid-template-columns:2.3em minmax(0,1fr) auto }
+}
 </style>

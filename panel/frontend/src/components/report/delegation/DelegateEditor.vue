@@ -9,7 +9,6 @@ const { focus, choices, selected, plan, busy, advice, actions, editing } = useDe
 <template>
   <section class="sheet main-plan" aria-label="调整安排">
     <div class="heading">
-      <button @click="editing = false">‹ 总览</button>
       <h3>{{ names[focus] }}</h3>
       <button v-if="!selected" :disabled="busy" @click="choices.goals.push(focus)">加入委托</button>
       <button v-else :disabled="busy" @click="choices.goals = [focus]">只做{{ names[focus] }}</button>
@@ -59,7 +58,7 @@ const { focus, choices, selected, plan, busy, advice, actions, editing } = useDe
 
 <style scoped>
 .heading { display:flex; align-items:center; gap:14px }
-.heading small { background:#e9f1df; padding:2px 8px; border-radius:5px }
+.heading button { padding:3px 10px; background:var(--chrome); border:1px solid #a5b5a7; box-shadow:inset 1px 1px white,inset -1px -1px #c3cdc0 }
 .heading button:last-child { margin-left:auto }
 .main-plan p { margin:6px 0 14px; color:#486454 }
 .main-plan ol { display:grid; grid-template-columns:repeat(auto-fit,minmax(205px,1fr)); gap:0 20px; padding:0; list-style:none; counter-reset:step }
