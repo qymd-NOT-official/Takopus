@@ -987,6 +987,72 @@ class ForgeVerdictTests(unittest.TestCase):
         self.assertEqual(v.status, "✓ 收工：点了 0 炉")
 
 
+class _ForgeCapacityRelayHost(SmithMixin):
+    """腾位接力测试宿主：刀位满，内层刀解按剧本自报，验红绿能否传到外层。"""
+
+    def __init__(self, *, dismantle_verdict):
+        self.device = _VerdictDevice()
+        self.current_location = "锻刀"
+        self.config = {}
+        self._dismantle_verdict = dismantle_verdict
+
+    def navigate_to_stream(self, loc):
+        yield f"导航到{loc}"
+
+    def _scan_slots(self):
+        return ("完成", 205)
+
+    def _collect_slot(self, cy):
+        return (False, None)
+
+    def _read_capacity(self):
+        return (200, 200)
+
+    def dismantle_stream(self, **kw):
+        yield "[刀解] ✗ 确认弹窗没出现，放弃"
+        return self._dismantle_verdict
+
+    def _back_to_status(self):
+        return True
+
+    def _capture_inventory(self, phase=""):
+        return
+        yield
+
+
+class ForgeCapacityRelayTests(unittest.TestCase):
+    """K11 回归：内层刀解的红 Verdict 不得被吞（迁移前词表此处判红）。"""
+
+    def test_forge_relays_inner_dismantle_failure_as_red(self):
+        from touken.flows.report_judge import Verdict
+        host = _ForgeCapacityRelayHost(
+            dismantle_verdict=Verdict(False, "✗ 确认弹窗没出现，放弃"))
+        v = run_verdict(host.forge_stream(times=1, capacity_action="dismantle"))
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 确认弹窗没出现，放弃")
+
+    def test_limited_forge_relays_inner_dismantle_failure_as_red(self):
+        from touken.flows.report_judge import Verdict
+        host = _ForgeCapacityRelayHost(
+            dismantle_verdict=Verdict(False, "✗ 确认弹窗没出现，放弃"))
+        host.counts = {"委托符": 90, "加速符": 90}
+        host._read_sidebar_counts = lambda: host.counts
+        v = run_verdict(host.limited_forge_stream(total=10, batch_size=10,
+                                                  capacity_action="dismantle"))
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 确认弹窗没出现，放弃")
+
+    def test_capacity_own_failure_stays_green(self):
+        """内层没红、只是腾不出位（返回 None）时，仍按迁移口径保绿。"""
+        from touken.flows.report_judge import Verdict
+        host = _ForgeCapacityRelayHost(
+            dismantle_verdict=Verdict(True, "✓ 分解完成 1 把"))
+        # 刀解“成功”但刀位没腾出来（_read_capacity 恒满）→ 走 None 绿口径
+        v = run_verdict(host.forge_stream(times=1, capacity_action="dismantle"))
+        self.assertTrue(v.ok)
+        self.assertEqual(v.status, "✓ 收工：点了 0 炉")
+
+
 class _LimitedVerdictHost(SmithMixin):
     """限锻流水的测试宿主：库存/刀位/点火按剧本走。"""
 

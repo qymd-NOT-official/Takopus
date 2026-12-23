@@ -198,7 +198,11 @@ class SmithMixin:
                         fail_status = "✗ 刀位不足，停止收炉"
                         break
                     handled.add(cy)
-                    if not (yield from self._ensure_forge_capacity(1, capacity_action)):
+                    cap = yield from self._ensure_forge_capacity(1, capacity_action)
+                    if isinstance(cap, Verdict):
+                        fail_status = cap.status or "✗ 刀解腾位失败，停止收炉"
+                        break
+                    if not cap:
                         # 腾位失败的各句话术（读不出来/收摊/回不到）不在翻车词表，
                         # 旧成绩单此处即绿——自报沿用同口径，不另设红句
                         break
@@ -640,9 +644,12 @@ class SmithMixin:
             if capacity_action == "dismantle":
                 yield (f"[限锻] 刀位只剩 {free_slots} 个，按白名单刀解 "
                        f"{need} 把，只腾本发所需位置...")
-                for msg in self.dismantle_stream(
-                        max_dismantle=need, _from_forge=True):
-                    yield msg
+                sub = yield from self.dismantle_stream(
+                        max_dismantle=need, _from_forge=True)
+                if isinstance(sub, Verdict) and not sub.ok:
+                    # 内层刀解的红要接力上去：它的话术在翻车词表里，
+                    # 迁移前此处判红，不能收进“腾位失败”的绿口径
+                    return sub
                 if not self._back_to_status():
                     yield "[限锻] ✗ 刀解后回不到锻刀状况，收摊"
                     return None
@@ -744,6 +751,9 @@ class SmithMixin:
 
         for batch in range(batches):
             cap = yield from self._ensure_forge_capacity(batch_size, capacity_action)
+            if isinstance(cap, Verdict):
+                fail_status = cap.status or "✗ 刀解腾位失败，停止点火"
+                break
             if not cap:
                 # 腾位失败的各句话术（读不出来/收摊/回不到）不在翻车词表，
                 # 旧成绩单此处即绿——自报沿用同口径，不另设红句
