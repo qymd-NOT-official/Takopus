@@ -901,3 +901,55 @@ def test_timeline_training_failure_is_terminal_not_departure(tmp_path):
     result = json.loads((tmp_path / 'dispatch_result.json').read_text(encoding='utf-8'))
     assert result['outcome'] == 'failed'
     assert '补花未完成' in result['detail']
+
+
+def _run_builder(gen):
+    """消费 builder 生成器，返回 (return 值, 消息列表)。"""
+    messages = []
+    while True:
+        try:
+            messages.append(next(gen))
+        except StopIteration as stop:
+            return stop.value, messages
+
+
+def test_dispatch_stops_when_collection_unconfirmed(tmp_path):
+    """收菜未确认回本（False）：不再派遣，排班记 failed，自报红（K10 遗留收口）。"""
+    from panel import server
+    from touken.flows.report_judge import Verdict
+
+    def collect_failed(*args, **kwargs):
+        yield "[收菜] ⚠️ 当前页面未确认回到本丸"
+        return False
+
+    agent = Mock()
+    agent.device.exists.return_value = True
+    agent.collect_expedition_stream.side_effect = collect_failed
+    with patch.object(server, "STATUS_DIR", tmp_path), \
+         patch.object(server, "_read_expedition_records", return_value={}):
+        result, messages = _run_builder(server._build_dispatch(agent, "unused", {
+            "team_no": 4, "map_code": "C2", "scheduled": True, "slot_key": "k4"}))
+    agent.expedition_stream.assert_not_called()
+    assert isinstance(result, Verdict) and result.ok is False
+    assert any("收菜未确认完成" in m for m in messages)
+    assert json.loads((tmp_path / "dispatch_result.json").read_text(encoding="utf-8"))["outcome"] == "failed"
+
+
+def test_expedition_manager_stops_when_collection_unconfirmed(tmp_path):
+    """远征管理同款：收菜 False 后不再按常用安排派遣。"""
+    from panel import server
+    from touken.flows.report_judge import Verdict
+
+    def collect_failed(*args, **kwargs):
+        yield "[收菜] ⚠️ 当前页面未确认回到本丸"
+        return False
+
+    cfg = s._defaults()
+    cfg["common_plan"] = [{"team_no": 4, "map_code": "C2", "enabled": True}]
+    agent = Mock()
+    agent.collect_expedition_stream.side_effect = collect_failed
+    with patch.object(s, "load_config", return_value=cfg):
+        result, messages = _run_builder(server._build_expedition_manager(agent, "unused", {}))
+    agent.expedition_stream.assert_not_called()
+    assert isinstance(result, Verdict) and result.ok is False
+    assert any("收菜未确认完成" in m for m in messages)

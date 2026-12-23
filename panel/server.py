@@ -969,6 +969,7 @@ def _build_dispatch(agent, config_path, params):
     认不出（战斗中/未知界面 = 多半主人在手动玩）写 refused 结果文件后正常退出。
     """
     from .scheduler import find_map
+    from touken.flows.report_judge import Verdict
     code = params.get("map_code") or ""
     team_no = _i(params, "team_no", 2)
     slot_key = str(params.get("slot_key") or "")
@@ -976,7 +977,7 @@ def _build_dispatch(agent, config_path, params):
     m = find_map(code)
     if not m:
         yield f"[远征] 不知道图 {code} 是哪张，没派"
-        return
+        return Verdict(False, f"✗ 不知道图 {code} 是哪张")
     if scheduled:
         agent.device.screenshot(force=True)
         if not agent.device.exists("目录.png", threshold=0.7):
@@ -984,14 +985,21 @@ def _build_dispatch(agent, config_path, params):
             _write_dispatch_result(slot_key, "refused", detail)
             yield f"[远征] {detail}，这班交回排班"
             return
-    yield from agent.collect_expedition_stream(redispatch=None)
+    collected = yield from agent.collect_expedition_stream(redispatch=None)
+    if collected is False:
+        # 收菜未确认回本丸 = 现场不明：绝不能带着不明现场继续派人出去
+        detail = "收菜未确认完成，本次不再派遣"
+        if scheduled:
+            _write_dispatch_result(slot_key, "failed", detail)
+        yield f"[远征] ✗ {detail}"
+        return Verdict(False, f"✗ {detail}")
     # 历史派遣记录用于估计归来时间，不能要求额外的收菜记录才能开工。
     # 收菜后由远征流程检查游戏里的队伍、重伤、开始按钮与出发结果。
     from touken.expedition_sakura import recover_stream
     if not (yield from recover_stream(agent)):
         if scheduled:
             _write_dispatch_result(slot_key, 'failed', '上次补花队伍尚未恢复')
-        return
+        return Verdict(False, "✗ 上次补花队伍尚未恢复")
     if params.get("formation_id"):
         from touken.runtime_paths import STATE_DIR
         from .expedition_advisor import (expedition_formation_options, party_levels_from_situation,
@@ -1008,13 +1016,13 @@ def _build_dispatch(agent, config_path, params):
             if scheduled:
                 _write_dispatch_result(slot_key, "failed", detail)
             yield f"[远征] ✗ {detail}，本次不换队、不派出"
-            return
+            return Verdict(False, f"✗ {detail}")
         applied = yield from apply_formation_preset_stream(agent, candidate["record"])
         if not applied:
             if scheduled:
                 _write_dispatch_result(slot_key, "failed", "预设没有套好，本次不派出")
             yield "[远征] ✗ 预设没有套好，本次不派出"
-            return
+            return Verdict(False, "✗ 预设没有套好，本次不派出")
     from .scheduler import load_config
     training = load_config().get('automation', {}).get('sakura_before_dispatch', False)
     injury = (_load_panel_settings().get('params', {}).get('sakura', {}) or {}).get('repair_threshold', 'light')
@@ -1024,7 +1032,7 @@ def _build_dispatch(agent, config_path, params):
         if type(training) is not bool or injury not in ('light', 'medium', 'heavy'):
             _write_dispatch_result(slot_key, 'failed', '这班的补花设置无效，请重新配置')
             yield '[远征] ✗ 这班的补花设置无效，暂不派遣'
-            return
+            return Verdict(False, "✗ 这班的补花设置无效，暂不派遣")
     if scheduled and training:
         yield '[远征] 这班先补花，恢复原队伍后出发；归来时间按实际出发计算'
     dispatch_messages = []
@@ -1038,11 +1046,12 @@ def _build_dispatch(agent, config_path, params):
         if "✅" in terminal and "已出发" in terminal:
             _write_dispatch_result(slot_key, "done", "已看到部队出发")
             # 出发确认即完成；派遣记录用于倒计时，不再要求之后的收菜记录。
-        else:
-            # 流程自己已经明确停下时，不能再伪装成「流程走完」交给排班反复重试。
-            # 这里保留最后一句具体原因，排班将本班终止并醒目提醒玩家。
-            _write_dispatch_result(
-                slot_key, "failed", _dispatch_failure_detail(terminal))
+            return Verdict(True, "✓ 已看到部队出发")
+        # 流程自己已经明确停下时，不能再伪装成「流程走完」交给排班反复重试。
+        # 这里保留最后一句具体原因，排班将本班终止并醒目提醒玩家。
+        detail = _dispatch_failure_detail(terminal)
+        _write_dispatch_result(slot_key, "failed", detail)
+        return Verdict(False, f"✗ {detail}")
 
 
 def _expedition_remaining(record: dict) -> int:
@@ -1066,6 +1075,7 @@ def _read_expedition_records() -> dict:
 def _build_expedition_manager(agent, config_path, params):
     """收取当前归来奖励，再按“常用安排”尝试派遣；不按旧记录等待。"""
     from .scheduler import find_map, load_config, managed_teams
+    from touken.flows.report_judge import Verdict
 
     plan = [p for p in (params["_routes"] if "_routes" in params else load_config().get("common_plan", []))
             if p.get("enabled") and p.get("map_code")]
@@ -1074,10 +1084,14 @@ def _build_expedition_manager(agent, config_path, params):
     if owned:
         yield "[远征管理] 自动排班负责的队伍只收归来奖励，续派交给排班"
     yield "[远征管理] 先回本丸刷新归来状态并领取结算"
-    yield from agent.collect_expedition_stream(redispatch=None)
+    collected = yield from agent.collect_expedition_stream(redispatch=None)
+    if collected is False:
+        # 收菜未确认回本丸 = 现场不明：绝不能带着不明现场继续派人出去
+        yield "[远征管理] ✗ 收菜未确认完成，本次不再派遣"
+        return Verdict(False, "✗ 收菜未确认完成，本次不再派遣")
     from touken.expedition_sakura import recover_stream
     if not (yield from recover_stream(agent)):
-        return
+        return Verdict(False, "✗ 上次补花队伍尚未恢复")
 
     for row in plan:
         team = str(row["team_no"])
