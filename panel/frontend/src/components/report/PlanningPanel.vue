@@ -448,8 +448,8 @@ onMounted(load)
     <PlanningDesk ref="desk" :events="features.activityPlanning" :recovery-run-id="props.recoveryRunId"
       :waiting="dayTimeline?.workflow_waits?.length ?? 0" :goal-count="customGoals.length">
       <template #today="{ visible }"><DelegatePanel ref="delegate" :visible="visible" /></template>
-      <template #schedule>
-        <DayTimeline daily-settings :server="props.server" :recovery-run-id="props.recoveryRunId" :refresh-request="focusRefresh"
+      <template #schedule="{ visible }">
+        <DayTimeline daily-settings :visible="visible" :active-script="props.activeScript" :server="props.server" :recovery-run-id="props.recoveryRunId" :refresh-request="focusRefresh"
           :adopt-recommendation-request="dayTimelineRequest" @timeline-updated="dayTimeline = $event"
           @gameplay-settings-saved="gameplaySaved" @open-expedition="emit('openExpedition')">
           <template #settings="{ timeline: schedule, refresh }">

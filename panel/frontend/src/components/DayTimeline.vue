@@ -5,6 +5,7 @@ import { api } from '../api'
 import { serverFeatures } from '../serverFeatures'
 import type { ConductorBlockStatus, DayConductorBlock, DayExpeditionSuggestion, DayScheduleBlock, DayTimeline, DayTimelineExpedition, ScheduleBlockKind, ScriptParams, WorkflowPreset } from '../types'
 import PaperCard from './PaperCard.vue'
+import PartyBoard from './timeline/PartyBoard.vue'
 import TimelineChart from './TimelineChart.vue'
 import { percent, type ChartBlock, type TimelineChartData } from './timelineChart'
 import JpDailySchedule from './JpDailySchedule.vue'
@@ -12,7 +13,7 @@ import { draggedMinute, paintedMinute } from './timelineDrag'
 import { canAdoptRaidRecommendation, scheduleMinute } from './report/planningLinkModel'
 import { suggestionBooked, suggestionDraftTaken, suggestionTitle, suggestionToBlock } from './timelineSuggestionModel'
 
-const props = withDefaults(defineProps<{ server?: string; recoveryRunId?: string; collapsible?: boolean; refreshRequest?: number; adoptRecommendationRequest?: number; dailySettings?: boolean }>(), {
+const props = withDefaults(defineProps<{ server?: string; activeScript?: string | null; visible?: boolean; recoveryRunId?: string; collapsible?: boolean; refreshRequest?: number; adoptRecommendationRequest?: number; dailySettings?: boolean }>(), {
   collapsible: false,
   adoptRecommendationRequest: 0,
 })
@@ -20,6 +21,7 @@ const emit = defineEmits<{ openExpedition: []; timelineUpdated: [timeline: DayTi
 
 const features = serverFeatures(props.server)
 const clockSchedule = features.schedule === 'clock'
+const editingTimeline = ref(!props.dailySettings)
 const DAY = 1680
 // workflow/daily 没有可靠时长，预计收工按 30 分钟估算（与后端口径一致）
 const GENERIC_BLOCK_MIN = 30
@@ -633,7 +635,7 @@ watch([() => props.recoveryRunId, data], () => { void focusRaidRecovery() })
 watch(() => props.refreshRequest, () => { void load() })
 
 watch(() => props.adoptRecommendationRequest, (request, previous) => {
-  if (request > previous) void openRaidRecommendation()
+  if (request > previous) { editingTimeline.value = true; void openRaidRecommendation() }
 })
 
 /** 点建议淡影先打开操作菜单，保存配置后才采纳。 */
@@ -1319,7 +1321,13 @@ const caption = computed(() => {
 
 <template>
   <PaperCard variant="dashboard" class="timeline-card" :class="{ 'is-collapsible': props.collapsible, 'is-collapsed': props.collapsible && !expanded }">
-    <div class="tl-card-head">
+    <PartyBoard v-if="dailySettings" :data="data" :server="server" :visible="visible !== false" :jp="clockSchedule"
+      :jp-home="jpSchedule?.situation" :slots="jpSchedule?.savedSlots" :active-script="activeScript" :refreshing="refreshing" @refresh="refreshTimeline" />
+    <button v-if="dailySettings" type="button" class="schedule-fold" :aria-expanded="editingTimeline" @click="editingTimeline = !editingTimeline">
+      {{ editingTimeline ? '▾' : '▸' }} {{ clockSchedule ? '日服定时设置' : '调整排班' }}
+      <small>{{ clockSchedule ? jpSchedule?.caption : '拖动时段 · 活动与远征建议' }}</small>
+    </button>
+    <div v-show="editingTimeline" class="tl-card-head">
       <div>
         <h3><span aria-hidden="true">◷</span> {{ dailySettings ? '今日时间表' : '今天的时间表' }}</h3>
         <p>{{ clockSchedule ? jpSchedule?.caption : caption }}</p>
@@ -1333,7 +1341,7 @@ const caption = computed(() => {
         </button>
       </div>
     </div>
-    <TimelineChart v-if="showDetails && chart" :chart="chart">
+    <TimelineChart v-if="showDetails && chart && editingTimeline" :chart="chart">
       <template #drag>
         <output v-if="paint?.moved" class="tl-drag-time">{{ fmtMin(paint.minute) }} · 松手安排这段</output>
         <output v-else-if="drag?.moved" class="tl-drag-time">{{ fmtMin(drag.minute) }}<template v-if="dragEnd != null">–{{ fmtMin(dragEnd) }}</template> · 松手调整</output>
@@ -1374,7 +1382,7 @@ const caption = computed(() => {
           </div>
       </template>
     </TimelineChart>
-    <JpDailySchedule v-if="clockSchedule" v-show="showDetails" ref="jpSchedule" />
+    <JpDailySchedule v-if="clockSchedule" v-show="showDetails && editingTimeline" ref="jpSchedule" />
     <template v-if="data && showDetails">
       <div v-if="!dailySettings && data.expedition_help" class="tl-expedition-help">
         <label class="tl-expedition-help-count" title="包含今天已出发和已安排的班次。多班会接在前班归来、收菜后；跑够次数就不再推荐。">每支勾选部队今天共安排
@@ -1518,7 +1526,10 @@ const caption = computed(() => {
       <p v-if="planMessage" class="tl-booking-message" role="status">{{ planMessage }}</p>
     </dialog>
     <p v-if="planMessage && dailySettings && !editing" class="tl-booking-message" role="status">{{ planMessage }}</p>
-    <slot v-if="dailySettings && (clockSchedule || data)" name="settings" :timeline="data || undefined" :refresh="() => load(true)" />
+    <details v-if="dailySettings && (clockSchedule || data)" class="schedule-settings">
+      <summary>{{ clockSchedule ? '日服日课' : '定时开工与远征设置' }}</summary>
+      <slot name="settings" :timeline="data || undefined" :refresh="() => load(true)" />
+    </details>
   </PaperCard>
   <GameplaySettingsDialog ref="gameplayDialog" @saved="gameplaySaved" />
   <dialog ref="expeditionDialog" class="tl-expedition-dialog" @cancel="expeditionConfigBusy && $event.preventDefault()">
@@ -1542,6 +1553,13 @@ const caption = computed(() => {
 </template>
 
 <style scoped>
+.schedule-fold,.schedule-settings summary { cursor:pointer; width:100%; text-align:left; background:#edf1e8; padding:10px 12px; color:var(--ink); font:inherit; font-weight:600; border:1px solid #a3b2a6; box-shadow:inset 1px 1px white,inset -1px -1px #c4cdbc }
+.schedule-fold { margin-top:12px }
+@media(max-width:500px) { .schedule-fold small { display:none } }
+.schedule-fold small { margin-left:10px; font-weight:400; color:var(--ink-dim) }
+.schedule-settings { margin-top:8px; min-width:0 }
+.schedule-settings summary { box-sizing:border-box }
+
 .tl-booking-popover { position: static; margin: 8px 0; }
 .tl-plan-dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow: auto; box-sizing: border-box; padding: 24px; border: 1px solid var(--paper-line); border-radius: 14px; color: var(--ink); background: var(--paper-card); }
 .tl-plan-dialog::backdrop { background: rgb(0 0 0 / 38%); }

@@ -83,7 +83,17 @@ const chart = computed<TimelineChartData | undefined>(() => {
     ],
   }
 })
-defineExpose({ refresh, caption, chart })
+// 时间表只显示已保存的钟点，不把表单草稿当成计划。
+const savedSlots = computed(() => {
+  if (!baseline.value) return []
+  const plan: NonNullable<typeof schedule.value> = JSON.parse(baseline.value)
+  if (!plan.available) return []
+  const entries = plan.expedition.enabled
+    ? plan.expedition.times.filter(Boolean).map(time => ({ time, label: '开游戏收远征' })) : []
+  if (plan.enabled && plan.time) entries.push({ time: plan.time, label: '日课' })
+  return entries
+})
+defineExpose({ refresh, caption, chart, situation, savedSlots })
 
 function toggleExpedition() {
   const plan = schedule.value?.expedition

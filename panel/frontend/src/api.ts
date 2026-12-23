@@ -100,6 +100,7 @@ export const api = {
   eventPoints: (id: string) => request<EventPointsTimelineResponse>(`/api/data/event-points?event_id=${encodeURIComponent(id)}`),
   swordJournal: (id: number, server = '') => optionalRecord<SwordJournalResponse>(`/api/data/sword-journal/${id}?server=${server}`),
   honmaruHome: (server = '') => request<HonmaruHomeData>(`/api/honmaru-home?server=${server}`),
+  partyTimeline: (server = '') => request<{items: import('./types').PartyRecord[]}>(`/api/data/party-timeline?server=${server}`),
   honmaruSituation: (server = '') => request<{ situation: HonmaruSituation | null }>(`/api/honmaru-home/situation?server=${server}`),
   refreshHonmaruSituation: (server = '') => request<{ situation: HonmaruSituation | null }>(`/api/honmaru-home/situation/refresh?server=${server}`, { method: 'POST' }),
   saveHonmaruProfile: (profile: HonmaruProfile, server = '') => request<{ profile: HonmaruProfile }>(`/api/honmaru-home/profile?server=${server}`, {

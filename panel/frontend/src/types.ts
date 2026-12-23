@@ -1545,6 +1545,15 @@ export interface DayTimelineExpedition {
   configurable?: boolean
 }
 
+export interface PartyRecord {
+  team: number
+  label: string
+  start: number | null
+  end: number | null
+  kind: 'trip' | 'event' | 'battle'
+  live: boolean
+}
+
 export interface DayTimelineRun {
   script: string
   label: string

@@ -4272,6 +4272,15 @@ async def api_data_summary(days: int = 30):
     return data
 
 
+@app.get("/api/data/party-timeline")
+def api_party_timeline(server: str = ""):
+    from .party_timeline import party_history
+    server = _game_server(server)
+    runner = get_runner("jp") if server == "jp" else get_runner()
+    active = runner.current_run_id if runner.is_running else None
+    return {"items": party_history(_telemetry_store_for(server), time.time(), active, jp=server == "jp")}
+
+
 @app.get("/api/data/events")
 async def api_data_events(limit: int = 100, event_type: str = "",
                           script: str = "", before_id: int | None = None,
