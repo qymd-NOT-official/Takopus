@@ -1,4 +1,4 @@
-"""同一委托里，普通合战场两圈之间处理已到期的小判远征。"""
+"""同一委托里，在练级圈间或日课间隙顺路处理小判远征。"""
 import time
 
 from touken import player_control
@@ -6,7 +6,7 @@ from touken.flow_control import FlowAborted
 from . import koban_returns
 
 
-def between_loops(agent, team):
+def between_loops(agent, team=None):
     watch = agent._koban_watch
     if not watch or agent.current_location != "本丸":
         return False
@@ -23,8 +23,13 @@ def between_loops(agent, team):
         agent._koban_watch = dict(watch, pending=available) if available else None
         return False
 
-    yield "[小判远征] 本圈已回本丸，先核对到期远征，再继续练级"
-    if agent._expedition_takeover_requested():
+    if all("retries" in item for item in available if item["due"] <= now):
+        yield "[小判远征] 已回本丸，顺路复核续派"
+    elif team is None:
+        yield "[小判远征] 已回本丸，顺路处理到期远征"
+    else:
+        yield "[小判远征] 本圈已回本丸，先核对到期远征，再继续练级"
+    if getattr(agent, "_expedition_takeover_requested", lambda: False)():
         return False
     # 沿用正常归来处理，不开第二个任务。出错时不重试状态未明的派遣。
     later = [item for item in available if item["due"] > now]
@@ -34,6 +39,7 @@ def between_loops(agent, team):
     if player_control.held():
         return True
     if agent.current_location != "本丸":
-        raise FlowAborted("收派后未确认回到本丸，停止练级")
-    yield "[小判远征] 已回本丸，按剩余圈数继续"
+        raise FlowAborted("收派后未确认回到本丸，停止练级" if team else "收派后未确认回到本丸，停止委托")
+    if team is not None:
+        yield "[小判远征] 已回本丸，按剩余圈数继续"
     return True

@@ -313,7 +313,7 @@ def forecast(store, flower, goal, busy, now, events=(), *, explain=True):
                    (goal["end"] - now) / 3600, now=now, store=store if explain else None, events=events)
 
 
-def dispatch_stream(agent, routes, goal, *, returning=False):
+def dispatch_stream(agent, routes, goal, *, returning=False, review=None):
     """收取后重新算，只能从已核对的队伍、地图中减项。"""
     import time
     from touken import game_state, telemetry
@@ -333,12 +333,15 @@ def dispatch_stream(agent, routes, goal, *, returning=False):
         from touken import player_control
         if player_control.held():
             return []
+        if review:
+            return review.filter(routes, events, now, result)
         allowed = result["departures"] if result else {}
         return [r for r in routes if allowed.get(r["team_no"]) == r["map_code"]]
 
     repeats = goal.get("repeats", 0) if not returning else 0
     before = scheduler.expedition_records() if repeats else {}
-    result = yield from agent._daily_expedition_step(routes, recheck=recheck)
+    options = {"already_collected": True} if review and review.already_collected else {}
+    result = yield from agent._daily_expedition_step(routes, recheck=recheck, **options)
     if repeats and result.ok:
         from .koban_returns import departures
         pending = departures(routes, before, {r["team_no"]: repeats for r in routes}, goal["end"])

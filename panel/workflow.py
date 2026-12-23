@@ -943,6 +943,20 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
                        "——行字按失败改红，话术或自报该修")
                 status = "✗" + stripped[1:]
         report.append((defn["label"], f"{status} · {adjustment}" if adjustment else status))
+        # 只借用已自然回本丸的间隙，不为复核导航、等待或另开任务。
+        if (ok and delegation_limits is not None and defer_wait and defer_expedition
+                and agent._koban_watch and i + 1 < len(plan)
+                and node["type"] not in ("expedition", "logout")
+                and getattr(agent, "current_location", None) == "本丸"
+                and not getattr(agent, "_preserve_game_scene", False)):
+            from .koban_interleave import between_loops
+            try:
+                yield from between_loops(agent)
+            except Exception as exc:
+                # 单列远征失败，沿用下面的回本恢复，不把已完成的日课判成失败。
+                yield f"[小判远征] 顺路收派未完成：{exc}"
+                report.append(("小判远征", "✗ 顺路收派未完成"))
+                ok = False
         if ok and node["type"] == "logout":
             # 下班积木会杀游戏（甚至关模拟器/休眠），收尾导航只会撞死在
             # 离线设备上（日课 9-04 凌晨翻车冤案同款），标记跳过收尾。

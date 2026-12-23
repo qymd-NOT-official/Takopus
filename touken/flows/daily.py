@@ -405,7 +405,7 @@ class DailyMixin:
         照旧走翻车词表判红。"""
         return (yield from self.sugar_stream())
 
-    def _daily_expedition_step(self, routes, fallback_redispatch="same", *, recheck=None):
+    def _daily_expedition_step(self, routes, fallback_redispatch="same", *, recheck=None, already_collected=False):
         """收菜后按独立“远征”的常用安排补派；不读取自动排班。"""
         if routes is None:
             # 非面板调用保持旧配置兼容。
@@ -434,24 +434,27 @@ class DailyMixin:
             # 内层自报优先；没自报的老流程照旧用词表扫描结果。
             return verdict.ok if isinstance(verdict, Verdict) else word_ok
 
-        word_ok, verdict = yield from relay(
-            self.collect_expedition_stream(redispatch=None))
-        ok = ok and _fold(word_ok, verdict)
-        from ..expedition_sakura import recover_stream
-        word_ok, recovered = yield from relay(recover_stream(self))
-        recovered_ok = (recovered.ok if isinstance(recovered, Verdict)
-                        else bool(recovered))
-        ok = ok and word_ok and recovered_ok
-        if not recovered_ok:
-            # 恢复失败的 ✗ 话术已在上面的扫红里体现，这里如实收红
-            return Verdict(False)
+        verdict = None
+        if not already_collected:
+            word_ok, verdict = yield from relay(
+                self.collect_expedition_stream(redispatch=None))
+            ok = ok and _fold(word_ok, verdict)
+            from ..expedition_sakura import recover_stream
+            word_ok, recovered = yield from relay(recover_stream(self))
+            recovered_ok = (recovered.ok if isinstance(recovered, Verdict)
+                            else bool(recovered))
+            ok = ok and word_ok and recovered_ok
+            if not recovered_ok:
+                # 恢复失败的 ✗ 话术已在上面的扫红里体现，这里如实收红
+                return Verdict(False)
         if recheck is not None:
             if not ok or verdict is False:
                 yield "[远征] 结算未确认，本次不加派小判远征"
                 return Verdict(False)
             routes = recheck() if routes else []
             if not routes:
-                yield "[远征] 重新核对预算和队伍后无需或无法加派，本次只收取归来奖励"
+                if not already_collected:
+                    yield "[远征] 重新核对预算和队伍后无需或无法加派，本次只收取归来奖励"
                 return Verdict(True)
         if not routes:
             yield "[远征] 没有启用常用安排，本次只收取归来奖励"

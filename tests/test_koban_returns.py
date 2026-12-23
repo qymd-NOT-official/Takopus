@@ -262,9 +262,9 @@ def test_resume_held_player_never_collects_or_dispatches(ns, monkeypatch, moment
         real_dispatch = koban_outlook.dispatch_stream
         original_collect = ns.agent.collect_expedition_stream
 
-        def flip_then_dispatch(agent, routes, goal, *, returning=False):
+        def flip_then_dispatch(agent, routes, goal, **kwargs):
             ns.held[0] = True
-            yield from real_dispatch(agent, routes, goal, returning=returning)
+            yield from real_dispatch(agent, routes, goal, **kwargs)
 
         monkeypatch.setattr(koban_outlook, "dispatch_stream", flip_then_dispatch)
 
@@ -305,3 +305,97 @@ def test_delegation_persists_reservations_into_koban_goal(ns, monkeypatch):
     assert params["koban_goal"]["repeats"] == 1
     assert params["map_5"] == "B1"
     assert not params.get("enabled_2")
+
+
+def evidence(now, endpoint="/conquest/complete", **fields):
+    return dict(direction="S->C", endpoint=endpoint, status=200,
+                payload=dict(status=0, now_time=now, **fields))
+
+
+def test_daily_keeps_working_and_stops_after_two_home_rechecks(ns, monkeypatch, tmp_path):
+    from panel import activity_automation
+    from touken.flows.report_judge import Verdict
+
+    def first(agent, params, config):
+        item = ns.make_trip(4, "B1", ns.clock[0] - 5500, 90, 1)
+        agent._koban_watch = dict(goal=ns.goal, pending=[item])
+        yield "已派遣"
+        return Verdict(True)
+
+    def chore(agent, params, config):
+        ns.calls.append("chore")
+        yield "完成"
+        return Verdict(True)
+
+    def unknown(*args, **kwargs):
+        ns.calls.append("check")
+        return None
+
+    monkeypatch.setattr(workflow, "STATUS_DIR", tmp_path)
+    monkeypatch.setattr(workflow, "_finale", lambda *a, **kw: iter(()))
+    monkeypatch.setattr(activity_automation, "_pending", lambda: None)
+    monkeypatch.setattr(koban_outlook, "forecast", unknown)
+    monkeypatch.setitem(workflow.NODE_REGISTRY["expedition"], "run", first)
+    monkeypatch.setitem(workflow.NODE_REGISTRY["task_rewards"], "run", chore)
+    plan = [{"type": "expedition"}] + [{"type": "task_rewards"} for _ in range(5)]
+    logs, pause = drain(workflow.run_workflow(
+        "qa", plan, lambda _: ns.agent, defer_wait=True, defer_expedition=True, delegation_limits={}))
+    assert pause is None and "已顺路核对两次" in str(logs)
+    assert ns.calls == ["chore", "collect", "recover", "check", "chore", "check",
+                        "chore", "check", "chore", "chore"]
+
+
+def test_only_real_trip_wakes_and_recheck_keeps_original_allowance(ns, monkeypatch):
+    now = ns.clock[0]
+    due = ns.make_trip(4, "B1", now - 5500, 90, 2)
+    other = ns.make_trip(2, "D4", now - 3000, 60, 0)
+    state = dict(goal=ns.goal, pending=[due, other], partial=["领奖"])
+    monkeypatch.setattr(koban_outlook, "forecast", lambda *a, **kw: None)
+    _, pause = drain(returns.resume("qa", {"workflow_resume": state}, lambda _: ns.agent))
+    assert pause.wake_at == other["due"] and pause.resume["pending"] == [other]
+    assert pause.resume["deferred"] == [dict(due, retries=2)]
+    assert pause.resume["partial"] == ["领奖"]
+    ns.clock[0] = pause.wake_at
+    monkeypatch.setattr(game_state, "available_events", lambda _: [
+        evidence(ns.clock[0], "/party/list", party={"4": dict(status=1)})])
+    monkeypatch.setattr(koban_outlook, "forecast", lambda *a, **kw: {"departures": {4: "B1"}})
+    _, again = drain(returns.resume("qa", {"workflow_resume": pause.resume}, lambda _: ns.agent))
+    assert ns.calls.count("collect") == 2 and dispatched(ns.calls) == [4]
+    assert again.resume["pending"][0]["left"] == 1 and "deferred" not in again.resume
+
+
+@pytest.mark.parametrize("case", ["enough", "missing", "manual", "away", "home", "expired", "reserved"])
+def test_recheck_does_not_collect_again_or_blindly_dispatch(ns, monkeypatch, case):
+    now = ns.clock[0]
+    item = ns.make_trip(4, "B1", now - 5500, 90, 1)
+    ns.records.clear()
+    events = [evidence(now - 1, "/party/list", party={"4": dict(status=2)}),
+              evidence(now, party_no=4)]
+    if case == "enough":
+        monkeypatch.setattr(koban_outlook, "forecast", lambda *a, **kw: {"departures": {}})
+    elif case == "missing":
+        events.clear()
+    elif case == "manual":
+        ns.make_trip(4, "B1", now, 90, 1)
+    elif case == "away":
+        events.append(evidence(now, "/conquest/start", summary={"1": dict(party_no=4)}))
+    elif case == "expired":
+        ns.clock[0] = END
+    elif case == "reserved":
+        ns.goal["reservations"] = [4]
+    monkeypatch.setattr(game_state, "available_events", lambda _: events)
+    state = dict(goal=ns.goal, pending=[dict(item, retries=2)])
+    logs, pause = drain(returns.resume("qa", {"workflow_resume": state}, lambda _: ns.agent))
+    assert "collect" not in ns.calls and "recover" not in ns.calls
+    assert dispatched(ns.calls) == ([4] if case == "home" else [])
+    assert (pause is not None) == (case == "home")
+    assert ("不另等" in str(logs)) == (case == "missing")
+
+
+def test_missing_record_requires_game_confirmation_even_on_first_collection(ns):
+    item = ns.make_trip(4, "B1", ns.clock[0] - 5500, 90, 1)
+    ns.records.clear()
+    state = dict(goal=ns.goal, pending=[item])
+    logs, pause = drain(returns.resume("qa", {"workflow_resume": state}, lambda _: ns.agent))
+    assert ns.calls == ["collect", "recover"]
+    assert pause is None and "不另等" in str(logs)

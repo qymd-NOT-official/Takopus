@@ -903,7 +903,7 @@ def test_delegate_interleaves_two_returns_without_restarting_sortie(monkeypatch,
         records["4"] = dict(map_code="B1", dispatched_at="first")
         yield "首趟已派出"
 
-    def handle(host, routes, goal, returning):
+    def handle(host, routes, goal, returning, review):
         assert host is agent and returning and host.current_location == "本丸"
         calls.append((len(host.by_type("sortie.completed")), [r["team_no"] for r in routes]))
         if routes:
