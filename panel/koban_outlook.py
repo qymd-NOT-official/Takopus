@@ -1,7 +1,8 @@
 """秘宝小判预算。仅按本次委托派首趟，开箱始终只给建议。"""
 from datetime import datetime
 from itertools import groupby, product
-from math import ceil
+from math import ceil, isfinite
+from statistics import median
 
 from touken import advisor, expedition_planner, game_sword_archive, sword_db, youzu_log
 from . import scheduler
@@ -59,7 +60,7 @@ def steps(lane):
     return " → ".join(f"{code}×{n}" if n > 1 else code for code, n in groups)
 
 
-def project(lanes, maps, gap, hours):
+def project(lanes, maps, gap, hours, *, readiness=None, urgent=False):
     """每天同一时刻起跑。最后一天只取各队路线前缀，优先少跑，再比回程时间。"""
     daily = sum(maps[c]["小判"] for lane in lanes.values() for c in lane)
     if not daily or gap <= 0 or hours <= 0:
@@ -80,11 +81,79 @@ def project(lanes, maps, gap, hours):
 
     def rank(combo):
         trips, times, values = zip(*combo)
-        return max(0, remaining - sum(values)), sum(trips), max(times), sum(values)
+        # 只用当前气力比较今天能出发的队伍，不把它外推到未来几天。
+        selected = [readiness[t]["average"] for t, n in zip(lanes, trips)
+                    if readiness and not rounds and n]
+        mean = sum(selected) / len(selected) if selected else 0
+        return (max(0, remaining - sum(values)), sum(trips),
+                max(times) if urgent else 0, -mean, max(times), sum(values))
 
     last = min(product(*options), key=rank)
     picks = {team: lanes[team][:n] for team, (n, _, _) in zip(lanes, last) if n}
     return rounds, picks, rounds * daily + sum(value for _, _, value in last)
+
+
+def _sakura_seconds(store, now):
+    """最近 90 天实际跑完的 1-1 单圈耗时，不含换队和还队。"""
+    if store is None or now is None:
+        return None
+    rows = store.recent_events(script="sakura", event_type="sortie.completed",
+                               from_ts=now - 90 * 86400, to_ts=now, limit=100)
+    seconds = []
+    for row in rows:
+        p = row["payload"]
+        duration = p.get("duration_seconds")
+        if (p.get("chapter") == p.get("map_no") == 1 and p.get("outcome") == "completed"
+                and p.get("battle_count") == 2 and type(duration) in (int, float)
+                and isfinite(duration) and duration > 0):
+            seconds.append(duration)
+    return median(seconds) if len(seconds) >= 3 else None
+
+
+def preparation_notes(store, now, readiness, selected, maps, hours, urgent):
+    """建议只针对首趟，不替玩家开刷花或改排班。"""
+    from touken.expedition_receipts import trip_samples
+    from touken.telemetry import TelemetryStore
+
+    history = {}
+    if isinstance(store, TelemetryStore) and now is not None:
+        for trip in trip_samples(store, now - 30 * 86400, now):
+            if trip["usable"]:
+                mood = expedition_planner.sakura_readiness(trip["departure"]["members"])
+                if mood:
+                    history.setdefault((trip["map_code"], mood["band"]), []).append(trip["result"])
+    missing = sum(readiness[t]["missing"] for t in selected)
+    if not missing:
+        if all(readiness[t]["average"] == 100 for t in selected):
+            yield "首趟全员气力 100，直接派。续派时重新看气力。"
+        else:
+            yield "首趟都在飘花，直接派。飘花仍可能普通成功，届时按实收重算。"
+    elif urgent:
+        yield f"有 {missing} 振没飘花，票钱紧，先出发。普通成功可能没有小判。"
+    else:
+        seconds = _sakura_seconds(store, now)
+        for team, lane in selected.items():
+            count = readiness[team]["missing"]
+            if not count:
+                continue
+            slack = hours * 60 - sum(maps[c]["duration_min"] for c in lane)
+            note = f"部队{team} 有 {count} 振没飘花。"
+            if seconds is None:
+                yield note + "缺少近期刷花耗时，先按原队出发。"
+                continue
+            # 每振先按一圈比较，实际刷满可能要多圈，不能用旧版气力增量承诺时间。
+            minutes = count * seconds / 60
+            if minutes >= slack:
+                yield note + f"每振先刷一圈合计约 {minutes:.1f} 分钟，可能少收一趟，建议直接派。"
+            else:
+                yield note + (f"每振先刷一圈合计约 {minutes:.1f} 分钟，未计换队和追加圈数。"
+                              "有空可手动补花，本次直接派。")
+    for team, lane in selected.items():
+        band = readiness[team]["band"]
+        results = history.get((lane[0], band))
+        if results:
+            yield (f"{lane[0]} · {band} · 近 30 天可核对 {len(results)} 趟，"
+                   f"其中 {results.count('大成功')} 趟大成功。")
 
 
 def today_income(store, now, observed):
@@ -159,6 +228,7 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
         maps = expedition_planner.load_maps()
         used = set(busy) | {activity_team} | scheduler.managed_teams(schedule)
         lanes = {}
+        readiness = {}
         daily = 0
         if auto.get("enabled"):
             lines.append("已留出独立排班负责的队伍。")
@@ -167,7 +237,8 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
                 continue
             used.add(team)
             squad = members(state, team)
-            if not squad or any(m["injury"] == "重伤" or m["fatigue"] < 20 for m in squad):
+            mood = expedition_planner.sakura_readiness(squad)
+            if not mood or any(m["injury"] == "重伤" or m["fatigue"] < 20 for m in squad):
                 continue
             if any(code not in maps or not expedition_planner.check_map_eligibility(
                     code, maps[code], squad)["eligible"] for code in lane):
@@ -176,11 +247,23 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
             daily += value
             minutes = sum(maps[code]["duration_min"] for code in lane)
             lanes[team] = lane
-            lines.append(f"部队{team} · {steps(lane)} · {minutes/60:g} 小时 · {value:,} 小判")
+            readiness[team] = mood
+            condition = mood["band"]
+            if mood["average"] < 100:
+                condition += f" · 平均气力 {mood['average']:.1f}"
+            lines.append(f"部队{team} · {steps(lane)} · {minutes/60:g} 小时 · {value:,} 小判 · {condition}")
         if daily:
-            rounds, picks, income = project(lanes, maps, gap, hours)
+            rounds, picks, income = project(lanes, maps, gap, hours,
+                                            readiness=readiness, urgent=balance < 0)
             lines.append(f"每轮 {daily:,} 小判。按现在起每天一轮、全程大成功试算，未扣等待和刷花时间。")
             departures = {team: lane[0] for team, lane in (lanes if rounds else picks).items()}
+            if departures:
+                if len(departures) < len(lanes):
+                    lines.append("先尽量补足缺口，再少跑几趟。" + (
+                        "票钱不足，优先早点收钱，再比平均气力。" if balance < 0 else
+                        "趟数相同先比平均气力，再比回程时间。"))
+                lines.extend(preparation_notes(store, now, readiness, lanes if rounds else picks,
+                                               maps, min(24, hours) if rounds else hours, balance < 0))
             if now is not None:
                 upcoming = []
                 for team, code in departures.items():
@@ -193,9 +276,9 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
             if income >= gap:
                 last = "、".join(f"部队{team} 跑 {steps(lane)}" for team, lane in picks.items())
                 prefix = f"跑完 {rounds} 轮后，" if rounds else ""
-                lines.append(f"{prefix}{last} 即可。预计共收 {income:,}，扣票费后余 {balance+income:,}。")
+                lines.append(f"{prefix}{last} 即可。若全程大成功，共收 {income:,}，扣票费后余 {balance+income:,}。")
             else:
-                lines.append(f"收摊前预计最多收 {income:,}，离目标仍差 {gap-income:,}。")
+                lines.append(f"全程大成功时收摊前最多收 {income:,}，离目标仍差 {gap-income:,}。")
         else:
             lines.append("上次同步没有可按整条路线估算的空闲队。")
         lines.insert(0, f"留出花牌部队{activity_team}，按小判模板试算，收益到账后才算现钱。")
@@ -215,7 +298,7 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
     return dict(cash=cash, routes=lines, warning=warning, fallback=fallback, departures=departures)
 
 
-def forecast(store, flower, goal, busy, now, events=()):
+def forecast(store, flower, goal, busy, now, events=(), *, explain=True):
     if not flower or flower["cost"] is None or now >= goal["end"]:
         return None
     inventory = store.client_item_inventory(now)
@@ -227,7 +310,7 @@ def forecast(store, flower, goal, busy, now, events=()):
             inventory = {**inventory, "resources": {"小判": cash}}
     return compare(inventory, flower["cost"], flower["days"],
                    goal["reserve"], goal["team"], goal["preset"], busy,
-                   (goal["end"] - now) / 3600, now=now, store=store, events=events)
+                   (goal["end"] - now) / 3600, now=now, store=store if explain else None, events=events)
 
 
 def dispatch_stream(agent, routes, goal, *, returning=False):
@@ -246,7 +329,7 @@ def dispatch_stream(agent, routes, goal, *, returning=False):
         store = telemetry.get_telemetry_store()
         flower = hanafuda_goal.preview(store, card, now, goal["difficulty"])
         busy = set(range(2, 6)) - {row["team_no"] for row in routes}
-        result = forecast(store, flower, goal, busy, now, events)
+        result = forecast(store, flower, goal, busy, now, events, explain=False)
         from touken import player_control
         if player_control.held():
             return []

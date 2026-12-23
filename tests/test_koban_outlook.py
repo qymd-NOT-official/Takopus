@@ -105,3 +105,87 @@ def test_replan_after_manual_return_and_ticket_change(tmp_path, monkeypatch):
     assert "部队4 B1 约 12/25 05:30" in str(new["routes"])
     assert "赶不上" in str(preview(1200, start + 2, hours=1)["routes"])
     assert not preview(1200, start + 2, cost=0)["routes"]
+
+
+def test_first_trip_prefers_higher_team_average_unless_cash_is_urgent(monkeypatch):
+    monkeypatch.setattr(k.game_sword_archive, "read_archive", lambda _: {})
+    monkeypatch.setattr(k.scheduler, "load_config", lambda: {})
+    moods = {2: [97] * 6, 3: [100] * 6, 4: [100] + [70] * 5}
+    monkeypatch.setattr(k, "members", lambda _, t: [
+        dict(sword_type="打刀", injury=None, level=90, fatigue=v) for v in moods[t]])
+
+    def plan(stock=1000, reserve=200, hours=8, busy=()):
+        data = inventory()
+        data["resources"]["小判"]["count"] = stock
+        return k.compare(data, 1000, 1, reserve, 3, None, busy, hours)
+
+    assert plan()["departures"] == {2: "D4"}
+    assert "平均气力 97.0" in str(plan()["routes"])
+    assert plan(stock=800, reserve=0)["departures"] == {4: "B1"}
+    assert plan(hours=6)["departures"] == {4: "B1"}
+    assert plan(busy={2})["departures"] == {4: "B1"}
+    moods[4] = [100] * 6
+    assert plan()["departures"] == {4: "B1"}
+    assert "全员气力 100" in str(plan()["routes"])
+    assert plan(reserve=600)["departures"] == {2: "D4"}
+    moods[4][0] = 19
+    assert plan()["departures"] == {2: "D4"}
+    moods[4][0] = None
+    assert plan()["departures"] == {2: "D4"}
+
+
+def test_first_trip_fatigue_does_not_decide_future_rounds():
+    lanes = {2: ["A"], 4: ["B"]}
+    maps = {"A": {"小判": 200, "duration_min": 360},
+            "B": {"小判": 200, "duration_min": 90}}
+    moods = {2: dict(average=100), 4: dict(average=40)}
+    assert k.project(lanes, maps, 600, 48, readiness=moods) == (1, {4: ["B"]}, 600)
+
+
+def test_sakura_advice_uses_only_full_recent_runs_and_checks_deadline(tmp_path):
+    import json
+    from touken.telemetry import TelemetryStore
+    store = TelemetryStore(tmp_path / "runs.db")
+    now = 1800000000
+    selected = {4: ["B1", "B1"]}
+    readiness = {4: k.expedition_planner.sakura_readiness([dict(fatigue=f) for f in (49, 49, 50)])}
+
+    def advice(minutes, urgent=False):
+        return list(k.preparation_notes(store, now, readiness, selected,
+                                        {"B1": dict(duration_min=90)}, minutes/60, urgent))[0]
+
+    assert "缺少" in advice(190)
+    with store._conn() as conn:
+        for seconds, count, ts in [(50, 2, now-1), (60, 2, now-2), (80, 2, now-3),
+                                   (900, 1, now-4), (900, 2, now+1), (900, 2, now-91*86400)]:
+            p = dict(chapter=1, map_no=1, outcome="completed", battle_count=count,
+                     duration_seconds=seconds)
+            conn.execute("INSERT INTO events(ts,script,event_type,payload) "
+                         "VALUES (?, 'sakura','sortie.completed',?)", (ts, json.dumps(p)))
+    assert k._sakura_seconds(store, now) == 60
+    assert "少收一趟" in advice(182)
+    assert "手动补花" in advice(190)
+    assert "票钱紧" in advice(190, True)
+    store.close()
+
+
+def test_history_shows_observations_only_for_same_map_and_band(tmp_path, monkeypatch):
+    from touken import expedition_receipts
+    from touken.telemetry import TelemetryStore
+    store = TelemetryStore(tmp_path / "history.db")
+    readiness = {4: k.expedition_planner.sakura_readiness([dict(fatigue=97)])}
+
+    def trips(store, start, end):
+        assert end - start == 30 * 86400
+        for code, fatigue, usable, result in [
+            ("B1", 90, True, "大成功"), ("B1", 97, True, "成功"),
+            ("B1", 100, True, "大成功"), ("B1", 97, False, "成功"), ("D4", 97, True, "大成功")
+        ]:
+            yield dict(map_code=code, result=result, usable=usable,
+                       departure={"members": [dict(fatigue=fatigue)]})
+
+    monkeypatch.setattr(expedition_receipts, "trip_samples", trips)
+    notes = list(k.preparation_notes(store, 1800000000, readiness, {4: ["B1"]}, {}, 24, False))
+    assert "核对 2 趟，其中 1 趟大成功" in notes[-1]
+    assert "%" not in str(notes)
+    store.close()

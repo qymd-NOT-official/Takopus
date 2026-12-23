@@ -465,27 +465,27 @@ def _max_per_hour(maps: dict) -> dict:
     return peak
 
 
+def sakura_readiness(members):
+    """气力只用于比较。全员飘花与全员 100 分开，未知值不补成零。"""
+    values = [m.get("fatigue") for m in members]
+    if not values or not all(type(v) in (int, float) and 0 <= v <= 100 for v in values):
+        return None
+    missing = sum(v < SAKURA_FATIGUE_MIN for v in values)
+    band = "部分未飘花" if missing else "全员气力 100" if min(values) == 100 else "全员飘花（未全满）"
+    return dict(average=sum(values) / len(values), missing=missing, band=band)
+
+
 def _great_success_note(members) -> dict:
-    """樱吹雪只按 fatigue>=50；没有可靠概率数据，只给定性结论。"""
-    occupied = members
-    if not occupied:
-        return {"status": "unknown", "note": "没有成员事实，无法评估"}
-    bloomed = [m for m in occupied
-               if isinstance(m["fatigue"], (int, float))
-               and m["fatigue"] >= SAKURA_FATIGUE_MIN]
-    unknown = [m for m in occupied
-               if not isinstance(m["fatigue"], (int, float))]
-    if unknown:
-        return {"status": "unknown",
-                "note": f"{len(unknown)} 振疲劳读不出，大成功条件无法评估；"
-                        "飘花只影响大成功概率，不影响普通成功"}
-    if len(bloomed) == len(occupied):
-        return {"status": "favored",
-                "note": "全员樱吹雪（疲劳≥50），大成功更有利"
-                        "（概率无可靠数据，无法精确估算）"}
+    readiness = sakura_readiness(members)
+    if not readiness:
+        return {"status": "unknown", "note": "队员气力不全，无法评估大成功机会"}
+    if readiness["average"] == 100:
+        return {"status": "favored", "note": "全员气力 100，适合直接出发。续派前再看气力。"}
+    if not readiness["missing"]:
+        return {"status": "favored", "note": "全员飘花，大成功更有利，概率无法精确估算"}
     return {"status": "not_favored",
-            "note": f"{len(bloomed)}/{len(occupied)} 振飘花，"
-                    "不影响普通成功；大成功概率无法精确估算"}
+            "note": f"{len(members) - readiness['missing']}/{len(members)} 振飘花，"
+                    "不影响普通成功。大成功概率无法精确估算"}
 
 
 def _sacrifices(map_info: dict) -> list[str]:
