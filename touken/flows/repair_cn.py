@@ -80,8 +80,13 @@ class CnRepairViewMixin:
         yield f"[手入] ✓ 已重新进入手入，{std_name} 的伤势状态应已刷新"
         return True
 
-    def _repair_open_select_screen(self) -> bool:
-        """在修复状况页点空闲槽，等刀剑男士选择界面打开"""
+    def _repair_open_select_screen(self):
+        """在修复状况页点空闲槽，等刀剑男士选择界面打开
+
+        Returns None on success; "no_free_slot"（真位满）或
+        "select_ui_not_open"（点了槽但选人页没开）on failure.
+        两种失败红绿不同：位满是正常跳过，页没打开是真失败。
+        """
         cfg = self.config["repair"]
         free_ocr = cfg["free_slot_ocr"]
         free_roi = roi_4to4(*free_ocr["roi"])
@@ -96,7 +101,7 @@ class CnRepairViewMixin:
                 break
             time.sleep(0.5)
         if not free:
-            return False
+            return "no_free_slot"
         self.device.click(free)
         time.sleep(1.0)
 
@@ -104,9 +109,9 @@ class CnRepairViewMixin:
             self.device.screenshot(force=True)
             if self.device.ocr(expected=ui_ocr["expected"], roi=ui_roi):
                 time.sleep(0.5)
-                return True
+                return None
             time.sleep(0.5)
-        return False
+        return "select_ui_not_open"
 
     def _repair_scan_page(self) -> tuple:
         """

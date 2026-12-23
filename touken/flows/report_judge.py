@@ -71,6 +71,11 @@ def _is_success_status(status: str) -> bool:
     return str(status).lstrip().startswith("✓")
 
 
+def _is_skip_status(status: str) -> bool:
+    """⏭ = 没轮到跑或安全让位（如刷花补花队未恢复）：不算成功，也不算翻车。"""
+    return str(status).lstrip().startswith("⏭")
+
+
 def _practice_report_status(msg: str, current=None):
     """演练专项判分：打了却一场没赢（认不出人/阵形卡死/全输）不算绿。"""
     if "无需重复挑战，收工" in msg:

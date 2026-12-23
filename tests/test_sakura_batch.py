@@ -343,15 +343,14 @@ def test_verdict_takeover_is_green_by_wordtable():
     assert verdict.status == "✓ 远征排班请求接管，不开新圈，安全收工"
 
 
-def test_verdict_pending_restore_is_green_by_wordtable(monkeypatch):
-    # 口径存疑守卫：「✗ 远征补花队伍尚未恢复」夹在 [刷花] 前缀后面，
-    # 现行的词表与「✗ 开头」判定都抓不到它（判绿），迁移保持原色；
-    # 若日后把该消息改红，这里会提醒同步自报。
+def test_verdict_pending_restore_is_skip(monkeypatch):
+    # 补花队伍还没恢复：不是翻车也不是成功，自报 ⏭ 跳过态，
+    # 成绩单如实记「已跳过」而非全绿或翻车。
     from touken import expedition_sakura
     monkeypatch.setattr(expedition_sakura, "pending_restore", lambda: True)
     verdict = run_verdict(Batch())
     assert verdict.ok is True
-    assert verdict.status is None
+    assert verdict.status == "⏭ 远征补花队伍尚未恢复，本次跳过"
 
 
 def test_verdict_prepare_fail_is_red():

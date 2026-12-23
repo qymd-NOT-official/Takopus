@@ -43,6 +43,7 @@ from .report_judge import (  # noqa: F401
     _PASS_RE,
     _equip_warning_status,
     _is_fail,
+    _is_skip_status,
     _is_success_status,
     _practice_report_status,
     _repair_report_status,
@@ -252,7 +253,14 @@ class DailyMixin:
                            "——以自报为准，词表误伤或话术写歪")
                 ok = verdict.ok
                 detail_status = verdict.status or detail_status
-            report.append((name, detail_status or ("✓" if ok else "✗")))
+            status = detail_status or ("✓" if ok else "✗")
+            if not ok and str(status).lstrip().startswith(("✓", "⏭")):
+                # ok=False 不配绿/跳行：行字按失败改红，留质检日志提示话术该修
+                stripped = str(status).lstrip()
+                yield (f"[判分·质检] {name}自报失败但行字是 {stripped[:1]}"
+                       "——行字按失败改红，话术或自报该修")
+                status = "✗" + stripped[1:]
+            report.append((name, status))
             self._flush_report(report, finished=False)
             time.sleep(1.0)
 
@@ -273,8 +281,12 @@ class DailyMixin:
         yield "========== 日课成绩单 =========="
         for name, status in report:
             yield f"  {name}: {status}"
-        fails = [n for n, s in report if not _is_success_status(s)]
-        yield "[日课] 全部跑完" + (f"，但有翻车项: {'、'.join(fails)}" if fails else "，全绿")
+        fails = [n for n, s in report
+                 if not _is_success_status(s) and not _is_skip_status(s)]
+        skips = [n for n, s in report if _is_skip_status(s)]
+        yield "[日课] 全部跑完" + (
+            f"，但有翻车项: {'、'.join(fails)}" if fails else
+            (f"，已跳过: {'、'.join(skips)}" if skips else "，全绿"))
 
         # ========== 落盘最终成绩单 + 手机推送 ==========
         payload = self._flush_report(report, finished=True)
@@ -339,7 +351,8 @@ class DailyMixin:
             from pathlib import Path
             status_dir = STATUS_DIR
             status_dir.mkdir(exist_ok=True)
-            fails = [n for n, s in report if not _is_success_status(s)]
+            fails = [n for n, s in report
+                     if not _is_success_status(s) and not _is_skip_status(s)]
             payload = {
                 "run_id": os.environ.get("MAAMARU_RUN_ID") or None,
                 "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),

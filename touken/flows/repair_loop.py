@@ -64,12 +64,14 @@ class RepairLoopMixin:
             return Verdict(False, "✗ 到达修复失败")
 
         # 修复落地页是「修复状况」（手入槽列表），要点空闲槽才进选人界面
-        if not self._repair_open_select_screen():
-            msg = "[手入] 没有空闲修复槽（都在修？）或选人界面没打开，停"
-            yield msg
-            # 「没打开」词表判红，但专项判分把位满如实记成跳过：两张皮照旧
-            # 一起端给跑圈（ok=词表色，status=专项行），成绩单显示不变
-            return Verdict(False, _repair_report_status(msg))
+        open_fail = self._repair_open_select_screen()
+        if open_fail == "no_free_slot":
+            # 真位满 = 正常跳过（零成本日课默认不烧加速符，位满只是没位置）
+            yield "[手入] 没有空闲修复槽，都在修，本步跳过"
+            return Verdict(True, "✓ 手入位全占用，本步跳过")
+        if open_fail:
+            yield "[手入] ✗ 手入选人界面没打开，停"
+            return Verdict(False, "✗ 手入选人界面没打开")
 
         # ========== 2. 逐页扫描 ==========
         seen = set()          # 扫过的行（编号+名字），翻页去重
@@ -177,7 +179,7 @@ class RepairLoopMixin:
                             return Verdict(False, "✗ 加速修复后没能刷新编队状态")
                     # 修完会退回修复状况页，重新点槽进选人界面；
                     # 列表也会重排，本页剩下的行作废重新扫
-                    if not self._repair_open_select_screen():
+                    if self._repair_open_select_screen():
                         yield "[手入] 修完后没能重新打开选人界面，停"
                         return Verdict(False, "✗ 修完后没能重新打开选人界面")
                     break

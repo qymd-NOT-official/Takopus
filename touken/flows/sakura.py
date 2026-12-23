@@ -125,7 +125,7 @@ class SakuraMixin:
             return Verdict(not equip_status.lstrip().startswith("✗"),
                            equip_status)
         ok = fail_smell is None
-        if ok != bool(str(status or "").lstrip().startswith("✓")):
+        if ok != bool(str(status or "").lstrip().startswith(("✓", "⏭"))):
             status = None  # 自报 status 与全局判分冲突时以词表为准，✓/✗ 交给调用方
         return Verdict(ok, status)
 
@@ -149,8 +149,8 @@ class SakuraMixin:
         target, swap_threshold = 100, 50
         from ..expedition_sakura import pending_restore
         if pending_restore():
-            yield '[刷花] ✗ 远征补花队伍尚未恢复，请先执行远征管理恢复队伍'
-            return None
+            yield '[刷花] ⏭ 远征补花队伍尚未恢复，请先执行远征管理恢复队伍'
+            return "⏭ 远征补花队伍尚未恢复，本次跳过"
         yield f"[刷花] 部队{team_no}，本次最多刷 {sword_count} 振，只选上锁、等级>1、疲劳≤49的刀"
         if not (yield from self._prepare_sakura_team(team_no)):
             return None

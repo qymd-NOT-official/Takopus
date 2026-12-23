@@ -60,7 +60,7 @@ class RepairHost(RepairLoopMixin):
 
     def _repair_open_select_screen(self):
         self.open_calls += 1
-        return True
+        return None
 
     def _repair_scan_page(self):
         if self.pages:
@@ -264,14 +264,23 @@ def test_verdict_goto_failure_is_red():
     assert verdict.status == "✗ 到达修复失败"
 
 
-def test_verdict_full_slot_is_red_with_skip_status():
-    # 位满：话术「没打开」词表判红（ok=False 照旧），status 沿用专项判分
-    # 「✓ 手入位全占用，本步跳过」——两张皮与迁移前完全一致
+def test_verdict_full_slot_is_green_skip():
+    # 真位满 = 正常跳过：自报绿，行字如实记跳过（零成本日课不烧加速符，
+    # 位满只是没位置，不算翻车）
     host = RepairHost(pages=[], config=CFG)
-    host._repair_open_select_screen = lambda: False
+    host._repair_open_select_screen = lambda: "no_free_slot"
+    verdict = run_verdict(host)
+    assert verdict.ok is True
+    assert verdict.status == "✓ 手入位全占用，本步跳过"
+
+
+def test_verdict_select_ui_not_open_is_red():
+    # 点了槽但选人页没打开 = 真失败，自报红
+    host = RepairHost(pages=[], config=CFG)
+    host._repair_open_select_screen = lambda: "select_ui_not_open"
     verdict = run_verdict(host)
     assert verdict.ok is False
-    assert verdict.status == "✓ 手入位全占用，本步跳过"
+    assert verdict.status == "✗ 手入选人界面没打开"
 
 
 def test_verdict_normal_repair_is_green():
@@ -347,7 +356,7 @@ def test_verdict_reopen_select_failure_is_red():
 
     def _open():
         calls["n"] += 1
-        return calls["n"] == 1   # 首个空闲槽开了，修完后重开失败
+        return None if calls["n"] == 1 else "select_ui_not_open"  # 首个空闲槽开了，修完后重开失败
 
     host._repair_open_select_screen = _open
     verdict = run_verdict(host)

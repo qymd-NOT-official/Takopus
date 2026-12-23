@@ -572,7 +572,7 @@ class _FlowHost(RepairMixin):
         yield f"nav {dest}"
 
     def _repair_open_select_screen(self):
-        return True
+        return None
 
     def record_event(self, event_type, **payload):
         self.events.append((event_type, payload))

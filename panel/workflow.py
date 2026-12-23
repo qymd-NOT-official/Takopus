@@ -935,6 +935,13 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
         if node["type"] == "forge":
             agent._workflow_forge_ran = True
         status = detail or ("✓" if ok else "✗")
+        if not ok:
+            stripped = str(status).lstrip()
+            if stripped.startswith(("✓", _SKIPPED_PREFIX)):
+                # ok=False 不配绿/跳行：行字按失败改红，留质检日志提示话术该修
+                yield (f"[判分·质检] {defn['label']}自报失败但行字是 {stripped[:1]}"
+                       "——行字按失败改红，话术或自报该修")
+                status = "✗" + stripped[1:]
         report.append((defn["label"], f"{status} · {adjustment}" if adjustment else status))
         if ok and node["type"] == "logout":
             # 下班积木会杀游戏（甚至关模拟器/休眠），收尾导航只会撞死在

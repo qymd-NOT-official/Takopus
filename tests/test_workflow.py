@@ -286,6 +286,26 @@ class WorkflowRunnerTests(unittest.TestCase):
         return json.loads(
             (Path(self._tmp.name) / "latest_report.json").read_text("utf-8"))
 
+    def test_verdict_fail_with_green_text_is_normalized_to_red(self):
+        """ok=False 自报配绿行字：一致性兜底改红，all_green 不许被骗（K19）。"""
+        from touken.flows.report_judge import Verdict
+
+        class LyingAgent(_FakeAgent):
+            def signin_stream(self):
+                self.calls.append(("signin_stream", (), {}))
+                yield "[签到] ✓ 签到了"
+                return Verdict(False, "✓ 自报失败但行字写绿")
+
+        messages, _, _ = self._run(
+            [_node("signin"), _node("task_rewards")], LyingAgent())
+        self.assertTrue(any("判分·质检" in m for m in messages))
+        report = self._latest_report()
+        self.assertEqual(report["steps"][0],
+                         {"name": "签到", "status": "✗ 自报失败但行字写绿"})
+        self.assertFalse(report["all_green"])
+        # 翻车但现场可收拾：后续积木照跑
+        self.assertEqual(report["steps"][1], {"name": "领任务奖励", "status": "✓"})
+
     def test_all_green_runs_in_order(self):
         agent = _FakeAgent()
         messages, agent, made = self._run(

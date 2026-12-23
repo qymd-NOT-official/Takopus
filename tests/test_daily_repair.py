@@ -113,9 +113,14 @@ class DailyRepairStepTests(unittest.TestCase):
         self.assertEqual(host.flushed[-1][0], [("手入", "✓")])
 
     def test_full_slot_reported_as_green_skip(self):
+        from touken.flows.report_judge import Verdict
+
+        def _full_slot_stream(**kw):
+            yield "[手入] 没有空闲修复槽，都在修，本步跳过"
+            return Verdict(True, "✓ 手入位全占用，本步跳过")
+
         host = DailyHost()
-        host.repair_stream = Mock(return_value=iter(
-            ["[手入] 没有空闲修复槽（都在修？）或选人界面没打开，停"]))
+        host.repair_stream = Mock(side_effect=_full_slot_stream)
         self.run_daily(host, ["手入"])
         self.assertEqual(host.flushed[-1][0],
                          [("手入", "✓ 手入位全占用，本步跳过")])
@@ -133,6 +138,19 @@ class DailyRepairStepTests(unittest.TestCase):
         host.repair_stream = Mock(return_value=iter(["[手入] 到达修复失败"]))
         self.run_daily(host, ["手入"])
         self.assertEqual(host.flushed[-1][0], [("手入", "✗")])
+
+    def test_false_verdict_with_green_text_is_normalized_to_red(self):
+        """ok=False 自报配绿行字：一致性兜底改红，成绩单不许被骗（K19）。"""
+        from touken.flows.report_judge import Verdict
+
+        def _lying_stream(**kw):
+            yield "[手入] ✅ 完事：修了 1 把，黑名单跳过 0 把"
+            return Verdict(False, "✓ 自报失败但行字写绿")
+
+        host = DailyHost()
+        host.repair_stream = Mock(side_effect=_lying_stream)
+        self.run_daily(host, ["手入"])
+        self.assertEqual(host.flushed[-1][0], [("手入", "✗ 自报失败但行字写绿")])
 
     def test_unresolved_identity_reaches_report_card_red(self):
         host = DailyHost()
@@ -196,7 +214,7 @@ class DailyRepairHost(DailyMixin, RepairLoopMixin):
         return True
 
     def _repair_open_select_screen(self):
-        return True
+        return None
 
     def _repair_scan_page(self):
         if self.pages:
