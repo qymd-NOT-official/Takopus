@@ -98,3 +98,35 @@ def test_live_recorder_and_preview_share_identity(tmp_path, monkeypatch):
     row["get_exp"] = 99
     assert "未同步" in xp.record_cn(host, 3, 5, 4, now-90, True)
     assert len(store.recent_events(3, event_type="sortie.experience")) == 1
+
+
+def test_fatigue_tracked_when_present():
+    before = body()
+    before["sword"]["5"]["fatigue"] = "80"
+    before["sword"]["9"]["fatigue"] = "50"
+    after = body(155)
+    after["sword"]["5"]["fatigue"] = "68"
+    after["sword"]["9"]["fatigue"] = "44"
+    result = xp.delta(xp.jp_roster(before, 3), xp.jp_roster(after, 3))
+    members = {m["serial_id"]: m for m in result["members"]}
+    assert members["5"]["fatigue_from"] == 80
+    assert members["5"]["fatigue_to"] == 68
+    assert members["5"]["fatigue_delta"] == -12
+    assert members["9"]["fatigue_delta"] == -6
+
+
+def test_fatigue_absent_is_null_not_zero():
+    result = xp.delta(xp.jp_roster(body(), 3), xp.jp_roster(body(155), 3))
+    for m in result["members"]:
+        assert m["fatigue_from"] is None
+        assert m["fatigue_to"] is None
+        assert m["fatigue_delta"] is None
+
+
+def test_fatigue_partial_missing_gives_null_delta():
+    before = body()
+    before["sword"]["5"]["fatigue"] = "80"
+    result = xp.delta(xp.jp_roster(before, 3), xp.jp_roster(body(155), 3))
+    members = {m["serial_id"]: m for m in result["members"]}
+    assert members["5"]["fatigue_from"] == 80
+    assert members["5"]["fatigue_delta"] is None

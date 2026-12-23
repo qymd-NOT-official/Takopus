@@ -26,6 +26,7 @@ def roster(slots, pool):
             return None
         result[key] = dict(slot=int(slot), sword_id=sword, level=level, exp=exp,
                            hp=youzu_log._int(row.get("hp"), -1), max_hp=youzu_log._int(row.get("hp_max")),
+                           fatigue=youzu_log._int(row.get("fatigue"), None),
                            gear=sortie_cost.snapshot(row))
     return result or None
 
@@ -42,9 +43,15 @@ def delta(before, after):
             return None
         found = sword_db.find_game_sword(old["sword_id"])
         name = (found[1].get("name_zh") or found[1].get("name")) if found else None
+        fatigue_from, fatigue_to = old.get("fatigue"), new.get("fatigue")
+        fatigue_delta = (fatigue_to - fatigue_from
+                         if isinstance(fatigue_from, int) and isinstance(fatigue_to, int)
+                         else None)
         gains.append(dict(serial_id=sid, sword_id=old["sword_id"], slot=old["slot"],
                           name=name or f'{old["slot"]}位', level_from=old["level"], level_to=new["level"],
                           gain=gain, effective=gain if old["level"] < 99 else 0,
+                          fatigue_from=fatigue_from, fatigue_to=fatigue_to,
+                          fatigue_delta=fatigue_delta,
                           **sortie_cost.losses(old, new, found)))
     return dict(members=gains, effective=sum(m["effective"] for m in gains))
 
