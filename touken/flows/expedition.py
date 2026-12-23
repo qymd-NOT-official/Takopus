@@ -373,7 +373,8 @@ class ExpeditionMixin(CnExpeditionCollectViewMixin, ExpeditionCollectMixin):
             stamp_template = pack.resolve_template("@expedition/injury-stamp")
         else:
             stamp_template = cfg["injury_stamp"]["template"]
-        log_injury, detail = self._dispatch_injury_report(team_no, {})
+        departure_cache = {}
+        log_injury, detail = self._dispatch_injury_report(team_no, departure_cache)
         if detail is not None:
             yield f"[远征] 📋 日志验伤：{detail}"
             if log_injury == "重伤":
@@ -437,7 +438,8 @@ class ExpeditionMixin(CnExpeditionCollectViewMixin, ExpeditionCollectMixin):
             return False
         if proof is not None:
             yield f"[远征] ✅ 部队{team_no}已出发：时代{era}「{map_name}」，收工"
-            self._record_dispatch(team_no, era, selected_slot, map_name)
+            self._record_dispatch(team_no, era, selected_slot, map_name,
+                                  events=departure_cache.get("events"), confirmed_at=confirmed_at)
             return True
         if pack is not None:
             running_expected = pack.resolve_ocr("@expedition/running")
@@ -451,7 +453,8 @@ class ExpeditionMixin(CnExpeditionCollectViewMixin, ExpeditionCollectMixin):
             self.device.screenshot(force=True)
             if self.device.ocr(expected=running_expected, roi=running_roi):
                 yield f"[远征] ✅ 部队{team_no}已出发：时代{era}「{map_name}」，收工"
-                self._record_dispatch(team_no, era, selected_slot, map_name)
+                self._record_dispatch(team_no, era, selected_slot, map_name,
+                                      events=departure_cache.get("events"), confirmed_at=confirmed_at)
                 return True
 
         # 过场后可能回了本丸也可能还在目的地界面，找不到"远征中"就截个图让人看
@@ -498,7 +501,7 @@ class ExpeditionMixin(CnExpeditionCollectViewMixin, ExpeditionCollectMixin):
             return None, None
         return report["max_injury"], injury_detail(report)
 
-    def _record_dispatch(self, team_no, era, slot, map_name):
+    def _record_dispatch(self, team_no, era, slot, map_name, events=None, confirmed_at=None):
         """Countdown is a display record; failure to save does not undo departure."""
         code, name, dur = _map_meta(era, slot)
         rec = _load_exp_record()
@@ -509,7 +512,17 @@ class ExpeditionMixin(CnExpeditionCollectViewMixin, ExpeditionCollectMixin):
         }
         _save_exp_record(rec)
         if hasattr(self, "record_event"):
+            departure = None
+            if events:
+                try:
+                    from ..expedition_receipts import departure_snapshot
+                    age = float((self.config.get("injury_check") or {}).get("max_age_sec", 600))
+                    departure = departure_snapshot(events, team_no, confirmed_at, age)
+                except Exception:
+                    # 派遣已经成功，样本缺失不影响倒计时。
+                    pass
             self.record_event("expedition.dispatched", team_no=team_no,
+                              departure=departure, duration_min=dur, confirmed_at=confirmed_at,
                               map_code=code, map_name=map_name or name,
                               era=era, slot=slot)
 

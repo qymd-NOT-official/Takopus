@@ -486,13 +486,21 @@ class TelemetryStore:
         """
         try:
             run_id, script = self.runtime_context()
-            cursor = self._conn().execute(
-                "INSERT INTO events(ts, run_id, script, event_type, payload) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (time.time(), run_id, script, event_type, _json(payload or {})),
-            )
-            self._conn().commit()
-            return cursor.lastrowid
+            conn = self._conn()
+            ts = time.time()
+            with conn:
+                if event_type == "expedition.settled" and payload and not payload.get("receipt_key"):
+                    from .expedition_receipts import merge_visual
+                    if not conn.in_transaction:
+                        conn.execute("BEGIN IMMEDIATE")
+                    merged = merge_visual(conn, ts, payload, run_id, script)
+                    if merged is not None:
+                        return merged
+                return conn.execute(
+                    "INSERT INTO events(ts, run_id, script, event_type, payload) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (ts, run_id, script, event_type, _json(payload or {})),
+                ).lastrowid
         except Exception:
             return None
 
@@ -1487,6 +1495,8 @@ class TelemetryStore:
         # 只合并唯一匹配：精确余额一致，或同来源且五秒内相同金额。
         shadowed_attrs = set()
         payload_by_id = {r["id"]: _loads(r["payload"], {}) for r in rows}
+        from .expedition_receipts import corroborate_income
+        shadowed_attrs.update(corroborate_income(attributions, payload_by_id))
         scripts_by_amount = {}
         for a in attributions:
             if a["script"] != "youzu_log":
@@ -1508,6 +1518,10 @@ class TelemetryStore:
                 distance = abs(script["ts"] - game["ts"])
                 has_balances = all(isinstance(p.get(key), (int, float))
                                    for p in (game_payload, other) for key in ("before", "after"))
+                if (game_payload.get("receipt_key") and
+                        game_payload.get("source") == "youzu_log.conquest/complete"
+                        and other.get("source") == "expedition.settlement"):
+                    continue
                 if ((balances_match and distance <= 30)
                         or (not has_balances and same_source and distance <= 5)):
                     candidates.append(script)

@@ -155,6 +155,7 @@ class CnExpeditionCollectViewMixin:
                                   attribution="confirmed",
                                   evidence="settlement_ocr", note=note,
                                   settlement_sequence=sequence,
+                                  era=obs.get("era"), slot=obs.get("slot"),
                                   team_no=obs["team_no"], result=obs["result"],
                                   via=obs["via"])
             for entry in obs["special_rewards"]:
@@ -164,6 +165,7 @@ class CnExpeditionCollectViewMixin:
                                   attribution="confirmed",
                                   evidence="settlement_special_ocr", note=note,
                                   settlement_sequence=sequence,
+                                  era=obs.get("era"), slot=obs.get("slot"),
                                   team_no=obs["team_no"], result=obs["result"],
                                   via=obs["via"])
         # 这支队回来了，派遣记录销掉（看板倒计时用）

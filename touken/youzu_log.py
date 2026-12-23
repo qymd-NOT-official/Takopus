@@ -858,6 +858,7 @@ def build_ledger(events: list[dict]) -> dict:
     event_rewards = []
     osaka_confirmed = False
     event_sortie = False
+    expedition_keys = set()
 
     for ev in events:
         if ev["direction"] == "C->S":
@@ -920,6 +921,18 @@ def build_ledger(events: list[dict]) -> dict:
         # the remainder. Do not manufacture a balance for a receipt without a read.
         rewards = _payload_resource_rewards(payload)
         receipt_evidence = "client_reward_list"
+        expedition = None
+        if ev["endpoint"] == "/conquest/complete":
+            from .expedition_receipts import build_expedition_receipts
+            receipts = build_expedition_receipts([ev])
+            if receipts:
+                expedition = receipts[0]["payload"]
+                key = expedition["receipt_key"]
+                if key in expedition_keys:
+                    pending_requests.clear()
+                    continue
+                expedition_keys.add(key)
+                rewards = expedition["rewards"]
         if ev["endpoint"] == "/receive/get":
             # Only items the successful response explicitly confirms as received.
             ids = payload.get("serial_ids")
@@ -943,6 +956,8 @@ def build_ledger(events: list[dict]) -> dict:
                         rewards[name] = -amount * len(accepted)
                 receipt_evidence = "client_forge_recipe"
 
+        trip = ({k: expedition[k] for k in ("receipt_key", "team_no", "era", "slot")}
+                if expedition else {})
         for name, amount in rewards.items():
             old = last_known.get(name)
             new = reading.get(name)
@@ -952,6 +967,7 @@ def build_ledger(events: list[dict]) -> dict:
                 "after": {name: new if new is not None and old is not None and new - old == amount else None},
                 "via": [detail or _ENDPOINT_LABEL.get(ev["endpoint"], (ev["endpoint"] or "?").lstrip("/"))],
                 "via_endpoints": [], "evidence": receipt_evidence})
+            changes[-1].update(trip)
             if osaka_boss or (event_sortie and ev["endpoint"] == "/sally/eventforward"):
                 event_rewards.append(changes[-1])
                 if osaka_confirmed:
@@ -1025,7 +1041,7 @@ def build_ledger(events: list[dict]) -> dict:
                     "before": {"审神者经验": (exp_after - user_exp)
                                if exp_after is not None else None},
                     "after": {"审神者经验": exp_after},
-                    "via": [detail or "远征完成"],
+                    **trip, "via": [detail or "远征完成"],
                     "via_endpoints": [r["endpoint"]
                                       for r in pending_requests],
                 })
@@ -1039,7 +1055,7 @@ def build_ledger(events: list[dict]) -> dict:
                     "delta": {"刀剑经验": sword_exp},
                     "source_endpoint": ev["endpoint"], "attribution": "confirmed",
                     "before": {}, "after": {},
-                    "via": [detail or "远征完成"],
+                    **trip, "via": [detail or "远征完成"],
                     "via_endpoints": [r["endpoint"]
                                       for r in pending_requests],
                 })
@@ -1157,7 +1173,9 @@ def write_ledger(store, ledger: dict,
         max_ts = max(max_ts, ts)
     for ch in ledger["changes"]:
         ts = ch.get("ts")
-        if not ts or ts <= last_ts:
+        # 两队可以同秒归来。边界秒按趟和资源核对，旧版无键记录不重放。
+        key = ch.get("receipt_key")
+        if not ts or ts < last_ts or (ts == last_ts and not key):
             continue
         via = "、".join(ch["via"])
         for name, delta in ch["delta"].items():
@@ -1170,6 +1188,19 @@ def write_ledger(store, ledger: dict,
                 "attribution": ch.get("attribution", "inferred"),
                 "evidence": ch.get("evidence", "client_balance_difference"),
             }
+            if key:
+                payload.update({k: ch[k] for k in ("receipt_key", "team_no", "era", "slot")})
+                if not conn.in_transaction:
+                    conn.execute("BEGIN IMMEDIATE")
+                existing = conn.execute(
+                    "SELECT payload FROM events WHERE ts=? AND script=? AND event_type='resource.change'",
+                    (ts, _LEDGER_SCRIPT))
+                if any(old.get("source") == payload["source"] and old.get("resource") == name
+                       and (old.get("receipt_key") == key or
+                            (not old.get("receipt_key") and old.get("delta") == delta
+                             and old.get("note") == payload["note"]))
+                       for old in (json.loads(row["payload"]) for row in existing)):
+                    continue
             if ch.get("activity"):
                 payload["activity"] = ch["activity"]
             conn.execute(
