@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import DeskTitle from './delegation/DeskTitle.vue'
 import DeskIcon from './delegation/DeskIcon.vue'
 import DelegateEditor from './delegation/DelegateEditor.vue'
 import DelegateOverview from './delegation/DelegateOverview.vue'
@@ -8,6 +9,11 @@ import DelegateResult from './delegation/DelegateResult.vue'
 import { names, provideDelegate, type Goal } from './delegation/useDelegate'
 
 const { host, date, held, choices, plan, notice, loading, busy, hints, focus, editing, reviewing, refresh, review, budget } = provideDelegate()
+const props = defineProps<{ visible?: boolean }>()
+// 时间表和活动页都可能改动计划依据，回来重新核对，保留本次填写的选项。
+watch(() => props.visible, visible => {
+  if (visible && !busy.value && !held.value) void refresh()
+})
 const content = ref<HTMLElement>()
 const title = computed(() => {
   if (host.control.value === 'player') return '本丸交给你啦。'
@@ -34,12 +40,7 @@ async function open(key: Goal, showBudget = false) {
 
 <template>
   <section v-if="host.enabled.value" class="delegate" aria-label="今日委托">
-    <header class="desk-title">
-      <img src="../../assets/onigiri.svg" alt="" />
-      <strong>麻麻露　·　今日委托</strong>
-      <i aria-hidden="true"></i>
-      <span>{{ held ? title : date }}</span>
-    </header>
+    <DeskTitle title="今日委托" :status="held ? title : date" />
     <div class="tools">
       <div v-if="!reviewing" class="views" role="group" aria-label="委托视图">
         <button :aria-pressed="!editing" @click="editing = false"><DeskIcon icon="overview" />总览</button>
@@ -96,15 +97,7 @@ async function open(key: Goal, showBudget = false) {
   background:var(--chrome); border:1px solid #385b53;
   box-shadow:inset 1px 1px white, inset -1px -1px #83968a, 2px 2px #173b322b;
 }
-.desk-title,.tools,.desk-status,.warn { grid-column:1/-1 }
-.desk-title {
-  margin:0 -8px; padding:4px 10px; display:flex; align-items:center; gap:10px;
-  color:white; background:linear-gradient(90deg,#185649,#347e6c 72%,#327465);
-}
-.desk-title strong { letter-spacing:1px }
-.desk-title img { width:23px; height:23px; image-rendering:pixelated }
-.desk-title i { flex:1; height:12px; background:repeating-linear-gradient(transparent 0 2px,#fff4 2px 3px) }
-.desk-title span { font-size:13px }
+.tools,.desk-status,.warn { grid-column:1/-1 }
 .tools,.views,.tools button { display:flex; align-items:center; gap:7px }
 .tools { padding:0 0 9px; border-bottom:1px solid #a4afa1; box-shadow:0 1px white }
 .tools button:not(.start) { padding:6px 12px; color:inherit; border:1px solid transparent }
@@ -139,9 +132,6 @@ legend { padding:0 6px; font-weight:700; color:#254b41 }
 .desk-status i.attention { background:#f6b353 }
 @media(max-width:800px) {
   .delegate { grid-template-columns:minmax(0,1fr); padding:4px 8px 8px; gap:8px }
-  .desk-title { margin:0 -4px; gap:5px; padding:4px 6px }
-  .desk-title strong { letter-spacing:0; font-size:13px }
-  .desk-title span { font-size:12px }
   .garden,.list small,.refresh span,.desk-status span:nth-child(2) { display:none }
   .tools,.views,.tools button { gap:4px }
   .tools button:not(.start) { padding:6px 5px }

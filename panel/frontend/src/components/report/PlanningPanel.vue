@@ -14,6 +14,7 @@ import ResourceGoalGuide from './ResourceGoalGuide.vue'
 import FragmentGoalGuide from './FragmentGoalGuide.vue'
 import GameplayPlanner from './GameplayPlanner.vue'
 import PlanningOverview from './PlanningOverview.vue'
+import PlanningDesk from './PlanningDesk.vue'
 import DelegatePanel from './DelegatePanel.vue'
 import DayTimeline from '../DayTimeline.vue'
 
@@ -30,6 +31,7 @@ const emit = defineEmits<{
 const planning = ref<PlanningReport | null>(null)
 const timeline = ref<EventTimelineReport | null>(null)
 const dayTimeline = ref<DayTimelineData | null>(null)
+const desk = ref<InstanceType<typeof PlanningDesk>>()
 const dayTimelineRequest = ref(0)
 const focusRefresh = ref(0)
 const focusSaving = ref(false)
@@ -384,11 +386,14 @@ async function scrollToElement(selector: string) {
   element?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
 }
 
-function openRaidRecommendation() {
+async function openRaidRecommendation() {
+  desk.value?.show('schedule')
+  await nextTick()
   dayTimelineRequest.value += 1
 }
 
 async function openCustomForm() {
+  desk.value?.show('goals')
   goalNotice.value = ''
   formOpen.value = true
   form.value = { ...form.value, note: '' }
@@ -438,119 +443,125 @@ onMounted(load)
     <p v-if="error" class="planning-error">{{ error }}</p>
     <p v-if="goalNotice" class="planning-success" role="status">✓ {{ goalNotice }}</p>
 
-    <DelegatePanel />
-    <DayTimeline daily-settings :server="props.server" :active-script="props.activeScript" :recovery-run-id="props.recoveryRunId" :refresh-request="focusRefresh" :adopt-recommendation-request="dayTimelineRequest" collapsible @open-dismantle-list="emit('openDismantleList')" @timeline-updated="dayTimeline = $event" @gameplay-settings-saved="gameplaySaved" @open-expedition="emit('openExpedition')" />
-    <PlanningOverview v-if="planning" :budgets-enabled="features.resourceBudgets" :planning="planning" :budgets="budgetGoals" :resource-focus="dayTimeline?.expedition_help.resource_focus" :suggested-resource="dayTimeline?.expedition_help.suggested_resource" :focus-saving="focusSaving" @change-focus="changeResourceFocus" @open-expedition="emit('openExpedition')" />
-    <EventTimeline v-if="features.activityPlanning"
-      id="event-timeline"
-      :timeline="timeline"
-      :abacuses="planning?.events || []"
-      :goals="planning?.goals || []"
-      :loading="loading"
-      :error="timelineError"
-      :estimate-saving="estimateSaving"
-      :goal-saving="abacusGoalSaving"
-      :target-saving="tamaTargetSaving"
-      :target-error="error"
-      :activity-paces="activityPaces"
-      :day-timeline="dayTimeline"
-      @save-estimate="saveEstimate"
-      @save-tama-target="saveTamaTarget"
-      @add-goal="goalFromAbacus"
-      @add-stock-goal="goalFromStockTarget"
-      @open-activity="(script, loops) => emit('openActivity', script, loops)"
-      @open-raid-recommendation="openRaidRecommendation"
-      @refresh-planning="load"
-    />
+    <PlanningDesk ref="desk" :events="features.activityPlanning" :recovery-run-id="props.recoveryRunId"
+      :waiting="dayTimeline?.workflow_waits?.length ?? 0" :goal-count="customGoals.length">
+      <template #today="{ visible }"><DelegatePanel :visible="visible" /></template>
+      <template #schedule>
+        <DayTimeline daily-settings :server="props.server" :active-script="props.activeScript" :recovery-run-id="props.recoveryRunId" :refresh-request="focusRefresh" :adopt-recommendation-request="dayTimelineRequest" @open-dismantle-list="emit('openDismantleList')" @timeline-updated="dayTimeline = $event" @gameplay-settings-saved="gameplaySaved" @open-expedition="emit('openExpedition')" />
+      </template>
+      <template #events>
+        <EventTimeline v-if="features.activityPlanning"
+          id="event-timeline"
+          :timeline="timeline"
+          :abacuses="planning?.events || []"
+          :goals="planning?.goals || []"
+          :loading="loading"
+          :error="timelineError"
+          :estimate-saving="estimateSaving"
+          :goal-saving="abacusGoalSaving"
+          :target-saving="tamaTargetSaving"
+          :target-error="error"
+          :activity-paces="activityPaces"
+          :day-timeline="dayTimeline"
+          @save-estimate="saveEstimate"
+          @save-tama-target="saveTamaTarget"
+          @add-goal="goalFromAbacus"
+          @add-stock-goal="goalFromStockTarget"
+          @open-activity="(script, loops) => emit('openActivity', script, loops)"
+          @open-raid-recommendation="openRaidRecommendation"
+          @refresh-planning="load"
+        />
 
-    <EventPointsHistory v-if="features.activityPlanning" />
-    <!-- 活动参谋只读国服刀帐出简报：日服家底走自己的档案，先不混用 -->
-    <EventBriefingPanel v-if="features.activityPlanning" />
-    <header class="planning-toolbar">
-      <div><h3>自定目标</h3><span v-if="customGoals.length">{{ customGoals.length }} 个</span></div>
-      <button v-if="!formOpen" type="button" class="secondary" @click="openCustomForm">＋ 添加</button>
-    </header>
+        <EventPointsHistory v-if="features.activityPlanning" />
+        <!-- 活动参谋只读国服刀帐出简报：日服家底走自己的档案，先不混用 -->
+        <EventBriefingPanel v-if="features.activityPlanning" />
+      </template>
+      <template #goals>
+        <header class="planning-toolbar">
+          <div><h3>自定目标</h3><span v-if="customGoals.length">{{ customGoals.length }} 个</span></div>
+          <button v-if="!formOpen" type="button" class="secondary" @click="openCustomForm">＋ 添加</button>
+        </header>
 
-    <form v-if="formOpen" class="planning-form" @submit.prevent="saveGoal">
-      <header>
-        <div><h4>自定目标</h4><p>{{ !features.resourceForecast ? '记下资源目标；日服速度预测待适配。' : '选一个真正想盯住的结果，另一项交给狐之助估算。' }}</p></div>
-        <button type="button" class="planning-close" aria-label="关闭目标表单" @click="formOpen = false">×</button>
-      </header>
-      <div class="planning-form-fields">
-        <label>目标类型
-          <select v-model="form.kind">
-            <option value="resource">攒资源</option>
-            <option v-if="features.activityPlanning" value="fragment">集碎片（异去）</option>
-          </select>
-        </label>
-        <label v-if="form.kind === 'resource'">目标看什么
-          <select v-model="form.goal_mode">
-            <option value="amount_target">攒到多少</option>
-            <option value="deadline_target">到哪一天</option>
-          </select>
-        </label>
-        <label v-if="form.kind === 'resource'">攒什么
-          <select v-model="form.resource">
-            <option v-for="name in goalResources" :key="name" :value="name">{{ name }}</option>
-          </select>
-        </label>
-        <label v-else>集哪种碎片
-          <select v-model="form.fragment" required>
-            <option v-for="name in fragmentNames" :key="name" :value="name">{{ name }}</option>
-          </select>
-        </label>
-        <label v-if="form.goal_mode === 'amount_target'">{{ form.kind === 'fragment' ? '想集几个' : '想攒到多少' }}
-          <input v-model.number="form.target" type="number" min="1" :step="form.kind === 'fragment' ? 1 : 1000" required>
-        </label>
-        <label v-else>想看到哪天
-          <input v-model="form.deadline" type="date" :min="localToday()" required>
-        </label>
-        <label>备注
-          <input v-model="form.note" maxlength="50" placeholder="可不填">
-        </label>
-      </div>
-      <div class="planning-form-actions">
-        <button type="submit" class="primary" :disabled="saving">{{ saving ? '记账中……' : '立下目标' }}</button>
-        <button type="button" class="secondary" @click="formOpen = false">取消</button>
-      </div>
-    </form>
-
-    <section v-if="customGoals.length" class="planning-goal-list planning-goals-section">
-        <article v-for="goal in customGoals" :key="goal.id" class="planning-goal" :class="[goal.status, { 'pace-behind': goal.can_finish === false, 'pace-on-track': goal.can_finish === true }]">
+        <form v-if="formOpen" class="planning-form" @submit.prevent="saveGoal">
           <header>
-            <span><b>{{ goal.note || `${goal.resource}目标` }}</b><small>{{ !features.resourceForecast ? (goal.goal_mode === 'amount_target' ? '数量目标 · 日期预测待适配' : `日期目标 · ${goalDeadline(goal)} 截止`) : goal.kind === 'fragment' ? '碎片目标 · 异去' : `${goal.goal_mode === 'stock_target' ? '活动目标' : goal.kind === 'event' ? '活动预算' : goal.goal_mode === 'amount_target' ? '数量目标' : goal.goal_mode === 'deadline_target' ? '日期目标' : '手动目标'} · ${goal.goal_mode === 'amount_target' ? `${goalDeadline(goal)} 预计达成` : `${goalDeadline(goal)} 截止`}` }}</small></span>
-            <em>{{ goalStatusLabel(goal) }}</em>
-            <button type="button" class="planning-delete" title="删掉这个目标" @click="removeGoal(goal.id)">×</button>
+            <div><h4>自定目标</h4><p>{{ !features.resourceForecast ? '记下资源目标；日服速度预测待适配。' : '选一个真正想盯住的结果，另一项交给狐之助估算。' }}</p></div>
+            <button type="button" class="planning-close" aria-label="关闭目标表单" @click="formOpen = false">×</button>
           </header>
-          <template>
-            <strong class="planning-goal-result">{{ goalHeadline(goal) }}</strong>
-            <p v-if="goalAction(goal)" class="planning-next-action">{{ goalAction(goal) }}</p>
-            <div class="planning-goal-progress">
-              <progress v-if="goal.current != null && goal.target != null" :value="goalProgress(goal)" max="100" :aria-label="`${goal.resource}目标进度`" />
-              <p><span>当前 <b>{{ fmt(goal.current) }}</b><template v-if="goal.target != null"> / {{ fmt(goal.target) }}</template> {{ goal.resource }}</span><span v-if="goalProgressMeta(goal)">{{ goalProgressMeta(goal) }}</span></p>
-            </div>
-            <ResourceGoalGuide
-              v-if="goal.resource !== '小判' && (goal.kind || 'resource') === 'resource' && goal.goal_mode !== 'stock_target' && !['done', 'expired'].includes(goal.status) && acquisitionGuide(goal)"
-              :guide="acquisitionGuide(goal)!"
-            />
-            <FragmentGoalGuide
-              v-else-if="goal.kind === 'fragment'"
-              :goal="goal"
-              :guide="fragmentGuide(goal)"
-              :notes="planning?.fragment_notes ?? null"
-            />
-          </template>
-          <details>
-            <summary>查看预测依据</summary>
-            <p>{{ goal.message }}</p>
-          </details>
-        </article>
-    </section>
+          <div class="planning-form-fields">
+            <label>目标类型
+              <select v-model="form.kind">
+                <option value="resource">攒资源</option>
+                <option v-if="features.activityPlanning" value="fragment">集碎片（异去）</option>
+              </select>
+            </label>
+            <label v-if="form.kind === 'resource'">目标看什么
+              <select v-model="form.goal_mode">
+                <option value="amount_target">攒到多少</option>
+                <option value="deadline_target">到哪一天</option>
+              </select>
+            </label>
+            <label v-if="form.kind === 'resource'">攒什么
+              <select v-model="form.resource">
+                <option v-for="name in goalResources" :key="name" :value="name">{{ name }}</option>
+              </select>
+            </label>
+            <label v-else>集哪种碎片
+              <select v-model="form.fragment" required>
+                <option v-for="name in fragmentNames" :key="name" :value="name">{{ name }}</option>
+              </select>
+            </label>
+            <label v-if="form.goal_mode === 'amount_target'">{{ form.kind === 'fragment' ? '想集几个' : '想攒到多少' }}
+              <input v-model.number="form.target" type="number" min="1" :step="form.kind === 'fragment' ? 1 : 1000" required>
+            </label>
+            <label v-else>想看到哪天
+              <input v-model="form.deadline" type="date" :min="localToday()" required>
+            </label>
+            <label>备注
+              <input v-model="form.note" maxlength="50" placeholder="可不填">
+            </label>
+          </div>
+          <div class="planning-form-actions">
+            <button type="submit" class="primary" :disabled="saving">{{ saving ? '记账中……' : '立下目标' }}</button>
+            <button type="button" class="secondary" @click="formOpen = false">取消</button>
+          </div>
+        </form>
 
+        <section v-if="customGoals.length" class="planning-goal-list planning-goals-section">
+            <article v-for="goal in customGoals" :key="goal.id" class="planning-goal" :class="[goal.status, { 'pace-behind': goal.can_finish === false, 'pace-on-track': goal.can_finish === true }]">
+              <header>
+                <span><b>{{ goal.note || `${goal.resource}目标` }}</b><small>{{ !features.resourceForecast ? (goal.goal_mode === 'amount_target' ? '数量目标 · 日期预测待适配' : `日期目标 · ${goalDeadline(goal)} 截止`) : goal.kind === 'fragment' ? '碎片目标 · 异去' : `${goal.goal_mode === 'stock_target' ? '活动目标' : goal.kind === 'event' ? '活动预算' : goal.goal_mode === 'amount_target' ? '数量目标' : goal.goal_mode === 'deadline_target' ? '日期目标' : '手动目标'} · ${goal.goal_mode === 'amount_target' ? `${goalDeadline(goal)} 预计达成` : `${goalDeadline(goal)} 截止`}` }}</small></span>
+                <em>{{ goalStatusLabel(goal) }}</em>
+                <button type="button" class="planning-delete" title="删掉这个目标" @click="removeGoal(goal.id)">×</button>
+              </header>
+              <template>
+                <strong class="planning-goal-result">{{ goalHeadline(goal) }}</strong>
+                <p v-if="goalAction(goal)" class="planning-next-action">{{ goalAction(goal) }}</p>
+                <div class="planning-goal-progress">
+                  <progress v-if="goal.current != null && goal.target != null" :value="goalProgress(goal)" max="100" :aria-label="`${goal.resource}目标进度`" />
+                  <p><span>当前 <b>{{ fmt(goal.current) }}</b><template v-if="goal.target != null"> / {{ fmt(goal.target) }}</template> {{ goal.resource }}</span><span v-if="goalProgressMeta(goal)">{{ goalProgressMeta(goal) }}</span></p>
+                </div>
+                <ResourceGoalGuide
+                  v-if="goal.resource !== '小判' && (goal.kind || 'resource') === 'resource' && goal.goal_mode !== 'stock_target' && !['done', 'expired'].includes(goal.status) && acquisitionGuide(goal)"
+                  :guide="acquisitionGuide(goal)!"
+                />
+                <FragmentGoalGuide
+                  v-else-if="goal.kind === 'fragment'"
+                  :goal="goal"
+                  :guide="fragmentGuide(goal)"
+                  :notes="planning?.fragment_notes ?? null"
+                />
+              </template>
+              <details>
+                <summary>查看预测依据</summary>
+                <p>{{ goal.message }}</p>
+              </details>
+            </article>
+        </section>
 
-
-
-    <GameplayPlanner v-if="features.activityPlanning" @goal-saved="gameplayGoalSaved" />
+        <PlanningOverview v-if="planning" :budgets-enabled="features.resourceBudgets" :planning="planning" :budgets="budgetGoals" :resource-focus="dayTimeline?.expedition_help.resource_focus" :suggested-resource="dayTimeline?.expedition_help.suggested_resource" :focus-saving="focusSaving" @change-focus="changeResourceFocus" @open-expedition="emit('openExpedition')" />
+        <GameplayPlanner v-if="features.activityPlanning" @goal-saved="gameplayGoalSaved" />
+      </template>
+    </PlanningDesk>
   </section>
 </template>
 

@@ -16,7 +16,7 @@ function left(minute: number) { return percent(minute, props.chart.minutes) + '%
     </div>
     <div class="tl-axis">
       <span v-for="t in ticks" :key="t" class="tl-gridline" :style="{ left: left(t) }"></span>
-      <div v-for="m in chart.markers" :key="m.kind" class="tl-marker" :style="{ left: left(m.time_min) }"><i>{{ m.label }}</i></div>
+      <div v-for="m in chart.markers" :key="m.kind" class="tl-marker" :class="{ 'tl-marker-end': m.time_min > chart.minutes * 0.9 }" :style="{ left: left(m.time_min) }"><i>{{ m.label }}</i></div>
       <div class="tl-now" :style="{ left: left(chart.now) }"></div>
       <slot>
         <div v-for="(label, index) in chart.labels" :key="label" class="tl-lane">
@@ -57,4 +57,7 @@ function left(minute: number) { return percent(minute, props.chart.minutes) + '%
 <style scoped>
 .tl-point { position: absolute; top: 50%; width: 9px; height: 16px; border-radius: 3px; background: #c8ae77; transform: translate(-50%, -50%); }
 .tl-point.is-task { background: #7da17c; }
+.tl-marker.tl-marker-end i { left:auto; right:8px }
+.tl-tick { white-space:nowrap }
+.tl-axis .tl-now::before { top:0 }
 </style>

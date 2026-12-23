@@ -400,7 +400,7 @@ function candidateRange(candidate: EventTimelineCandidate) {
   <section class="event-timeline-card">
     <header class="timeline-heading">
       <div>
-        <h4>活动</h4>
+        <h4>近期活动</h4>
       </div>
       <span v-if="timeline?.calendar_stale" class="timeline-stale">日历可能不是最新</span>
     </header>
@@ -422,8 +422,7 @@ function candidateRange(candidate: EventTimelineCandidate) {
               <header>
                 <div>
                   <span class="event-tags">
-                    <span v-if="group.key === 'upcoming'" class="event-state">即将开始</span>
-                    <span v-else-if="group.key === 'ended'" class="event-state">已收官</span>
+                    <span v-if="group.key === 'ended'" class="event-state">已收官</span>
                     <span v-if="supportsTokenLearning(entry)" class="experience-tag" :class="`source-${abacusFor(entry)?.keys_source || 'new'}`">{{ experienceLabel(entry) }}</span>
                   </span>
                   <h5>{{ entry.name }} <small class="event-moment">{{ axisMoment(entry, group.key) }}</small></h5>

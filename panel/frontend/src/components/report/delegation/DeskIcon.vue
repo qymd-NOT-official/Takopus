@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Goal } from './useDelegate'
-defineProps<{ icon: Goal | 'overview' | 'edit' | 'refresh' }>()
+defineProps<{ icon: Goal | 'overview' | 'edit' | 'refresh' | 'schedule' | 'goals' }>()
 </script>
 
 <template>
@@ -36,6 +36,19 @@ defineProps<{ icon: Goal | 'overview' | 'edit' | 'refresh' }>()
       <path d="M2 1h10v14H2z"/><path fill="#fffbe4" d="M3 2h8v12H3z"/>
       <path d="M4 4h5v1H4zM4 6h4v1H4zM5 10h1V9h1V8h1V7h1V6h1V5h1V4h1V3h2v1h1v1h1v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H5z"/>
       <path fill="#e9ae52" d="M6 11h1v-1h1V9h1V8h1V7h1V6h1V5h1v1h1v1h-1v1h-1v1h-1v1h-1v1h-1v1H8v1H6z"/>
+    </g>
+    <g v-else-if="icon === 'schedule'">
+      <path d="M4 1h8v1h2v2h1v8h-1v2h-2v1H4v-1H2v-2H1V4h1V2h2z"/>
+      <path fill="#c4e2ee" d="M5 2h6v1h2v2h1v6h-1v2h-2v1H5v-1H3v-2H2V5h1V3h2z"/>
+      <path fill="#fffdee" d="M5 3h6v2h1v6h-1v1H5v-1H4V5h1z"/>
+      <path d="M7 4h2v4h2v2H7z"/>
+    </g>
+    <g v-else-if="icon === 'goals'">
+      <path d="M1 2h6v1h8v11H1z"/>
+      <path fill="#e3a946" d="M2 3h4v1h8v9H2z"/>
+      <path fill="#fff7d8" d="M3 5h10v6H3z"/>
+      <path fill="#f8d883" d="M2 7h12v6H2z"/>
+      <path fill="#be7a28" d="M8 9h5v2H8z"/>
     </g>
     <path v-else fill="#227264" d="M5 2h6v1h2V1h2v6H9V5h2V4H5v1H4v2H2V5h1V4h1V3h1zM11 14H5v-1H3v2H1V9h6v2H5v1h6v-1h1V9h2v2h-1v1h-1v1h-1z"/>
   </svg>
