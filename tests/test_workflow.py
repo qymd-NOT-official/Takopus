@@ -323,9 +323,13 @@ class WorkflowRunnerTests(unittest.TestCase):
             {"name": "库存快照", "status": "✓"},
             {"name": "领任务奖励", "status": "✓"},
         ])
-        # 成绩单 schema 与日课一致
+        # 成绩单 schema 与日课一致；finished=True 时附 K20 汇总段
         self.assertEqual(set(report),
-                         {"run_id", "finished_at", "finished", "all_green", "steps"})
+                         {"run_id", "finished_at", "finished", "all_green", "steps",
+                          "summary"})
+        summary = report["summary"]
+        self.assertEqual([u["name"] for u in summary["unfinished"]], [])
+        self.assertEqual(summary["formation_return"], {"status": "none"})
 
     def test_conflicts_do_not_cancel_independent_rewards(self):
         from touken.flow_control import FlowAborted

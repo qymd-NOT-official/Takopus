@@ -609,6 +609,12 @@ def _flush_report(report, finished: bool):
             "all_green": finished and not fails,
             "steps": [{"name": n, "status": s} for n, s in report],
         }
+        if finished:
+            try:
+                from touken.run_summary import build_run_summary
+                payload["summary"] = build_run_summary(report)
+            except Exception:
+                pass  # 汇总缺席不许拖垮成绩单
         (status_dir / "latest_report.json").write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         return payload
