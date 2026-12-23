@@ -914,7 +914,16 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
         agent._expedition_takeover_remaining = None
         if node["type"] == "raid" or node["type"] == "daily_sortie":
             agent._raid_takeover_remaining = None
-        ok, detail = yield from _run_node(defn, agent, node_params, config_path)
+        if (node["type"] == "sortie" and delegation_limits is not None and defer_wait
+                and defer_expedition and agent._koban_watch):
+            from .koban_interleave import between_loops
+            agent._between_sortie_loops = between_loops
+            try:
+                ok, detail = yield from _run_node(defn, agent, node_params, config_path)
+            finally:
+                agent._between_sortie_loops = None
+        else:
+            ok, detail = yield from _run_node(defn, agent, node_params, config_path)
         pending_runs = getattr(agent, '_expedition_takeover_remaining', None)
         if pending_runs is None and (node['type'] == 'raid' or node['type'] == 'daily_sortie' and node['params'].get('sortie_mode') == 'raid'):
             pending_runs = getattr(agent, '_raid_takeover_remaining', None)

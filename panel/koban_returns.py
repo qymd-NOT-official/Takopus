@@ -49,10 +49,16 @@ def wait(goal, pending, *, partial=None):
 
 
 def resume(config_path, params, make_agent):
+    state = params["workflow_resume"]
+    pending = yield from collect_due(state, lambda: make_agent(config_path), time.time())
+    yield from wait(state["goal"], pending)
+    yield "[小判远征] 本次收派结束"
+
+
+def collect_due(state, get_agent, now):
+    """执行一次到期核对，返回仍待收的班次。调用方决定继续练级还是交回计时器。"""
     from .koban_outlook import dispatch_stream
 
-    state = params["workflow_resume"]
-    now = time.time()
     goal = state["goal"]
     if now >= goal["end"]:
         yield "[小判远征] 秘宝已结束，只收取已派出的归来奖励，不再续派"
@@ -65,13 +71,11 @@ def resume(config_path, params, make_agent):
             continue
         (ready if item["due"] <= now else later).append(item)
     if not ready or player_control.held():
-        yield from wait(goal, ready + later)
-        return
-    agent = make_agent(config_path)
+        return ready + later
+    agent = get_agent()
     agent.device.screenshot(force=True)
     if player_control.held():
-        yield from wait(goal, ready + later)
-        return
+        return ready + later
     if not agent._collect_at_home():
         raise FlowAborted("不在本丸，已停止本次小判远征续派")
     agent.current_location = "本丸"
@@ -92,14 +96,13 @@ def resume(config_path, params, make_agent):
     def guarded_collect(*args, **kwargs):
         if player_control.held():
             raise _PlayerHeld
-        yield from original_collect(*args, **kwargs)
+        return (yield from original_collect(*args, **kwargs))
 
     agent.collect_expedition_stream = guarded_collect
     try:
         result = yield from dispatch_stream(agent, routes, goal, returning=True)
     except _PlayerHeld:
-        yield from wait(goal, ready + later)
-        return
+        return ready + later
     finally:
         agent.collect_expedition_stream = original_collect
     if not result.ok:
@@ -107,5 +110,4 @@ def resume(config_path, params, make_agent):
     later.extend(departures(routes, records, counts, goal["end"]))
     if agent.current_location != "本丸":
         yield from agent.navigate_to_stream("本丸")
-    yield from wait(goal, later)
-    yield "[小判远征] 本次收派结束"
+    return later

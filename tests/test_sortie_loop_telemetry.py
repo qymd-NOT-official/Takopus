@@ -871,3 +871,98 @@ class LoopRecordPairingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_delegate_interleaves_two_returns_without_restarting_sortie(monkeypatch, tmp_path):
+    import copy
+    from panel import activity_automation, koban_outlook, scheduler, server, workflow, workflow_waits
+    from touken import player_control
+    from touken.flows.report_judge import Verdict
+
+    clock = [1800000000]
+    calls, records = [], {}
+    # 收派前各有一次独立的本丸画面确认。
+    circle = PRE + [{"result", "march"}, {"home"}]
+    agent = _LoopHost(circle + [{"home"}] + circle + [{"home"}] + circle)
+    agent._collect_at_home = lambda: "home" in agent.device.frame
+    agent.collect_expedition_stream = lambda **kw: iter(())
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    monkeypatch.setattr(workflow, "STATUS_DIR", tmp_path)
+    monkeypatch.setattr(workflow, "_finale", lambda *a, **kw: iter(()))
+    monkeypatch.setattr(activity_automation, "_pending", lambda: None)
+    monkeypatch.setattr(player_control, "held", lambda: False)
+    monkeypatch.setattr(scheduler, "expedition_records", lambda: copy.deepcopy(records))
+    monkeypatch.setattr(scheduler, "managed_teams", lambda: set())
+    monkeypatch.setattr(workflow_waits, "waiting_teams", lambda: set())
+    monkeypatch.setattr("touken.flows.sortie.time.sleep", lambda *_: None)
+    monkeypatch.setattr("touken.flows.sortie_cn.find_deploy_button", lambda *a, **kw: Point(1, 1))
+
+    def first(host, params, path):
+        host._koban_watch = dict(goal={"end": clock[0] + 86400}, pending=[
+            dict(team=4, code="B1", due=clock[0], stamp="first", left=1)])
+        records["4"] = dict(map_code="B1", dispatched_at="first")
+        yield "首趟已派出"
+
+    def handle(host, routes, goal, returning):
+        assert host is agent and returning and host.current_location == "本丸"
+        calls.append((len(host.by_type("sortie.completed")), [r["team_no"] for r in routes]))
+        if routes:
+            records["4"] = dict(map_code="B1", duration_min=90,
+                                dispatched_at=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(clock[0])))
+            host.current_location = "远征"
+        yield "收取完毕"
+        return Verdict(True)
+
+    original_record = agent.record_event
+
+    def record(kind, **payload):
+        original_record(kind, **payload)
+        if kind == "sortie.completed":
+            clock[0] += 5500
+
+    agent.record_event = record
+    monkeypatch.setitem(workflow.NODE_REGISTRY["expedition"], "run", first)
+    monkeypatch.setattr(koban_outlook, "dispatch_stream", handle)
+    plan = [dict(type="expedition", params={}),
+            dict(type="sortie", params=dict(chapter=1, map_no=1, team_no=3, runs=3,
+                                            auto_march=False, auto_equip=False))]
+    lines = list(workflow.run_workflow("qa", plan, lambda _: agent, defer_wait=True,
+                                       defer_expedition=True, delegation_limits={}))
+    assert calls == [(1, [4]), (2, [])], lines
+    assert [r["payload"]["sequence"] for r in agent.by_type("sortie.completed")] == [1, 2, 3]
+    assert agent._koban_watch is None and agent._between_sortie_loops is None
+
+
+def test_interleave_retreat_and_player_priority():
+    def checkpoint(host, team):
+        calls.append((team, len(host.by_type("sortie.retreated_before_boss"))))
+        yield "已收取"
+        return True
+
+    for held in (False, True):
+        calls = []
+        host = _LoopHost((PRE + [{"result", "march"}, {"march"}]) * 2)
+        host._between_sortie_loops = checkpoint
+        host._expedition_takeover_requested = lambda: held and bool(host.by_type("sortie.retreated_before_boss"))
+        with patch("touken.flows.sortie_cn.CV2_AVAILABLE", True), patch(
+                "touken.flows.sortie_cn.boss_distance_from_image", side_effect=[2, 1, 2, 1]):
+            _run(host, auto_march=False, max_loops=2, retreat_before_boss=True)
+        if held:
+            assert calls == [] and host._expedition_takeover_remaining == 1
+        else:
+            assert calls == [(3, 1)]
+            assert len(host.by_type("sortie.retreated_before_boss")) == 2
+
+
+def test_interleave_failure_at_home_returns_red_without_starting_another_loop():
+    from touken.flow_control import FlowAborted
+
+    def checkpoint(host, team):
+        yield "检查归来"
+        raise FlowAborted("收取未确认")
+
+    host = _LoopHost(PRE + [{"result", "march"}, {"home"}])
+    host._between_sortie_loops = checkpoint
+    verdict = _run_verdict(host, auto_march=False, max_loops=2)
+    assert not verdict.ok and "已完成 1/2 圈" in verdict.status
+    assert len(host.by_type("sortie.loop_started")) == 1

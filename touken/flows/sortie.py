@@ -8,7 +8,7 @@ SortieMixin 保留现有国服调用入口；SortieLoopMixin 可与其他服的�
 import time
 
 from ..injury_recovery import recover_injury_stream
-from ..flow_control import BattleProgress
+from ..flow_control import BattleProgress, FlowAborted
 from .report_judge import Verdict, _equip_warning_status, _is_fail
 from .sortie_cn import CnSortieViewMixin, _parse_fragment_counts, _parse_popup_map
 
@@ -653,6 +653,21 @@ class SortieLoopMixin:
                 prepared_at = time.time()
                 if note:
                     yield "[出阵] " + note
+                # 只在一圈已经记完、下一圈尚未选图时交给委托。末圈由工作流收尾。
+                checkpoint = getattr(self, "_between_sortie_loops", None)
+                if checkpoint and loop_no <= max_loops and not self._expedition_takeover_requested():
+                    try:
+                        handled = yield from checkpoint(self, team_no)
+                    except FlowAborted as exc:
+                        if self.current_location != "本丸":
+                            raise
+                        # 在本丸的明确失败走常规收工，让临时编队有机会归还。
+                        status = f"✗ 远征收派中止，已完成 {loop_no - 1}/{max_loops} 圈：{exc}"
+                        yield status
+                        return status
+                    if handled:
+                        map_page_ready = False
+                        prepared_at = time.time()
 
         yield f"[出阵] ✓ 全部 {max_loops} 圈跑完，部队{team_no}辛苦啦，收工！"
         return f"✓ 全部 {max_loops} 圈跑完，部队{team_no}辛苦啦，收工！"
