@@ -147,3 +147,101 @@ def test_recovery_respects_manual_changes(monkeypatch, tmp_path, moved_to_other_
         next(step)
     assert done.value.value is True
     assert activity._pending() is None
+
+
+
+def _run(gen):
+    """生成器函数的返回值在 StopIteration.value 里。"""
+    try:
+        while True:
+            next(gen)
+    except StopIteration as stop:
+        return stop.value
+
+def _pending_checkpoint(tmp_path, monkeypatch, with_decision=True):
+    """写一份待归还断点，返回 record。"""
+    record = {"team": 1, "before": dict(zip("123456", "123456")),
+              "after": dict(zip("123456", "123457")), "original": {"6": "6"},
+              "status": "pending"}
+    if with_decision:
+        record["decision_id"] = "tok-1"
+    monkeypatch.setattr(activity, "_PENDING", tmp_path / "restore.json")
+    activity._save_pending(record)
+    return record
+
+
+def _agent():
+    agent = SimpleNamespace(current_location="本丸", _activity_loan=None)
+    agent.records = []
+    agent.record_event = lambda kind, **payload: agent.records.append(payload)
+
+    def navigate(location):
+        agent.current_location = location
+        yield location
+
+    agent.navigate_to_stream = navigate
+    return agent
+
+
+def test_recover_pending_after_restart(monkeypatch, tmp_path):
+    """重启后：本地进程标记丢光，按 pending 文件接手归还，成功则清账。"""
+    record = _pending_checkpoint(tmp_path, monkeypatch, with_decision=False)
+    agent = _agent()
+    monkeypatch.setattr("touken.player_control.held", lambda: False)
+
+    def restore(host, plan):
+        yield "还原中"
+        activity._save_pending({**plan, "status": "restored"})  # 真 _restore 的收尾动作
+        return True
+
+    monkeypatch.setattr(activity, "_restore", restore)
+    stream = activity.recover_pending(agent, activity._pending())
+    assert "核对上次借用的部队1" in next(stream)
+    assert _run(stream) is True
+    # decision_id 重启后补发并持久化，归还成功后断点清空、标记归还
+    assert activity._pending() is None
+    assert agent._activity_loan is None
+
+
+def test_recover_pending_respects_player_control(monkeypatch, tmp_path):
+    """玩家接管中：recover_pending 直接不动，断点原样保留。"""
+    _pending_checkpoint(tmp_path, monkeypatch)
+    agent = _agent()
+    monkeypatch.setattr("touken.player_control.held", lambda: True)
+    assert _run(activity.recover_pending(agent, activity._pending())) is False
+    assert agent._activity_loan is None
+    assert activity._pending()["status"] == "pending"
+
+
+def test_recover_interrupted_keeps_pending(monkeypatch, tmp_path):
+    """归还途中翻车：断点保留待归还，记录中断事实，标记不丢。"""
+    record = _pending_checkpoint(tmp_path, monkeypatch)
+    agent = _agent()
+    agent._activity_loan = record["decision_id"]
+
+    def restore(host, plan):
+        yield "还原中"
+        raise RuntimeError("画面卡死")
+
+    monkeypatch.setattr(activity, "_restore", restore)
+    assert _run(activity.recover_current(agent)) is False
+    assert agent._activity_loan == "tok-1"
+    assert activity._pending()["status"] == "pending"
+    assert any(r.get("reason") == "归还时中断" and r.get("status") == "pending"
+               for r in agent.records)
+
+
+def test_recover_restore_failed_reports_pending(monkeypatch, tmp_path):
+    """归还核对没通过（非异常）：同样保留断点并记「暂未核对原阵容」。"""
+    record = _pending_checkpoint(tmp_path, monkeypatch)
+    agent = _agent()
+    agent._activity_loan = record["decision_id"]
+
+    def restore(host, plan):
+        yield "还原中"
+        return False
+
+    monkeypatch.setattr(activity, "_restore", restore)
+    assert _run(activity.recover_current(agent)) is False
+    assert activity._pending()["status"] == "pending"
+    assert any(r.get("reason") == "暂未核对原阵容" for r in agent.records)
