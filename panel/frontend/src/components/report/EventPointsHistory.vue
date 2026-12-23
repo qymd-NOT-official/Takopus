@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { api } from '../../api'
 import type { EventPointsActivity, EventPointsTimelineResponse } from '../../types'
+const props = defineProps<{ expand?: boolean; startDate?: string }>()
+const drawer = ref<HTMLDetailsElement>()
+watch(() => props.expand, value => { if (drawer.value && value) drawer.value.open = true })
 const events = ref<EventPointsActivity[]>([]), selected = ref('')
 const history = ref<EventPointsTimelineResponse>()
 const busy = ref(false), error = ref('')
@@ -18,8 +21,13 @@ async function open(event: Event) {
   busy.value = true; error.value = ''
   try {
     const data = await api.eventPointsList()
-    events.value = [...data.events].sort((a, b) => b.start_at.localeCompare(a.start_at))
-    selected.value = events.value[0]?.event_id || ''
+    // 游戏日历也有编号和日期都为 0 的占位行。
+    events.value = data.events
+      .filter(item => Number(item.event_id) > 0 && typeof item.start_at === 'string' && typeof item.end_at === 'string')
+      .map(item => ({ ...item, event_id: String(item.event_id) }))
+      .sort((a, b) => b.start_at.localeCompare(a.start_at))
+    const current = events.value.find(item => item.start_at.slice(0, 10) === props.startDate)
+    selected.value = current?.event_id || (props.startDate ? '' : events.value[0]?.event_id || '')
   } catch { error.value = '活动清单暂时没有翻开，收起后再打开即可重试。' }
   finally { busy.value = false }
   if (selected.value) await load()
@@ -27,10 +35,10 @@ async function open(event: Event) {
 </script>
 
 <template>
-  <details class="event-points-history" @toggle="open">
+  <details ref="drawer" class="event-points-history" @toggle="open">
     <summary>活动点数记录</summary>
     <p class="note">按游戏活动期整理实读点数；未读到的时段不补零。活动名称还未对应时显示编号。</p>
-    <label v-if="events.length">活动期 <select v-model="selected" @change="load"><option v-for="event in events" :key="event.event_id" :value="event.event_id">{{ event.start_at.slice(0, 10) }}～{{ event.end_at.slice(0, 10) }} · 活动 {{ event.event_id }}</option></select></label>
+    <label v-if="events.length">活动期 <select v-model="selected" @change="load"><option v-if="!selected" value="" disabled>本期尚无记录，可查看往期</option><option v-for="event in events" :key="event.event_id" :value="event.event_id">{{ event.start_at.slice(0, 10) }}～{{ event.end_at.slice(0, 10) }} · 活动 {{ event.event_id }}</option></select></label>
     <p v-if="busy">正在翻记录……</p>
     <p v-else-if="error" role="alert">{{ error }} <button v-if="selected" @click="load">重试</button></p>
     <p v-else-if="!events.length">还没有采集到游戏活动清单。</p>

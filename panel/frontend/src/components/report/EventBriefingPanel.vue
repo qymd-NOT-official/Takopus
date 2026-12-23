@@ -22,6 +22,7 @@ import {
   type EventBriefingFormData,
 } from './eventBriefingModel'
 
+const props = defineProps<{ recommend?: boolean }>()
 const form = ref<EventBriefingFormData>(defaultBriefingForm())
 const pick = ref('')
 const swordOptions = ref<Array<{ name: string; type: string }>>([])
@@ -61,8 +62,27 @@ onMounted(async () => {
   }
 })
 
-watch(form, value => saveBriefingForm(value), { deep: true })
+// 只给空表单预填，打开活动页不会覆盖已记住的条件。
+let suggested = ''
+watch(form, value => {
+  if (JSON.stringify(value) !== suggested) saveBriefingForm(value)
+}, { deep: true })
+watch([() => props.recommend, guideEntries], ([active, entries]) => {
+  if (!active || guidePick.value || generating.value || briefing.value ||
+      JSON.stringify(form.value) !== JSON.stringify(defaultBriefingForm())) return
+  const match = entries.find(entry => entry.id === 'hanafuda')
+  if (!match) return
+  guidePick.value = match.id
+  applyGuide()
+  suggested = JSON.stringify(form.value)
+  void generate()
+})
 
+function useFlowerGuide() {
+  guidePick.value = 'hanafuda'
+  applyGuide()
+  void generate()
+}
 function applyGuide() {
   const entry = selectedGuideEntry.value
   briefing.value = null
@@ -137,7 +157,9 @@ async function saveFormation(apply: boolean) {
 <template>
   <section class="briefing-panel">
     <form class="briefing-form" @submit.prevent="generate">
-      <h2>活动开幕参谋</h2>
+      <h2>编队参谋</h2>
+      <button v-if="recommend && guidePick !== 'hanafuda' && guideEntries.some(item => item.id === 'hanafuda')" type="button"
+        :disabled="generating" @click="useFlowerGuide">按秘宝之里推荐</button>
       <div class="briefing-setup">
         <label class="guide-pick">活动或地图
           <select v-model="guidePick" :disabled="guideFailed || !guideEntries.length" @change="applyGuide">

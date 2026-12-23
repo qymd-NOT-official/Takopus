@@ -20,7 +20,8 @@ function preferencesSaved() {
   void refresh()
 }
 const preferencesTarget = ref<HTMLElement>()
-defineExpose({ preferencesSaved, preferencesTarget })
+const flower = computed(() => plan.value?.flower)
+defineExpose({ preferencesSaved, preferencesTarget, flower })
 const content = ref<HTMLElement>()
 const title = computed(() => {
   if (host.control.value === 'player') return '本丸交给你啦。'

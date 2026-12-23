@@ -51,7 +51,13 @@ async function syncFormation() {
     formationSyncing.value = false
   }
 }
-function editTarget(entry: EventTimelineEntry) { targetEntry.value = entry; targetDialog.value?.showModal() }
+defineExpose({ editTarget })
+function editTarget(entry: EventTimelineEntry) {
+  targetEntry.value = entry
+  const target = abacusByName.value.get(entry.name)?.tama_target ?? entry.budget?.tama_target
+  if (target != null) tamaTargetInputs.value[entry.name] = String(target)
+  targetDialog.value?.showModal()
+}
 watch(() => props.targetSaving, (value, previous) => {
   const entry = targetEntry.value
   if (previous && !value && !props.targetError && entry && abacusByName.value.get(entry.name)?.tama_target === Number(tamaTargetInputs.value[entry.name])) targetDialog.value?.close()
@@ -602,6 +608,7 @@ function candidateRange(candidate: EventTimelineCandidate) {
         </div>
       </details>
     </div>
+  <Teleport to="body">
   <dialog ref="targetDialog" class="event-target-dialog" aria-label="修改本期目标" @click="($event.target === targetDialog) && targetDialog?.close()">
     <template v-if="targetEntry">
       <h3>{{ targetEntry.name }} · 修改目标</h3>
@@ -612,6 +619,7 @@ function candidateRange(candidate: EventTimelineCandidate) {
       <button type="button" class="secondary" @click="targetDialog?.close()">关闭</button>
     </template>
   </dialog>
+  </Teleport>
   </section>
 </template>
 

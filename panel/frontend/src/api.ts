@@ -59,7 +59,7 @@ export const api = {
     canTotal: boolean; todayTarget: number | null
     harvest?: boolean
     flower?: {
-      upcoming: boolean; period: string; target: number; current: number | null; reward: string
+      upcoming: boolean; period: string; cost?: number | null; target: number; current: number | null; reward: string
       steps: number[]; dailyRuns: number; lines: string[]; price: number; source: string
       outlook?: { cash: string[]; routes: string[]; warning: string; fallback?: string } | null
     } | null

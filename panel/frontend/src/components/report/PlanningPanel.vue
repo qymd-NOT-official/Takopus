@@ -9,6 +9,7 @@ const goalResources = resourceNames.filter(name => name !== '甲州金')
 const fragmentNames = computed(() => Object.keys(planning.value?.fragments || {}))
 import EventPointsHistory from './EventPointsHistory.vue'
 import EventBriefingPanel from './EventBriefingPanel.vue'
+import EventRoom from './EventRoom.vue'
 import EventTimeline from './EventTimeline.vue'
 import ResourceGoalGuide from './ResourceGoalGuide.vue'
 import FragmentGoalGuide from './FragmentGoalGuide.vue'
@@ -33,6 +34,7 @@ const planning = ref<PlanningReport | null>(null)
 const timeline = ref<EventTimelineReport | null>(null)
 const dayTimeline = ref<DayTimelineData | null>(null)
 const delegate = ref<InstanceType<typeof DelegatePanel>>()
+const calendar = ref<InstanceType<typeof EventTimeline>>()
 const desk = ref<InstanceType<typeof PlanningDesk>>()
 const dayTimelineRequest = ref(0)
 const focusRefresh = ref(0)
@@ -459,32 +461,36 @@ onMounted(load)
           </template>
         </DayTimeline>
       </template>
-      <template #events>
-        <EventTimeline v-if="features.activityPlanning"
-          id="event-timeline"
-          :timeline="timeline"
-          :abacuses="planning?.events || []"
-          :goals="planning?.goals || []"
-          :loading="loading"
-          :error="timelineError"
-          :estimate-saving="estimateSaving"
-          :goal-saving="abacusGoalSaving"
-          :target-saving="tamaTargetSaving"
-          :target-error="error"
-          :activity-paces="activityPaces"
-          :day-timeline="dayTimeline"
-          @save-estimate="saveEstimate"
-          @save-tama-target="saveTamaTarget"
-          @add-goal="goalFromAbacus"
-          @add-stock-goal="goalFromStockTarget"
-          @open-activity="(script, loops) => emit('openActivity', script, loops)"
-          @open-raid-recommendation="openRaidRecommendation"
-          @refresh-planning="load"
-        />
-
-        <EventPointsHistory v-if="features.activityPlanning" />
-        <!-- 活动参谋只读国服刀帐出简报：日服家底走自己的档案，先不混用 -->
-        <EventBriefingPanel v-if="features.activityPlanning" />
+      <template #events="{ visible }">
+        <EventRoom :timeline="timeline" :preview="delegate?.flower" :visible="visible" :loading="loading" :error="timelineError"
+          @refresh="load" @target="calendar?.editTarget($event)">
+          <template #calendar>
+            <EventTimeline ref="calendar" v-if="features.activityPlanning"
+              id="event-timeline"
+              :timeline="timeline"
+              :abacuses="planning?.events || []"
+              :goals="planning?.goals || []"
+              :loading="loading"
+              :error="timelineError"
+              :estimate-saving="estimateSaving"
+              :goal-saving="abacusGoalSaving"
+              :target-saving="tamaTargetSaving"
+              :target-error="error"
+              :activity-paces="activityPaces"
+              :day-timeline="dayTimeline"
+              @save-estimate="saveEstimate"
+              @save-tama-target="saveTamaTarget"
+              @add-goal="goalFromAbacus"
+              @add-stock-goal="goalFromStockTarget"
+              @open-activity="(script, loops) => emit('openActivity', script, loops)"
+              @open-raid-recommendation="openRaidRecommendation"
+              @refresh-planning="load"
+            />
+          </template>
+          <template #history="{ open, startDate }"><EventPointsHistory :key="startDate" :expand="open" :start-date="startDate" /></template>
+          <!-- 活动参谋只读国服刀帐出简报：日服家底走自己的档案，先不混用 -->
+          <template #team="{ recommend }"><EventBriefingPanel :recommend="recommend" /></template>
+        </EventRoom>
       </template>
       <template #goals>
         <header class="planning-toolbar">
