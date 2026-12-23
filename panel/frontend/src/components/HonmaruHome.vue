@@ -188,23 +188,6 @@ function eventBudget(event: EventTimelineEntry) {
 }
 function errorMessage(error: unknown) { return error instanceof Error ? error.message : '暂时没能保存，请再试一次。' }
 
-const executingToday = ref(false)
-const todayExecutionMessage = ref('')
-async function executeToday() {
-  if (isJp.value || executingToday.value) return
-  executingToday.value = true
-  todayExecutionMessage.value = ''
-  try {
-    todayExecutionMessage.value = (await api.executeToday()).message
-    await loadSummaries()
-  } catch (error) {
-    todayExecutionMessage.value = errorMessage(error)
-    if (todayExecutionMessage.value.includes('中断')) emit('planning')
-  } finally {
-    executingToday.value = false
-  }
-}
-
 async function loadHome() {
   const data = await api.honmaruHome(props.server)
   profile.value = { ...emptyProfile(), ...data.profile }
@@ -227,7 +210,7 @@ async function loadSummaries() {
   ] : [
     { label: '近期记录', run: async () => { runs.value = (await api.dataRuns(12)).items } },
     { label: '规划', run: async () => { planning.value = await api.planning() } },
-    { label: '今日安排', run: async () => { dayPlan.value = await api.dayTimeline() } },
+    { label: '时间表', run: async () => { dayPlan.value = await api.dayTimeline() } },
     { label: '本丸收获', run: async () => {
       const from = Date.parse(`${today.value}T00:00:00+08:00`) / 1000
       const data = await api.dataEvents(1000, undefined, from - 6 * 86400, from + 86400)
@@ -335,12 +318,12 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 
     <section class="honmaru-journal" aria-label="本丸动态">
       <header class="journal-heading"><div><p class="home-eyebrow">{{ todayLabel }}</p><h2>{{ welcome }}</h2></div><button v-if="isJp" type="button" class="home-primary" :disabled="launchingGame" @click="launchGame">{{ launchingGame ? '启动中…' : '启动游戏' }}</button><button v-else type="button" class="home-primary" :disabled="!homeReady" @click="writeNote()">＋ 写小记</button></header>
-      <div class="home-office-link"><div><span class="office-dot" :class="{ active }"></span><p><strong>{{ active ? currentActivityTitle : isJp ? '日服本丸 · 数据自动更新' : 'まあ丸待命中' }}</strong><small v-if="active && currentActivityStep">{{ currentActivityStep }}</small></p></div><div class="home-office-actions"><button v-if="!active && !isJp" type="button" class="home-primary" :disabled="executingToday || !dayPlan?.conductor.available" @click="executeToday">{{ executingToday ? '正在接班…' : '一键执行今日安排' }}</button><button v-if="active" type="button" class="home-text-button" @click="emit('office')">去执务台 →</button></div></div>
+      <div class="home-office-link"><div><span class="office-dot" :class="{ active }"></span><p><strong>{{ active ? currentActivityTitle : isJp ? '日服本丸 · 数据自动更新' : 'まあ丸待命中' }}</strong><small v-if="active && currentActivityStep">{{ currentActivityStep }}</small></p></div><div class="home-office-actions"><button v-if="!active && !isJp" type="button" class="home-primary" @click="emit('planning')">查看今日委托</button><button v-if="active" type="button" class="home-text-button" @click="emit('office')">去执务台 →</button></div></div>
       <div v-for="block in interruptedRaids" :key="block.run_id" class="home-raid-reminder" role="status">
         <span>联队战中断了 · 已完成 {{ block.recovery!.completed }}/{{ block.runs }} 圈</span>
         <button type="button" class="home-text-button" @click="emit('resumeRaid', block.run_id!)">去继续 →</button>
       </div>
-      <p v-if="todayExecutionMessage" class="home-notice" role="status">{{ todayExecutionMessage }}</p>
+
       <div class="journal-filter" aria-label="记录筛选"><button type="button" :class="{ selected: filter === 'all' }" :aria-pressed="filter === 'all'" @click="filter = 'all'; limit = 8">本丸动态</button><button type="button" :class="{ selected: filter === 'notes' }" :aria-pressed="filter === 'notes'" @click="filter = 'notes'; limit = 8">我的小记 <span>{{ notes.length }}</span></button><button type="button" class="journal-refresh" :disabled="loading" @click="refresh">{{ loading ? '整理中…' : '刷新' }}</button></div>
       <button v-if="isJp && filter === 'notes'" type="button" class="home-text-button" :disabled="!homeReady" @click="writeNote()">＋ 写小记</button>
       <div v-if="!entries.length" class="journal-empty"><span aria-hidden="true">✿</span><h3>{{ loading ? '正在翻看本丸记录…' : '日子还长，慢慢记。' }}</h3><p>{{ filter === 'notes' ? '今天的碎念、喜欢的一刻，都可以写在这里。' : '你写下的小记和最近的执务记录，会按日期留在这里。' }}</p><button v-if="!loading" type="button" class="home-text-button" :disabled="!homeReady" @click="writeNote()">写下第一笔 →</button></div>

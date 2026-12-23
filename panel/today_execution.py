@@ -150,12 +150,12 @@ def execute_today(runner, timeline_fn, raid_settings_fn, *,
         old = dc.load_state(state_path)
         same_day = old and old.get("day_start") == timeline["day_start"]
         if same_day and any(b["status"] in {"interrupted", "blocked"} for b in old["blocks"]):
-            raise ValueError("还有中断的安排；要重新开工，请先点「停止今日安排」结束旧安排")
+            raise ValueError("还有中断的排班，请先到时间表点「取消本次排班」")
         if same_day and old.get("today_execution") and (daily_preset is None or old.get("unified_today")) and (
                 old.get("enabled") or all(b["status"] == "ended" for b in old["blocks"])):
-            return {"ok": True, "message": "今日安排已经完成了。" if all(b["status"] == "ended" for b in old["blocks"]) else "今日安排已经接班了。"}
+            return {"ok": True, "message": "本次排班已完成。" if all(b["status"] == "ended" for b in old["blocks"]) else "本次排班已生效。"}
         if runner.is_running:
-            raise ValueError("还有任务正在执行，等它收工后再接今日安排")
+            raise ValueError("还有任务正在执行，等它收工后再预约")
         if same_day and any(b["status"] == "running" for b in old["blocks"]):
             raise ValueError("上次的任务还在核对，请稍后刷新时间表")
         settings = raid_settings_fn()
@@ -218,7 +218,7 @@ def execute_today(runner, timeline_fn, raid_settings_fn, *,
                 temporary = path.with_suffix(path.suffix + ".rollback")
                 temporary.write_bytes(content if content is not None else b"null\n")
                 temporary.replace(path)
-            raise ValueError("今日安排暂时没保存成功，原来的安排已保留，请重试") from None
+            raise ValueError("排班暂时没保存成功，原来的安排已保留，请重试") from None
         raid_runs = sum(b.get("runs", 0) for b in candidate["blocks"]
                         if b["kind"] == "raid" and b["status"] == "pending")
         daily = any(b["kind"] == "daily" and b["status"] == "pending" for b in candidate["blocks"])
@@ -232,7 +232,7 @@ def execute_today(runner, timeline_fn, raid_settings_fn, *,
                                  for s in adopted))
             return {'ok': True, 'message': ('今日安排已接班：远征与日课分别执行，最后按设置收工。'
                     if not (daily_preset.get('daily_ui') or {}).get('startTime') else
-                    '今日安排已接班，将按设置的开始时间执行。') + activity_note +
+                    '预约成功，将按设置的开始时间执行。') + activity_note +
                     ('远征仍在暂停，日课可以照常开工。' if paused > datetime.now().strftime("%Y-%m-%d %H:%M:%S") else '')}
         if records:
             pieces.append(f"远征 {len(records)} 班")

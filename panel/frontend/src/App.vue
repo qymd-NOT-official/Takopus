@@ -46,7 +46,6 @@ const current = ref<string | null>(null)
 const startingScript = ref<string | null>(null)
 const workflowDraft = ref<WorkflowPreset | null>(null)
 const workflowPanel = ref<{ dirty: boolean; locked: boolean } | null>(null)
-const dailyEntry = ref(0)
 function openDailyWorkflow() { tab.value = 'planning' }
 function openExpeditionPlanning() {
   if (jpMode) selected.value = 'jp-expedition'
@@ -311,10 +310,6 @@ async function runSelectedWorkflow() {
   await startWorkflow(preset)
 }
 async function startWorkflow(preset: WorkflowIdentity) {
-  if (preset.id === 'builtin-daily') {
-    try { message.value = (await api.executeToday()).message } catch (error) { message.value = error instanceof Error ? error.message : '今日安排没有启动' }
-    return
-  }
   if (running.value || stopping.value || startingWorkflow.value) return
   if (workflowDraft.value?.id === preset.id && (workflowPanel.value?.dirty || workflowPanel.value?.locked)) {
     openWorkflowPreset(preset.id)
@@ -630,10 +625,7 @@ async function runScript(scriptKey: string) {
 }
 
 async function run() {
-  if (selected.value === 'daily') {
-    try { message.value = (await api.executeToday()).message } catch (error) { message.value = error instanceof Error ? error.message : '今日安排没有启动' }
-    return
-  }
+  if (selected.value === 'daily') return openDailyWorkflow()
   await runScript(selected.value)
 }
 
@@ -803,7 +795,7 @@ watch(tab, value => {
             />
           </template>
         </TaskForm>
-        <div v-else-if="selected === dailyKey" class="workflow-live-bar"><strong>一键日课在规划页设置</strong><button type="button" @click="openDailyWorkflow">打开日课安排</button></div>
+        <div v-else-if="selected === dailyKey" class="workflow-live-bar"><strong>一键日课在规划页设置</strong><button type="button" @click="openDailyWorkflow">打开规划</button></div>
         <!-- 自动排班已按老大意思藏起（温柔刀）：SchedulePanel 组件保留在仓库，UI 不再挂载。 -->
         <ListsPanel v-else-if="selectedList" :key="selectedList.key" embedded :initial="selectedList.field" :server="appServer" />
         <p v-else class="task-empty-state">请在左侧选择玩法</p>
@@ -872,10 +864,10 @@ watch(tab, value => {
         <div v-if="selectedWorkflow && !(running && current === workflowKey)" class="workflow-live-bar"><strong>「{{ selectedWorkflow.name }}」 · {{ selectedWorkflow.nodes.length }} 块积木</strong><button type="button" class="secondary" @click="selectedWorkflow && openWorkflowPreset(selectedWorkflow.id)">调整</button><button type="button" class="primary" :disabled="running || stopping || startingWorkflow" @click="runSelectedWorkflow">跑这条</button></div>
         <div v-else-if="selected.startsWith('wf:') && !(running && current === workflowKey)" class="workflow-live-bar"><strong>这条工作流已经被删啦，去「自定义」里收拾一下常用功能吧</strong></div>
         <div v-if="selected === dailyKey && !(running && current === workflowKey)" class="workflow-live-bar">
-          <strong>今日安排 · 一键日课</strong>
-          <button type="button" class="secondary" @click="openDailyWorkflow">调整日课安排</button>
+          <strong>{{ dailyKey === 'daily' ? '今日委托' : '日服日课' }}</strong>
+          <button type="button" class="secondary" @click="openDailyWorkflow">{{ dailyKey === 'daily' ? '查看委托' : '调整日课' }}</button>
           <button v-if="running && current === dailyKey" type="button" class="danger" :disabled="stopping" @click="stop">{{ stopping ? '正在停止…' : '停止日课' }}</button>
-          <button v-else type="button" class="primary" :disabled="running || stopping || startingWorkflow || !!startingScript" @click="run">执行今日安排</button>
+          <button v-else-if="dailyKey !== 'daily'" type="button" class="primary" :disabled="running || stopping || startingWorkflow || !!startingScript" @click="run">执行日课</button>
         </div>
         <OverviewTaskCard
           v-if="selectedInfo && selected !== dailyKey && !(running && current === workflowKey)"
@@ -904,7 +896,7 @@ watch(tab, value => {
     <!-- 开发工具（模板/流程工坊）：框选、命名都是未保存草稿，切走后保留组件，回来继续。 -->
     <MaamaruFrame v-if="!loading && devToolsEnabled && (tab === 'devtools' || devtoolsMounted)" v-show="tab === 'devtools'" variant="single" page-class="single-layout devtools-page" @scroll="onStageScroll"><DevToolsPanel /></MaamaruFrame>
     <!-- Keep the editor mounted after first use, including in-flight saves and scroll position. -->
-    <MaamaruFrame v-if="!loading && (tab === 'workflow' || workflowDraft)" v-show="tab === 'workflow'" variant="single" page-class="single-layout workflow-page" @scroll="onStageScroll"><WorkflowPanel ref="workflowPanel" v-model:draft="workflowDraft" :daily-entry="dailyEntry" :preset-jump="presetJump" :active="tab === 'workflow'" :running="running" :current="current" :stopping="stopping" :busy="startingWorkflow" :running-workflow="runningWorkflow" @started="workflowStarted" @saved="workflowSaved" @deleted="workflowDeleted" @stop="stop" @office="tab = 'office'" /><p v-if="message" class="toast" @click="message = ''">{{ message }}</p></MaamaruFrame>
+    <MaamaruFrame v-if="!loading && (tab === 'workflow' || workflowDraft)" v-show="tab === 'workflow'" variant="single" page-class="single-layout workflow-page" @scroll="onStageScroll"><WorkflowPanel ref="workflowPanel" v-model:draft="workflowDraft" :preset-jump="presetJump" :active="tab === 'workflow'" :running="running" :current="current" :stopping="stopping" :busy="startingWorkflow" :running-workflow="runningWorkflow" @started="workflowStarted" @saved="workflowSaved" @deleted="workflowDeleted" @stop="stop" @office="tab = 'office'" /><p v-if="message" class="toast" @click="message = ''">{{ message }}</p></MaamaruFrame>
     <div v-if="!ledgerMode && !jpMode && schedulerWarning" class="scheduler-warning"><strong>远征即将接管游戏</strong><span>{{ schedulerWarning }}</span><button @click="pauseScheduler">先别动游戏</button></div>
     <SwordListDrawer
       :open="advancedDrawer === 'pumpkin'"

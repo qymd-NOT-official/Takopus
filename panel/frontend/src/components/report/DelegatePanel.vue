@@ -14,6 +14,13 @@ const props = defineProps<{ visible?: boolean }>()
 watch(() => props.visible, visible => {
   if (visible && !busy.value && !held.value) void refresh()
 })
+const preferences = ref(false)
+function preferencesSaved() {
+  preferences.value = false
+  void refresh()
+}
+const preferencesTarget = ref<HTMLElement>()
+defineExpose({ preferencesSaved, preferencesTarget })
 const content = ref<HTMLElement>()
 const title = computed(() => {
   if (host.control.value === 'player') return '本丸交给你啦。'
@@ -41,7 +48,11 @@ async function open(key: Goal, showBudget = false) {
 <template>
   <section v-if="host.enabled.value" class="delegate" aria-label="今日委托">
     <DeskTitle title="今日委托" :status="held ? title : date" />
-    <div class="tools">
+    <div class="tools" v-if="preferences">
+      <strong>日课偏好</strong>
+      <button class="start" @click="preferences = false">返回委托</button>
+    </div>
+    <div v-else class="tools">
       <div v-if="!reviewing" class="views" role="group" aria-label="委托视图">
         <button :aria-pressed="!editing" @click="editing = false"><DeskIcon icon="overview" />总览</button>
         <button :aria-pressed="editing" @click="open(focus)"><DeskIcon icon="edit" />分项调整</button>
@@ -54,6 +65,8 @@ async function open(key: Goal, showBudget = false) {
         {{ host.control.value === 'player' ? '交还麻麻露' : host.control.value === 'yielding' ? '正在交接…' : host.running.value ? '我要玩' : reviewing ? '返回修改' : '核对委托' }}
       </button>
     </div>
+    <div ref="preferencesTarget" class="daily-preferences" v-show="preferences"></div>
+    <template v-if="!preferences">
     <div v-if="notice || plan?.warnings.length" role="status" class="warn">
       <div v-if="notice">{{ notice }}　<button @click="refresh">重新预览</button></div>
       <div v-for="line in plan?.warnings" :key="line">{{ line }}</div>
@@ -74,6 +87,7 @@ async function open(key: Goal, showBudget = false) {
             </div>
           </div>
         </fieldset>
+        <button class="prefs-link" :disabled="busy" @click="preferences = true">日课偏好　›</button>
         <div class="garden" aria-hidden="true"><img src="../../assets/onigiri.svg" alt="" /></div>
       </div>
       <div ref="content" class="delegate-content" tabindex="-1">
@@ -86,6 +100,7 @@ async function open(key: Goal, showBudget = false) {
       <span>{{ held ? '交接完成后，自动操作和排班都会暂停。' : '仅本次生效，原排班照常' }}</span>
       <span>已选 {{ choices.goals.length }} / 4</span>
     </footer>
+    </template>
   </section>
 </template>
 
@@ -97,6 +112,14 @@ async function open(key: Goal, showBudget = false) {
   background:var(--chrome); border:1px solid #385b53;
   box-shadow:inset 1px 1px white, inset -1px -1px #83968a, 2px 2px #173b322b;
 }
+.daily-preferences {
+  grid-column:1/-1; min-width:0; padding:12px; background:#f2f5ec; border:1px solid #92a399;
+  --ink:#203d37; --ink-dim:#52685b; --paper-line:#bfccbd; --line:#bfccbd;
+  --paper-card:#fffefa; --paper:#fffefa; --paper-panel:#f2f5ec;
+  --fox-gold-deep:#225e4e; --fox-gold:#225e4e; --fox-gold-pale:#e5eee2;
+}
+.daily-preferences:empty::after { content:'正在读取日课。如长时间没有显示，请到时间表刷新。' }
+.prefs-link { width:100%; border:1px solid #9aa99d; padding:6px 12px; text-align:left; font:inherit; color:#25483f; background:#f8faf1; cursor:pointer }
 .tools,.desk-status,.warn { grid-column:1/-1 }
 .tools,.views,.tools button { display:flex; align-items:center; gap:7px }
 .tools { padding:0 0 9px; border-bottom:1px solid #a4afa1; box-shadow:0 1px white }

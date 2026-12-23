@@ -30,7 +30,7 @@ function currentActivity(rows: DailyRow[], defs: WorkflowNodeDef[], available: s
 }
 export function dailyRows(preset: WorkflowPreset, defs: WorkflowNodeDef[], activity: string | string[]): DailyRow[] {
   const available = typeof activity === 'string' ? (activity ? [activity] : []) : activity
-  if (preset.daily_ui?.rows) {
+  if (preset.daily_ui?.rows && !preset.daily_ui.rows.some(r => r.id === 'scheduleSource')) {
     const saved = clone(preset.daily_ui.rows).filter(row => row.id !== 'boot').map(row => row.id === 'signin' ? {...row, label: '签到'} : row.id === 'expedition' ? {...row, label: '指定远征'} : row)
     if (!saved.some(row => row.id === 'synthesize')) {
       const old = saved.find(row => row.id === 'custom' && row.nodes.some(node => node.type === 'synthesize'))
@@ -67,6 +67,15 @@ export function dailyRows(preset: WorkflowPreset, defs: WorkflowNodeDef[], activ
   if (extras.length) rows.push({id:'custom',label:'原有其他步骤',enabled:true,nodes:clone(extras)})
   return currentActivity(rows, defs, available)
 }
+// 初次只设闹钟时保留原始步骤及顺序，尤其不能顺带补上刀解或替换当期活动。
+export function scheduledPreset(current: WorkflowPreset, timing: Omit<NonNullable<WorkflowPreset['daily_ui']>, 'rows'>, after: WorkflowPreset['after']): WorkflowPreset {
+  const rows = current.daily_ui?.rows ?? [{
+    id: 'scheduleSource', label: '原日课', enabled: true,
+    nodes: current.nodes.filter(node => !['boot_emulator', 'login', 'snapshot', 'ledger_sync'].includes(node.type)),
+  }]
+  return { ...current, after, daily_ui: { ...current.daily_ui, ...timing, rows } }
+}
+
 export function compileDaily(rows: DailyRow[], tail: WorkflowNode[]): WorkflowNode[] {
   return clone([{type:'boot_emulator',params:{}}, {type:'login',params:{}}, ...rows.filter(r => r.enabled).flatMap(r => r.nodes), ...tail])
 }

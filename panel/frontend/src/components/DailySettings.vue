@@ -8,12 +8,12 @@ import ParamField from './ParamField.vue'
 import SwordListDrawer from './SwordListDrawer.vue'
 import { matchesRule } from '../visibility'
 import { raidDayRecommendation } from './report/planningLinkModel'
-import { activityTypes, autoActivityType, compileDaily, listJumpDraft, makeNode, scheduleFlagsOf, withRecommendedRuns, type DailyRow } from './dailySettingsModel'
+import { activityTypes, autoActivityType, compileDaily, listJumpDraft, makeNode, scheduledPreset, scheduleFlagsOf, withRecommendedRuns, type DailyRow } from './dailySettingsModel'
 import type { DayTimeline, ScriptParams, WorkflowNode, WorkflowNodeDef, WorkflowPreset } from '../types'
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T }
-const props = defineProps<{ timeline?: DayTimeline; server?: string; activeScript?: string | null }>()
+const props = defineProps<{ timeline?: DayTimeline; preferencesTarget?: HTMLElement; server?: string; activeScript?: string | null }>()
 const source = dailySettingsSource(props.server)
-const emit = defineEmits<{saved: []; openDismantleList: []; paramsSaved: [params: ScriptParams]}>()
+const emit = defineEmits<{preferencesSaved: []; saved: []; openDismantleList: []; paramsSaved: [params: ScriptParams]}>()
 const defs = ref<WorkflowNodeDef[]>([])
 const rows = ref<DailyRow[]>([])
 const preset = ref<WorkflowPreset | null>(null)
@@ -45,12 +45,13 @@ const plannedExpeditions = ref(true)
 const running = ref(false)
 const defaultLabels = ref<string[]>([])
 const ready = computed(() => source.scripted ? rows.value.length > 0 : !!preset.value)
-watch(() => props.activeScript, script => { if (source.scripted) running.value = !!script })
+watch(() => props.activeScript, script => { running.value = !!script })
 const useRecommendedRuns = ref(false)
 const manualActivityParams = ref<WorkflowNode['params'] | null>(null)
 const savedSignature = ref('')
 const activityNotice = ref('')
-const settingsSignature = computed(() => JSON.stringify({ rows: rows.value, after: after.value, startTime: startTime.value, autoSchedule: autoSchedule.value, autoExecutePlan: autoExecutePlan.value, plannedExpeditions: plannedExpeditions.value, useRecommendedRuns: useRecommendedRuns.value, manualActivityParams: manualActivityParams.value }))
+const settingsSignature = computed(() => JSON.stringify([rows.value, useRecommendedRuns.value, manualActivityParams.value]))
+const scheduleMessage = ref('')
 const unsaved = computed(() => !loading.value && settingsSignature.value !== savedSignature.value)
 const recommendation = computed(() => {
   if (!props.timeline) return null
@@ -93,12 +94,13 @@ async function load() {
       savedSignature.value = settingsSignature.value
       return
     }
+    const draft = 'draft' in settings ? settings.draft : null
     const previousActivity = preset.value.daily_ui?.rows.find(row => row.id === 'activity')?.nodes[0]?.type
       || preset.value.nodes.find(node => activityTypes.includes(node.type))?.type
       || String(preset.value.nodes.find(node => node.type === 'daily_sortie')?.params.sortie_mode || '')
     tail.value = clone(preset.value.nodes.filter(n => ['snapshot', 'ledger_sync'].includes(n.type)))
-    useRecommendedRuns.value = preset.value.daily_ui?.useRecommendedRuns === true
-    manualActivityParams.value = preset.value.daily_ui?.manualActivityParams ? clone(preset.value.daily_ui.manualActivityParams) : null
+    useRecommendedRuns.value = (draft || preset.value).daily_ui?.useRecommendedRuns === true
+    manualActivityParams.value = clone((draft || preset.value).daily_ui?.manualActivityParams ?? null)
     plannedExpeditions.value = preset.value.daily_ui?.plannedExpeditions !== false
     after.value = preset.value.after || 'none'; startTime.value = preset.value.daily_ui?.startTime || ''
     const flags = scheduleFlagsOf(preset.value.daily_ui)
@@ -111,7 +113,7 @@ async function load() {
     const teamNotice = currentActivity === 'hyakki' ? '百鬼夜行固定使用第一部队。'
       : newActivity?.params.team_no != null ? '请核对出阵部队。' : ''
     activityNotice.value = changed ? `原来的${definition(previousActivity)?.label || previousActivity}已不在当期活动中，已切换为${definition(currentActivity!)?.label || currentActivity}。${teamNotice}请确认设置后保存。` : ''
-    savedSignature.value = changed ? '' : settingsSignature.value
+    savedSignature.value = (changed || draft) ? '' : settingsSignature.value
   } catch (err) { message.value = err instanceof Error ? err.message : '日课加载失败' }
   finally { loading.value = false }
 }
@@ -146,7 +148,7 @@ function openDismantleList() {
 async function saveExpeditionPrefs(rounds: number, teams: number[]) {
   busy.value = true
   try { await api.setExpeditionHelpPrefs(rounds, teams); emit('saved') }
-  catch (err) { message.value = err instanceof Error ? err.message : '远征偏好没有保存成功' }
+  catch (err) { scheduleMessage.value = err instanceof Error ? err.message : '远征偏好没有保存成功' }
   finally { busy.value = false }
 }
 async function saveTrainingAutoSend(event: Event) {
@@ -164,7 +166,7 @@ async function saveTrainingAutoSend(event: Event) {
 async function setResourceFocus(event: Event) {
   busy.value = true
   try { await api.setExpeditionResourceFocus((event.target as HTMLSelectElement).value); emit('saved') }
-  catch (err) { message.value = err instanceof Error ? err.message : '远征偏好没有保存成功' }
+  catch (err) { scheduleMessage.value = err instanceof Error ? err.message : '远征偏好没有保存成功' }
   finally { busy.value = false }
 }
 function setRounds(event: Event) { void saveExpeditionPrefs(Number((event.target as HTMLSelectElement).value), props.timeline!.expedition_help.available_teams) }
@@ -182,27 +184,39 @@ function workflowDraft(current: WorkflowPreset): WorkflowPreset {
   const activity = rows.value.find(r => r.id === 'activity')
   const activityType = activity?.nodes[0]?.type
   if (activity?.enabled && activityType !== autoActivityType && !activityOptions.value.some(d => d.script === activityType)) throw new Error('当前选择的活动未开放，请更换活动或取消勾选')
-  return {...current, nodes, after: after.value, daily_mode: true,
-    daily_ui: {rows: clone(rows.value), startTime: startTime.value, plannedExpeditions: plannedExpeditions.value, useRecommendedRuns: useRecommendedRuns.value, autoSchedule: autoSchedule.value, autoExecutePlan: autoExecutePlan.value, manualActivityParams: manualActivityParams.value ? clone(manualActivityParams.value) : undefined}}
+  return {...current, nodes, daily_mode: true,
+    daily_ui: {startTime: '', ...current.daily_ui, rows: clone(rows.value), useRecommendedRuns: useRecommendedRuns.value,
+      manualActivityParams: manualActivityParams.value ? clone(manualActivityParams.value) : undefined}}
 }
-async function save(start = false) {
+async function save(start = false, schedule = false) {
   if (!ready.value || busy.value) return
-  busy.value = true; message.value = ''
+  const feedback = schedule ? scheduleMessage : message
+  busy.value = true
+  feedback.value = ''
   try {
     running.value = (await source.status()).running
     if (running.value) throw new Error('当前任务收工后再调整日课')
-    if (!enabledCount.value) throw new Error('先勾选一项日课')
-    const result = await source.save(rows.value, preset.value && workflowDraft(preset.value))
+    if (!schedule && !enabledCount.value) throw new Error('先勾选一项日课')
+    if (!source.scripted && start && (!schedule || !startTime.value)) throw new Error('请填写预约时间')
+    const current = preset.value
+    const draft = current && (schedule ? scheduledPreset(current, {
+      startTime: startTime.value, plannedExpeditions: plannedExpeditions.value,
+      autoSchedule: autoSchedule.value, autoExecutePlan: autoExecutePlan.value,
+    }, after.value) : workflowDraft(current))
+    const result = await source.save(rows.value, draft)
     if (result.params) emit('paramsSaved', result.params)
-    if (result.preset?.daily_ui) {
+    if (result.preset) {
       preset.value = result.preset
-      rows.value = clone(result.preset.daily_ui.rows)
+      emit('saved')
     }
-    savedSignature.value = settingsSignature.value
-    activityNotice.value = ''
-    message.value = start ? await source.start(result.params) : '日课设置已保存'
-    if (result.preset) emit('saved')
-  } catch (err) { message.value = err instanceof Error ? err.message : '保存失败，请重试' }
+    if (!schedule) {
+      if (result.preset?.daily_ui) rows.value = clone(result.preset.daily_ui.rows)
+      savedSignature.value = settingsSignature.value
+      activityNotice.value = ''
+      if (!source.scripted) emit('preferencesSaved')
+    }
+    feedback.value = start ? await source.start(result.params) : schedule ? '定时设置已保存' : source.scripted ? '日课设置已保存' : ''
+  } catch (err) { feedback.value = err instanceof Error ? err.message : '保存失败，请重试' }
   finally { busy.value = false }
 }
 onMounted(load)
@@ -220,52 +234,84 @@ onMounted(async () => {
 async function stopToday() {
   busy.value = true
   try {
-    message.value = await source.stop()
+    const feedback = source.scripted ? message : scheduleMessage
+    feedback.value = await source.stop()
     running.value = (await source.status()).running
     if (!source.scripted) emit('saved')
-  } catch (err) { message.value = err instanceof Error ? err.message : '暂时没能叫停，请重试' }
+  } catch (err) { (source.scripted ? message : scheduleMessage).value = err instanceof Error ? err.message : '暂时没能叫停，请重试' }
   finally { busy.value = false }
 }
 async function stopExpeditions() {
   busy.value = true
   try {
-    message.value = (await api.stopExpeditions()).message
+    scheduleMessage.value = (await api.stopExpeditions()).message
     emit('saved')
-  } catch (err) { message.value = err instanceof Error ? err.message : '远征安排未能关闭，请重试' }
+  } catch (err) { scheduleMessage.value = err instanceof Error ? err.message : '远征安排未能关闭，请重试' }
   finally { busy.value = false }
 }
 </script>
 
 <template>
-  <section class="daily-settings" aria-label="一键日课设置">
-    <header class="daily-heading"><div><small>本丸执务单</small><h3>今日安排</h3></div><span class="daily-count">日课已选 {{ enabledCount }} 项</span></header>
-    <p v-if="activityNotice" class="daily-muted" role="status">{{ activityNotice }}</p>
-    <p v-if="unsaved" class="daily-muted">有未保存的修改；点击“保存设置”或“一键执行今日安排”后生效。</p>
-    <p v-if="message && (!unsaved || !message.startsWith('日课设置已保存'))" role="status">{{ message }}</p>
-    <p v-if="loading">正在取出日课设置…</p>
+  <section v-if="!source.scripted" class="daily-settings" aria-label="定时开工">
+    <header class="daily-heading"><h3>定时开工</h3></header>
+    <p class="daily-muted">按已保存的日课偏好开工。临时委托里的改动不带入排班。</p>
+    <p v-if="scheduleMessage || !ready" role="status">{{ loading ? '正在读取排班…' : scheduleMessage || message }}</p>
+    <button v-if="!loading && !ready" @click="load">重新加载</button>
+    <div v-if="ready" class="daily-settings-footer">
+      <label>开始时间<input v-model="startTime" type="time" :disabled="busy || running" /><small>留空不预约</small></label>
+      <label class="daily-autoschedule"><input v-model="autoSchedule" type="checkbox" :disabled="busy || running" /><span>每天自动预排这段日课<small v-if="autoSchedule && !startTime">还没填开始时间，自动预排不会生效</small></span></label>
+      <div class="daily-option-with-help">
+        <label class="daily-autoschedule"><input v-model="autoExecutePlan" type="checkbox" :disabled="busy || running || !autoSchedule" /><span>到点执行日课和推荐时段<small v-if="autoExecutePlan && !autoSchedule">需要先开上面的「每天自动预排这段日课」</small></span></label>
+        <button type="button" class="daily-help" popovertarget="daily-auto-execute-help" aria-label="到点执行日课和推荐时段说明">?</button>
+        <p id="daily-auto-execute-help" class="daily-help-copy" popover="auto">每天到点自动执行已保存的日课，同时采纳远征建议和活动时段。</p>
+      </div>
+      <label>结束后<select v-model="after" :disabled="busy || running"><option value="none">留在本丸</option><option value="logout">退出游戏</option><option value="shutdown">退出游戏并关闭模拟器</option><option value="sleep">退出游戏、关闭模拟器并休眠电脑</option></select></label>
+
+    </div>
     <section v-if="!loading && preset && timeline" class="daily-planned-expeditions">
       <div class="daily-expedition-title">
         <label><input v-model="plannedExpeditions" type="checkbox" :disabled="busy || running" /> <strong>规划远征</strong></label>
         <button type="button" class="daily-help" popovertarget="daily-expedition-help" aria-label="规划远征说明">?</button>
-        <p id="daily-expedition-help" class="daily-help-copy" popover="auto">开工时一起安排远征；停止今日安排会取消这次带出的远征，保留单独安排的班次。关闭远征安排则取消全部待派班次，日课继续执行。</p>
+        <p id="daily-expedition-help" class="daily-help-copy" popover="auto">开工时一起安排远征；取消预约会取消这次带出的远征，保留单独安排的班次。关闭远征安排则取消全部待派班次，日课继续执行。</p>
       </div>
-      <label>优先攒什么 <select :value="timeline.expedition_help.resource_focus || ''" :disabled="busy || running" @change="setResourceFocus"><option value="">交给狐之助建议</option><option v-for="resource in ['小判','木炭','玉钢','冷却材','砥石','委托符','加速符']" :key="resource" :value="resource">{{ resource }}</option></select></label>
+      <label>优先攒什么 <select :value="timeline.expedition_help.resource_focus || ''" :disabled="busy || running" @change="setResourceFocus"><option value="">按资源缺口推荐</option><option v-for="resource in ['小判','木炭','玉钢','冷却材','砥石','委托符','加速符']" :key="resource" :value="resource">{{ resource }}</option></select></label>
       <label>每队 <select :value="timeline.expedition_help.rounds_per_team" :disabled="busy || running" @change="setRounds"><option v-for="n in [0,1,2,3,4,5]" :value="n" :key="n">{{ n }} 次</option></select></label>
       <div class="daily-team-picker"><span>部队</span> <button v-for="team in [1,2,3,4,5]" :key="team" :aria-pressed="timeline.expedition_help.available_teams.includes(team)" :disabled="busy || running" @click="toggleTeam(team)" :aria-label="`规划远征部队${team}`">{{ ['一','二','三','四','五'][team - 1] }}</button></div>
       <button v-if="timeline.expedition_schedule_enabled || timeline.expeditions.some(slot => slot.will_run && slot.state !== 'running' && slot.state !== 'dispatched')" class="daily-save" type="button" :disabled="busy" @click="stopExpeditions">关闭远征安排</button>
     </section>
 
+    <div v-if="ready" class="daily-start timer-actions">
+      <button class="daily-stop" :disabled="busy" @click="stopToday">取消本次排班</button>
+      <div>
+        <button class="daily-save" :disabled="busy || running" @click="save(false, true)">保存定时设置</button>
+        <button v-if="startTime" class="primary" :disabled="busy || running" @click="save(true, true)">预约 {{ startTime }} 开工</button>
+      </div>
+    </div>
+    <p v-if="startTime" class="daily-muted">预约会替换现有任务时段，并按建议安排活动。独立的远征排班保留。</p>
+  </section>
+  <!-- 同一份日课只加载一次，两个视图各自保存自己负责的字段。 -->
+  <Teleport v-if="source.scripted || preferencesTarget" :disabled="source.scripted" :to="preferencesTarget || 'body'">
+  <section class="daily-settings preferences" aria-label="日课设置">
+    <h3 v-if="source.scripted">日服日课</h3>
+    <p v-else class="daily-muted">保存后用于日课委托和定时开工。想按自己的顺序跑，可以去流程搭建复制日课。</p>
+    <p v-if="activityNotice" class="daily-muted" role="status">{{ activityNotice }}</p>
+    <p v-if="unsaved" class="daily-muted">有未保存的修改</p>
+    <p v-if="message && (!unsaved || !message.startsWith('日课设置已保存'))" role="status">{{ message }}</p>
+    <p v-if="loading">正在取出日课设置…</p>
     <div v-if="!loading && ready" class="daily-settings-layout">
-      <aside class="daily-checklist"><div class="daily-list-heading"><strong>一键日课</strong><small>从上往下执行</small></div>
+      <aside class="daily-checklist"><div class="daily-list-heading"><strong>日课项目</strong><small>{{ enabledCount }} 项</small></div>
         <div v-for="row in rows" :key="row.id" class="daily-check-row" :class="{selected: selected === row.id}">
           <input v-model="row.enabled" type="checkbox" :aria-label="`执行${row.label}`" :disabled="busy || running" />
-          <button type="button" :aria-pressed="selected === row.id" @click="selected = row.id"><strong>{{ row.label }}</strong><small v-if="row.id === 'sugar'" class="daily-optional">可选</small></button>
+          <button type="button" :aria-pressed="selected === row.id" @click="selected = row.id"><strong>{{ row.label }}</strong><small v-if="!source.scripted && ['expedition','repair','sugar','custom','rewards'].includes(row.id)" class="daily-optional">仅定时</small></button>
           <button class="daily-gear" type="button" :aria-label="`${row.label}设置`" @click="selected = row.id">⚙</button>
         </div>
         <div class="daily-select-actions"><button :disabled="busy || running" @click="rows.forEach(r => r.enabled = defaultLabels.includes(r.label))">{{ source.scripted ? '恢复日常勾选' : '日常全选' }}</button><button :disabled="busy || running" @click="rows.forEach(r => r.enabled = false)">清空</button></div>
       </aside>
       <section v-if="activeRow" class="daily-parameters" :aria-label="`${activeRow.label}参数`">
-        <div class="daily-parameter-heading"><h4>{{ activeRow.label }}</h4><small>{{ activeRow.enabled ? '今日执行' : '今日不执行' }}</small></div><p v-if="activeRow.id === 'practice'" class="daily-summary">挑最简单的打，不打丙子椒林剑。</p><p v-else-if="summary(activeRow) !== '无需额外设置'" class="daily-summary">{{ summary(activeRow) }}</p>
+        <div class="daily-parameter-heading"><h4>{{ activeRow.label }}</h4><small>{{ activeRow.enabled ? '已勾选' : '未勾选' }}</small></div><p v-if="activeRow.id === 'practice'" class="daily-summary">挑最简单的打，不打丙子椒林剑。</p><p v-else-if="summary(activeRow) !== '无需额外设置'" class="daily-summary">{{ summary(activeRow) }}</p>
+        <p v-if="!source.scripted && ['expedition','repair','sugar','custom','rewards'].includes(activeRow.id)" class="daily-muted">此项只调整定时日课。委托结束时会单独检查任务角标。</p>
+        <p v-if="!source.scripted && activeRow.id === 'activity'" class="daily-muted">勾选后，委托会按当期活动安排最多 6 次。下方玩法和圈数只用于定时日课。</p>
+        <p v-if="!source.scripted && activeRow.id === 'yosari'" class="daily-muted">委托按今天合计 3 次计算，定时日课使用下方次数。</p>
         <p v-if="activeRow.id === 'expedition'" class="daily-muted">日课执行到这里时，按指定部队和地图派遣一次；时间表里的远征排班另行安排。</p>
         <p v-if="!activeRow.enabled" class="daily-muted">这项今天没有勾选，仍可提前调整设置。</p>
         <label v-if="activeRow.id === 'activity'" class="daily-activity">活动玩法
@@ -316,24 +362,20 @@ async function stopExpeditions() {
 
     <footer v-if="ready" class="daily-settings-footer">
       <template v-if="!source.scripted">
-      <label>开始时间<input v-model="startTime" type="time" :disabled="busy || running" /><small>留空则现在开始</small></label>
-      <label class="daily-autoschedule"><input v-model="autoSchedule" type="checkbox" :disabled="busy || running" /><span>每天自动预排这段日课<small v-if="autoSchedule && !startTime">还没填开始时间，自动预排不会生效</small></span></label>
-      <div class="daily-option-with-help">
-        <label class="daily-autoschedule"><input v-model="autoExecutePlan" type="checkbox" :disabled="busy || running || !autoSchedule" /><span>到点自动执行今日安排<small v-if="autoExecutePlan && !autoSchedule">需要先开上面的「每天自动预排这段日课」</small></span></label>
-        <button type="button" class="daily-help" popovertarget="daily-auto-execute-help" aria-label="到点自动执行今日安排说明">?</button>
-        <p id="daily-auto-execute-help" class="daily-help-copy" popover="auto">开了这个，每天到点自动把远征建议和活动窗口收编成今日安排并执行；建议内容仍是系统算好的，不会替你发明新安排。</p>
-      </div>
       <div class="daily-option-with-help">
         <label class="daily-autoschedule"><input type="checkbox" :checked="trainingAutoSend" :disabled="busy || running" @change="saveTrainingAutoSend" /><span>自动送修行<small>开关一按即生效，存在游戏配置里，不属于这份日课预设</small></span></label>
         <button type="button" class="daily-help" popovertarget="daily-training-send-help" aria-label="自动送修行说明">?</button>
         <p id="daily-training-send-help" class="daily-help-copy" popover="auto">开了就见申请就送：扫地遇到「修行启程」直接点确认送走，每次烧一套修行道具，96 小时后回来。没全图鉴、或不想送谁的，别开。</p>
       </div>
-      <label>结束后<select v-model="after" :disabled="busy || running"><option value="none">留在本丸</option><option value="logout">退出游戏</option><option value="shutdown">退出游戏并关闭模拟器</option><option value="sleep">退出游戏、关闭模拟器并休眠电脑</option></select></label>
       </template>
-      <div class="daily-start"><small>已选 {{ enabledCount }} 项 · {{ source.scripted ? '立即执行不改变定时安排' : '最后同步家底' }}</small><div><button class="daily-save" :disabled="busy || running" @click="save(false)">保存设置</button><button class="primary" :disabled="busy || running || !enabledCount" @click="save(true)">{{ busy ? '正在安排…' : running ? '正在执务中' : startTime ? '按时间执行今日安排' : '一键执行今日安排' }}</button></div></div>
+      <div class="daily-start">
+        <button v-if="source.scripted && activeScript === source.daily" class="daily-stop" :disabled="busy" @click="stopToday">停止日课</button>
+        <div>
+          <button :class="source.scripted ? 'daily-save' : 'primary'" :disabled="busy || running" @click="save(false)">{{ source.scripted ? '保存设置' : '保存偏好并返回' }}</button>
+          <button v-if="source.scripted" class="primary" :disabled="busy || running || !enabledCount" @click="save(true)">立即执行日课</button>
+        </div>
+      </div>
     </footer>
-    <button v-if="!loading && ready && (!source.scripted || activeScript === source.daily)" class="daily-stop" :disabled="busy" @click="stopToday">停止今日安排</button>
-    <p v-if="timeline?.booking?.blocks.length" class="daily-muted">开工时将以这份今日安排替换旧的任务时段；远征排班仍保留。</p>
     <button v-if="!loading && !ready" @click="load">重新加载</button>
     <SwordListDrawer
       :open="pumpkinDrawerNode !== null"
@@ -344,10 +386,12 @@ async function stopExpeditions() {
       @close="pumpkinDrawerNode = null"
     />
   </section>
+  </Teleport>
 </template>
 
 <style scoped>
-.daily-settings { --accent: var(--fox-gold); --ink-muted: var(--ink-dim); margin-top: 18px; padding-top: 20px; border-top: 1px dashed var(--paper-line); }
+.daily-settings { min-width:0; --accent: var(--fox-gold); --ink-muted: var(--ink-dim); margin-top: 18px; padding-top: 20px; border-top: 1px dashed var(--paper-line); }
+.daily-preferences .preferences { margin:0; padding:0; border:0 }
 .daily-settings h3, .daily-settings h4, .daily-settings p { margin: 0; }
 .daily-heading, .daily-parameter-heading, .daily-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .daily-heading h3 { font-size: 24px; margin-top: 5px; }
@@ -400,7 +444,10 @@ async function stopExpeditions() {
 .daily-settings-footer small { font-size: 11px; }
 .daily-settings-footer input, .daily-settings select { padding: 8px; border: 1px solid var(--paper-line); border-radius: 5px; background: var(--paper-panel); color: inherit; max-width: 100%; }
 .daily-start { margin-left: auto; display: grid; gap: 8px; }
-.daily-start > small { text-align: right; }
+.timer-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap }
+.daily-settings .primary { color:white; background:#205840; border:1px solid #143f33; box-shadow:inset 1px 1px #80ae93 }
+.daily-settings .daily-start .primary, .daily-settings .daily-checklist, .daily-settings .daily-save { border-radius:0 }
+.daily-settings input[type=time], .daily-settings select { min-width:0; max-width:100% }
 .daily-start .primary { padding: 11px 22px; border-radius: 6px; font-weight: bold; }
 .daily-recommendation { margin-top: 16px; padding: 12px; background: var(--paper-panel); border-radius: 5px; }
 .daily-recommendation label { display: flex; align-items: center; gap: 8px; font-size: 13px; }

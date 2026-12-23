@@ -10,7 +10,7 @@ import type { ParamField as Field, WorkflowNode, WorkflowNodeCategory, WorkflowN
 import { matchesRule } from '../visibility'
 
 const features = serverFeatures(appServer)
-const props = withDefaults(defineProps<{ embedded?: boolean; running?: boolean; current?: string | null; stopping?: boolean; busy?: boolean; runningWorkflow?: WorkflowIdentity | null; dailyEntry?: number; presetJump?: { id: string; tick: number } | null; active?: boolean }>(), { embedded: false, running: false, current: null, stopping: false, busy: false, runningWorkflow: null, dailyEntry: 0, presetJump: null, active: true })
+const props = withDefaults(defineProps<{ embedded?: boolean; running?: boolean; current?: string | null; stopping?: boolean; busy?: boolean; runningWorkflow?: WorkflowIdentity | null; presetJump?: { id: string; tick: number } | null; active?: boolean }>(), { embedded: false, running: false, current: null, stopping: false, busy: false, runningWorkflow: null, presetJump: null, active: true })
 const emit = defineEmits<{ started: [identity: WorkflowIdentity]; saved: [preset: WorkflowPreset]; deleted: [id: string]; stop: []; office: [] }>()
 // Keep the draft in the parent so switching pages does not discard edits.
 const draft = defineModel<WorkflowPreset | null>('draft', { default: null })
@@ -38,7 +38,6 @@ const category = ref<WorkflowNodeCategory | 'all'>('all')
 const insertAt = ref(0)
 const lastAdded = ref('')
 const removed = ref<{ node: WorkflowNode; index: number } | null>(null)
-let handledDailyEntry = 0
 let handledPresetJump = 0
 let pendingSwitch: (() => void) | null = null
 const nodeIds = new WeakMap<WorkflowNode, number>()
@@ -120,12 +119,14 @@ function setDraft(value: WorkflowPreset) {
   removed.value = null
   message.value = ''
 }
+const dailyTemplate = ref<WorkflowPreset>()
 async function load() {
   const keepEdits = dirty.value
   loading.value = true
   loadError.value = ''
   try {
     const [workflowData, nodeData] = await Promise.all([api.workflows(appServer), api.workflowNodes(appServer)])
+    dailyTemplate.value = workflowData.presets?.find(preset => preset.id === 'builtin-daily')
     presets.value = (workflowData.presets || []).filter(preset => preset.id !== 'builtin-daily')
     defs.value = nodeData.nodes || []
     if (draft.value?.id === 'builtin-daily') draft.value = null
@@ -134,7 +135,6 @@ async function load() {
       const current = presets.value.find(preset => preset.id === draft.value?.id)
       if (current && canonical(current) !== canonical(draft.value)) setDraft(current)
     }
-    if (props.dailyEntry > handledDailyEntry) { openDaily(); handledDailyEntry = props.dailyEntry }
     if (props.presetJump && props.presetJump.tick > handledPresetJump) { openPresetById(props.presetJump.id); handledPresetJump = props.presetJump.tick }
   } catch (error) {
     loadError.value = error instanceof Error ? `加载失败：${error.message}` : '加载失败，请重试'
@@ -160,15 +160,15 @@ function select(preset: WorkflowPreset) {
   switchTo(() => setDraft(preset))
 }
 function openDaily() {
-  const daily = presets.value.find(preset => preset.id === 'builtin-daily')
-  if (daily) select(daily)
+  if (!dailyTemplate.value) return
+  const { nodes, daily_mode } = clone(dailyTemplate.value)
+  switchTo(() => setDraft({ id: '', name: '固定日课', nodes, daily_mode, after: 'none' }))
 }
 // 执务页常用功能里钉住的工作流点「调整」时，按 id 选中对应预设。
 function openPresetById(id: string) {
   const preset = presets.value.find(item => item.id === id)
   if (preset) select(preset)
 }
-watch(() => props.dailyEntry, () => { if (!loading.value) { openDaily(); handledDailyEntry = props.dailyEntry } })
 watch(() => props.presetJump, request => {
   if (!request || request.tick <= handledPresetJump) return
   if (!loading.value) { openPresetById(request.id); handledPresetJump = request.tick }
@@ -294,10 +294,11 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', protectDraft)
       <aside class="wf-library" aria-label="我的流程">
         <header><h3>我的流程</h3><span>{{ presets.length }}</span></header>
         <button type="button" class="wf-button wf-new" :class="{ selected: !draft?.id }" :disabled="locked" @click="newPreset">＋ 新建流程</button>
+        <button v-if="dailyTemplate" type="button" class="wf-button wf-new" :disabled="locked" @click="openDaily">从日课复制步骤</button>
         <div class="wf-presets">
           <div v-for="preset in presets" :key="preset.id" class="wf-preset" :class="{ selected: draft?.id === preset.id }">
             <button type="button" class="wf-preset-select" :aria-pressed="draft?.id === preset.id" :disabled="locked" @click="select(preset)">
-              <strong>{{ preset.name }}</strong><small>{{ preset.id === 'builtin-daily' ? '默认日课 · ' : '' }}{{ preset.nodes.length }} 个步骤<span v-if="draft?.id === preset.id && dirty"> · 编辑中</span></small>
+              <strong>{{ preset.name }}</strong><small>{{ preset.nodes.length }} 个步骤<span v-if="draft?.id === preset.id && dirty"> · 编辑中</span></small>
             </button>
             <button type="button" class="wf-more-button" :aria-label="`${preset.name}的更多操作`" :disabled="locked" aria-haspopup="true" @click="openMenu(preset, $event)"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3" fill="currentColor"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="13" cy="8" r="1.3" fill="currentColor"/></svg></button>
           </div>
@@ -309,7 +310,7 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', protectDraft)
           <header class="wf-editor-head">
             <label class="wf-name">{{ draft.id ? '流程名称' : '新的安排' }}<PixelControl v-model="draft.name" maxlength="30" placeholder="给流程起个名字，比如：晚间日课" /></label>
           </header>
-          <p v-if="draft.id === 'builtin-daily'" class="wf-tutorial">这是你的默认日课安排。可以直接运行，也可以从左侧菜单复制一份，试着添加步骤或调整顺序。</p>
+          <p v-if="!draft.id && draft.daily_mode" class="wf-tutorial">已复制日课步骤。顺序和参数可以单独改，保存后不会改变委托偏好或定时排班。</p>
           <div class="wf-list-heading"><h3>执行顺序 <span>{{ draft.nodes.length }} / {{ maxNodes }}</span></h3><small>从上往下依次执行</small></div>
           <div v-if="!draft.nodes.length" class="wf-empty">
             <h3>今天想让まあ丸做些什么？</h3><p>先选一个任务，再按你的习惯往下安排。</p>

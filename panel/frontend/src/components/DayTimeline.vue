@@ -5,7 +5,6 @@ import { api } from '../api'
 import { serverFeatures } from '../serverFeatures'
 import type { ConductorBlockStatus, DayConductorBlock, DayExpeditionSuggestion, DayScheduleBlock, DayTimeline, DayTimelineExpedition, ScheduleBlockKind, ScriptParams, WorkflowPreset } from '../types'
 import PaperCard from './PaperCard.vue'
-import DailySettings from './DailySettings.vue'
 import TimelineChart from './TimelineChart.vue'
 import { percent, type ChartBlock, type TimelineChartData } from './timelineChart'
 import JpDailySchedule from './JpDailySchedule.vue'
@@ -13,11 +12,11 @@ import { draggedMinute, paintedMinute } from './timelineDrag'
 import { canAdoptRaidRecommendation, scheduleMinute } from './report/planningLinkModel'
 import { suggestionBooked, suggestionDraftTaken, suggestionTitle, suggestionToBlock } from './timelineSuggestionModel'
 
-const props = withDefaults(defineProps<{ server?: string; activeScript?: string | null; recoveryRunId?: string; collapsible?: boolean; refreshRequest?: number; adoptRecommendationRequest?: number; dailySettings?: boolean }>(), {
+const props = withDefaults(defineProps<{ server?: string; recoveryRunId?: string; collapsible?: boolean; refreshRequest?: number; adoptRecommendationRequest?: number; dailySettings?: boolean }>(), {
   collapsible: false,
   adoptRecommendationRequest: 0,
 })
-const emit = defineEmits<{ openExpedition: []; openDismantleList: []; timelineUpdated: [timeline: DayTimeline | null]; gameplaySettingsSaved: [script: string, params: ScriptParams] }>()
+const emit = defineEmits<{ openExpedition: []; timelineUpdated: [timeline: DayTimeline | null]; gameplaySettingsSaved: [script: string, params: ScriptParams] }>()
 
 const features = serverFeatures(props.server)
 const clockSchedule = features.schedule === 'clock'
@@ -147,7 +146,7 @@ async function stopConductor() {
   try {
     await api.setDayConductor(false)
     await load()
-    conductorMessage.value = '这份今日安排及它带出的远征已停止，独立安排不受影响。'
+    conductorMessage.value = '这份定时任务及它带出的远征已停止，独立安排不受影响。'
   } catch (error) {
     conductorMessage.value = error instanceof Error ? error.message : '大总管没改成，请重试'
     await load()
@@ -1391,10 +1390,10 @@ const caption = computed(() => {
       <p v-if="expeditionMessage" class="tl-expedition-message" role="status">{{ expeditionMessage }}</p>
       <template v-if="!dailySettings">
       <p v-if="shortfallText" class="tl-shortfall">{{ shortfallText }}</p>
-      <section class="tl-booking" aria-label="今日安排">
+      <section class="tl-booking" aria-label="定时任务">
         <div class="tl-booking-head">
           <div>
-            <strong>今日安排</strong>
+            <strong>定时任务</strong>
             <small v-if="data.booking">{{ bookingSummary }}</small>
           </div>
           <div class="tl-booking-actions">
@@ -1519,7 +1518,7 @@ const caption = computed(() => {
       <p v-if="planMessage" class="tl-booking-message" role="status">{{ planMessage }}</p>
     </dialog>
     <p v-if="planMessage && dailySettings && !editing" class="tl-booking-message" role="status">{{ planMessage }}</p>
-    <DailySettings v-if="dailySettings && (clockSchedule || data)" :timeline="data || undefined" :server="props.server" :active-script="activeScript" @params-saved="emit('gameplaySettingsSaved', features.daily, $event)" @saved="load(true)" @open-dismantle-list="emit('openDismantleList')" />
+    <slot v-if="dailySettings && (clockSchedule || data)" name="settings" :timeline="data || undefined" :refresh="() => load(true)" />
   </PaperCard>
   <GameplaySettingsDialog ref="gameplayDialog" @saved="gameplaySaved" />
   <dialog ref="expeditionDialog" class="tl-expedition-dialog" @cancel="expeditionConfigBusy && $event.preventDefault()">

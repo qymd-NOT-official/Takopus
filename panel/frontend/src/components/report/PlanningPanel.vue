@@ -16,6 +16,7 @@ import GameplayPlanner from './GameplayPlanner.vue'
 import PlanningOverview from './PlanningOverview.vue'
 import PlanningDesk from './PlanningDesk.vue'
 import DelegatePanel from './DelegatePanel.vue'
+import DailySettings from '../DailySettings.vue'
 import DayTimeline from '../DayTimeline.vue'
 
 import { serverFeatures } from '../../serverFeatures'
@@ -31,6 +32,7 @@ const emit = defineEmits<{
 const planning = ref<PlanningReport | null>(null)
 const timeline = ref<EventTimelineReport | null>(null)
 const dayTimeline = ref<DayTimelineData | null>(null)
+const delegate = ref<InstanceType<typeof DelegatePanel>>()
 const desk = ref<InstanceType<typeof PlanningDesk>>()
 const dayTimelineRequest = ref(0)
 const focusRefresh = ref(0)
@@ -445,9 +447,17 @@ onMounted(load)
 
     <PlanningDesk ref="desk" :events="features.activityPlanning" :recovery-run-id="props.recoveryRunId"
       :waiting="dayTimeline?.workflow_waits?.length ?? 0" :goal-count="customGoals.length">
-      <template #today="{ visible }"><DelegatePanel :visible="visible" /></template>
+      <template #today="{ visible }"><DelegatePanel ref="delegate" :visible="visible" /></template>
       <template #schedule>
-        <DayTimeline daily-settings :server="props.server" :active-script="props.activeScript" :recovery-run-id="props.recoveryRunId" :refresh-request="focusRefresh" :adopt-recommendation-request="dayTimelineRequest" @open-dismantle-list="emit('openDismantleList')" @timeline-updated="dayTimeline = $event" @gameplay-settings-saved="gameplaySaved" @open-expedition="emit('openExpedition')" />
+        <DayTimeline daily-settings :server="props.server" :recovery-run-id="props.recoveryRunId" :refresh-request="focusRefresh"
+          :adopt-recommendation-request="dayTimelineRequest" @timeline-updated="dayTimeline = $event"
+          @gameplay-settings-saved="gameplaySaved" @open-expedition="emit('openExpedition')">
+          <template #settings="{ timeline: schedule, refresh }">
+            <DailySettings :timeline="schedule" :server="props.server" :active-script="props.activeScript"
+              :preferences-target="delegate?.preferencesTarget" @preferences-saved="delegate?.preferencesSaved()"
+              @open-dismantle-list="emit('openDismantleList')" @params-saved="gameplaySaved(features.daily, $event)" @saved="refresh" />
+          </template>
+        </DayTimeline>
       </template>
       <template #events>
         <EventTimeline v-if="features.activityPlanning"

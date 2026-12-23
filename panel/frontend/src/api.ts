@@ -55,6 +55,7 @@ export const api = {
   delegatePreview: (options: ScriptParams) => request<{
     ready: boolean; signature: string; eventName: string; osaka: boolean
     releaseOption?: { key: string; count: number; swords: number; names: string } | null
+    dailyYosari?: boolean; dailyEvent?: boolean; dailyPractice?: boolean
     canTotal: boolean; todayTarget: number | null
     harvest?: boolean
     flower?: {

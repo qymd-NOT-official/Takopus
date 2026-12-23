@@ -13,21 +13,21 @@ const { focus, choices, selected, plan, busy, advice, actions, editing } = useDe
       <button v-if="!selected" :disabled="busy" @click="choices.goals.push(focus)">加入委托</button>
       <button v-else :disabled="busy" @click="choices.goals = [focus]">只做{{ names[focus] }}</button>
     </div>
-    <p v-if="focus === 'daily'">沿用日课的名单和配方。异去今天补到 3 次，{{ plan?.canTotal ? '百鬼补到 6 次，和活动目标合并。' : '其他适配活动最多安排 6 次。' }}</p>
-    <label v-if="focus === 'daily' && selected">本次演练
+    <p v-if="focus === 'daily'">名单和配方在「日课偏好」里改。<template v-if="selected && plan?.dailyYosari !== false">异去今天补到 3 次。</template><template v-if="selected && plan?.dailyEvent !== false">{{ plan?.canTotal ? '百鬼补到 6 次，和活动目标合并。' : '适配活动最多安排 6 次。' }}</template></p>
+    <label v-if="focus === 'daily' && selected && plan?.dailyPractice !== false">本次演练
       <select v-model="choices.autoPractice" class="team">
         <option :value="false">沿用日课安排</option>
         <option :value="true">按对手选队</option>
         <option value="matchup">按对手选队和阵形</option>
       </select>
     </label>
-    <label v-if="focus === 'daily' && selected">本次异去
+    <label v-if="focus === 'daily' && selected && plan?.dailyYosari !== false">本次异去
       <select v-model="choices.yosariTeam" class="team">
         <option :value="null">优先原队</option>
         <option v-for="n in 5" :key="n" :value="n">部队{{ n }}</option>
       </select>
     </label>
-    <p v-if="focus === 'daily' && selected && choices.autoPractice">
+    <p v-if="focus === 'daily' && selected && plan?.dailyPractice !== false && choices.autoPractice">
       只用二至五队里待命的现成队，避开远征排班，不换人、不套预设。没有合适的队就跳过。
       <template v-if="choices.autoPractice === 'matchup'">三盾极太迎战极短用横队阵，极短抢先用逆行阵，其他情况沿用日课阵形。</template>
     </p>

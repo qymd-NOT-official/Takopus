@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { compileDaily, dailyRows, jpDailyParams, jpDailyRows, scheduleFlagsOf, withRecommendedRuns } from './dailySettingsModel'
+import { compileDaily, dailyRows, jpDailyParams, jpDailyRows, scheduledPreset, scheduleFlagsOf, withRecommendedRuns } from './dailySettingsModel'
 import type { WorkflowPreset, WorkflowNodeDef } from '../types'
 const definitions = ['boot_emulator','login','signin','free_gift','practice','naihanka','forge','dismantle','synthesize','expedition','yosari','raid','task_rewards','inbox_supplies','inbox_scan','sugar'].map(type => ({type,label:type,desc:'',category:'chore',params:[]})) as WorkflowNodeDef[]
 describe('日课分组执行', () => {
+ it('只改时间不补步骤，旧日课仍能在偏好里打开', () => {
+  const preset: WorkflowPreset = {id:'builtin-daily',name:'日课',nodes:[{type:'login',params:{}},{type:'forge',params:{times:7}},{type:'ledger_sync',params:{}}]}
+  const result = scheduledPreset(preset, {startTime:'15:05'}, 'none')
+  expect(result.nodes).toEqual(preset.nodes)
+  expect(result.daily_ui?.rows.flatMap(row=>row.nodes)).toEqual([preset.nodes[1]])
+  expect(dailyRows(result,definitions,'').find(row=>row.id==='forge')?.nodes[0]?.params.times).toBe(7)
+  expect(preset.daily_ui).toBeUndefined()
+ })
+ it('改排班保留关闭项、活动设置和已存配方', () => {
+  const preset: WorkflowPreset = {id:'builtin-daily',name:'日课',nodes:[],daily_ui:{startTime:'',useRecommendedRuns:true,rows:[
+   {id:'forge',label:'锻刀刀解',enabled:false,nodes:[{type:'forge',params:{times:7}}]},
+  ]}}
+  const result = scheduledPreset(preset,{startTime:'07:00',autoSchedule:true},'logout')
+  expect(result.daily_ui).toEqual({...preset.daily_ui,startTime:'07:00',autoSchedule:true})
+  expect(result.after).toBe('logout')
+ })
  it('合并项目编辑后编译与重开一致且不改原配置', () => {
   const preset: WorkflowPreset = {id:'builtin-daily',name:'日课',nodes:[
    {type:'signin',params:{}},

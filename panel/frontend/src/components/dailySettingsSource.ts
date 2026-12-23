@@ -15,11 +15,12 @@ export function dailySettingsSource(server = '') {
       return { ...settings, running: state.running, preset: null }
     }
     const [library, catalog, state] = await Promise.all([api.workflows(server), api.workflowNodes(server), status()])
-    const preset = listJumpDraft.value || library.presets.find(p => p.id === 'builtin-daily')
+    const preset = library.presets.find(p => p.id === 'builtin-daily')
+    const draft = listJumpDraft.value
     listJumpDraft.value = null
     if (!preset) throw new Error('默认日课没有加载出来，请重试')
-    const rows = dailyRows(preset, catalog.nodes, activities)
-    return { defs: catalog.nodes, rows, defaults: rows.filter(r => r.id !== 'sugar').map(r => r.label), running: state.running, preset }
+    const rows = dailyRows(draft || preset, catalog.nodes, activities)
+    return { defs: catalog.nodes, draft, rows, defaults: rows.filter(r => r.id !== 'sugar').map(r => r.label), running: state.running, preset }
   }
 
   async function save(rows: DailyRow[], preset: WorkflowPreset | null) {

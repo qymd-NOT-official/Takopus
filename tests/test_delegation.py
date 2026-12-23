@@ -22,6 +22,21 @@ def data(monkeypatch):
     return nodes
 
 
+@pytest.mark.parametrize("goals,runs", [(["daily"], 0), (["daily", "event"], 2)])
+def test_disabled_daily_battles_do_not_raise_explicit_event_target(monkeypatch, data, goals, runs):
+    source = {"nodes": [n for n in data if n["type"] not in ("yosari", "auto_activity")],
+              "daily_ui": {"rows": [{"id": k, "enabled": False} for k in ("yosari", "activity")]}}
+    monkeypatch.setattr(workflow, "find_preset", lambda _: source)
+    options = {"goals": goals, "eventRuns": 2, "yosariTeam": 3}
+    plan, preview = delegation.build(options)
+    assert not preview["dailyYosari"] and not preview["dailyEvent"]
+    assert "yosari" not in preview["limits"]["recorded"]
+    assert preview["limits"]["target"] is None
+    assert not any(n["type"] == "yosari" for n in plan["nodes"])
+    assert sum(n["params"]["runs"] for n in plan["nodes"] if n["type"] == "hyakki") == runs
+    assert delegation.build(options, approved=preview["limits"])[0] == plan
+
+
 def test_only_activity(data):
     original = copy.deepcopy(data)
     plan, summary = delegation.build({"goals": ["event"], "eventRuns": 2})

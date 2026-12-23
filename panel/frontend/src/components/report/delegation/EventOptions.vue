@@ -52,7 +52,7 @@ const { plan, choices, selected, busy, flower, focus, budget, staleBudget } = us
     </label>
     <label>{{ plan?.canTotal ? '' : '本次再打' }} <input v-model.number="choices.eventRuns" aria-label="活动次数" type="number" min="1" max="99" /> 次</label>
     <p v-if="choices.eventMode === 'today'">只扣本次登录能确认的整圈。漏记时可能多打，最多打「本次合计」所列次数。</p>
-    <p v-if="choices.goals.includes('daily')">{{ plan?.canTotal && choices.eventMode === 'extra' ? '和日课还差的次数取较大值，不相加。' : '日课的 6 次已包含在内，两项目标取较大值。' }}</p>
+    <p v-if="choices.goals.includes('daily') && plan?.dailyEvent !== false">{{ plan?.canTotal && choices.eventMode === 'extra' ? '和日课还差的次数取较大值，不相加。' : '日课的 6 次已包含在内，两项目标取较大值。' }}</p>
   </template>
   <div v-if="plan?.osaka && (focus === 'event' || (focus === 'daily' && selected))" class="suggest floors">
     <b>大阪城 · 挖小判</b>

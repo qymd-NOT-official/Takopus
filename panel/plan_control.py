@@ -92,7 +92,7 @@ def stop_today(runner, *, state_path: Path = dc.STATE_PATH,
     with dc._LOCK, scheduler.CONTROL_LOCK:
         state = dc.load_state(state_path)
         if not state:
-            return {'ok': True, 'message': '没有需要停止的今日安排。'}
+            return {'ok': True, 'message': '当前没有需要取消的排班。'}
         plan_id = state.get('plan_id')
         roots = {block['run_id'] for block in state['blocks'] if block.get('run_id')}
         # 旧版若留下明确的子班列表就沿用；不猜测无归属的手动远征。
@@ -108,7 +108,7 @@ def stop_today(runner, *, state_path: Path = dc.STATE_PATH,
         state['today_execution'] = False
         for block in state['blocks']:
             if block['status'] not in {'ended', 'missed', 'cancelled'}:
-                block.update(status='cancelled', reason='玩家已停止这份今日安排', finished_at=now)
+                block.update(status='cancelled', reason='玩家已取消本次排班', finished_at=now)
         if before != state['blocks']:
             state.setdefault('cancelled_arrangements', []).append(
                 {'stopped_at': now, 'day_start': state['day_start'], 'blocks': before})
@@ -133,4 +133,4 @@ def stop_today(runner, *, state_path: Path = dc.STATE_PATH,
                     plan_id and isinstance(context, dict) and context.get('plan_id') == plan_id) or (
                     isinstance(context, dict) and context.get('scheduled') and context.get('slot_key') in selected)):
                 runner.stop(cancel_waits=False)
-    return {'ok': True, 'message': '已停止这份今日安排及它带出的远征。独立安排不受影响，可重新开工。'}
+    return {'ok': True, 'message': '已取消本次排班和随它安排的远征，独立班次不受影响。'}

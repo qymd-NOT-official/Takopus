@@ -313,7 +313,7 @@ function tamaTimeText(entry: EventTimelineEntry) {
   const dailySeconds = budget.estimated_seconds / daysLeft
   const dailyRuns = dailyRunTarget(budget.runs_needed, secondsToEnd, nowMs.value)
   if (budget.mechanics === 'raid' && dailyRuns != null) {
-    return `按剩余活动时间折算，日均约 ${fmt(dailyRuns)} 圈；今日安排见上方时间表。`
+    return `按剩余活动时间折算，日均约 ${fmt(dailyRuns)} 圈；具体时段见「时间表」。`
   }
   const action = dailyRuns == null
     ? `平均每天要留约 ${paceDuration(dailySeconds)}`

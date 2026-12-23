@@ -49,6 +49,11 @@ def build(options, *, approved=None, completed_expedition=None):
     saved = _load_panel_settings().get("params", {})
     source = workflow.find_preset(workflow.DAILY_PRESET_ID) if daily else {}
     nodes = (source or {}).get("nodes", [])
+    # 未保存过偏好的旧预设沿用原委托默认值。单独委托活动不受日课勾选影响。
+    disabled = {row["id"] for row in ((source or {}).get("daily_ui") or {}).get("rows", [])
+                if row.get("enabled") is False}
+    daily_yosari = daily and "yosari" not in disabled
+    daily_event = daily and "activity" not in disabled
     chores = [dict(n, params=dict(n["params"])) for n in nodes if n["type"] in CHORES]
     matchup = options.get("autoPractice") == "matchup"
     auto_practice = options.get("autoPractice") is True or matchup
@@ -96,7 +101,7 @@ def build(options, *, approved=None, completed_expedition=None):
             target = daily_chores.forge_target(params)
             label += f" · 今日目标 {target} 振" if target else " · 请检查次数"
         details["daily"].append(label)
-    if daily:
+    if daily_yosari:
         y = next((n["params"] for n in nodes if n["type"] == "yosari"), None)
         if y is None:
             legacy = next((n["params"] for n in nodes if n["type"] == "daily_sortie"
@@ -122,7 +127,7 @@ def build(options, *, approved=None, completed_expedition=None):
                 or not isinstance(event[1], str)):
             raise ValueError("活动信息无效，请刷新预览")
         event = tuple(event)
-    count = max(6 if daily else 0, number("eventRuns", 6) if "event" in goals else 0)
+    count = max(6 if daily_event else 0, number("eventRuns", 6) if "event" in goals else 0)
     event_name = workflow.NODE_REGISTRY[event[0]]["label"] if event else ""
     from . import hanafuda_goal
     from touken import advisor, telemetry
@@ -192,7 +197,7 @@ def build(options, *, approved=None, completed_expedition=None):
         if kind == "hyakki":
             team += " · 用库存补空位"
         estimate = count
-        if can_total and daily and not total and progress:
+        if can_total and daily_event and not total and progress:
             estimate = max(progress[-1]["remainingMax"] if progress[-1]["remainingMax"] is not None else 6,
                            number("eventRuns", 6) if "event" in goals else 0)
         line = f"{event_name} · {team} · 最多 {estimate} 次"
@@ -357,7 +362,7 @@ def build(options, *, approved=None, completed_expedition=None):
             mode = "选队和阵形" if matchup else "选队"
             details["daily"][position] += (f" · 按对手{mode} · 部队" + "、".join(map(str, pool))
                                            if pool else " · 无空闲队，跳过")
-    if daily and y.get("delegate_fallback"):
+    if daily_yosari and y.get("delegate_fallback"):
         from .formation_preview import _reserved
         reserved = _reserved(plan + battles[1:], False)
         y["delegate_reserved"] = sorted(reserved - {0})
@@ -377,15 +382,15 @@ def build(options, *, approved=None, completed_expedition=None):
     limits = approved
     if limits is None:
         recorded = daily_chores.recorded() if daily else {}
-        if daily:
+        if daily_yosari:
             recorded["yosari"] = progress[0]["confirmed"] or 0
-        if can_total and (total or daily):
+        if can_total and (total or daily_event):
             recorded["hyakki"] = progress[-1]["confirmed"] or 0
         limits = dict(day=delegation_limits.day_start(time.time()), recorded=recorded,
                       event=list(event) if event and (count or total) else None,
                       eventRuns=count, login=int(scope[1]) if scope and scope[1] else None,
                       extra=number("eventRuns", 6) if not total and "event" in goals else 0,
-                      target=target if total else (6 if daily and can_total else None))
+                      target=target if total else (6 if daily_event and can_total else None))
         if harvest and count and goal["tickets"]:
             limits["flowerBudget"] = goal["budget"]
     signature = _digest([preset, identities, options, limits])
@@ -408,6 +413,8 @@ def build(options, *, approved=None, completed_expedition=None):
                         guardMenu=guard_menu or None, routeAdvice=route_advice,
                         dispatchChoices=dispatch_choices, trainingMaps=training_maps, floorAdvice=floor_advice,
                         releaseOption=release.get("option"),
+                        dailyYosari=daily_yosari, dailyEvent=daily_event,
+                        dailyPractice=any(n["type"] == "practice" for n in chores),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,
                         flower=flower, harvest=harvest, eventName=event_name, osaka=bool(event and event[0] == "osaka"),
                         ready=not blocked and bool(goals) and ("event" not in goals or bool(event)))
