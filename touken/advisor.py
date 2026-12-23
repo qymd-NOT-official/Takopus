@@ -1384,24 +1384,31 @@ def osaka_period_income(store, card: dict, *, now: datetime) -> int | None:
     return int(total) if receipts or sessions else None
 
 
-def latest_currency_total(store, card: dict, *, mechanics: str) -> dict | None:
+def latest_currency_total(store, card: dict, *, mechanics: str,
+                          now_ts: float | None = None) -> dict | None:
     """取本期最近一次读到的活动货币累计数，绝不串到复刻活动。
 
-    按事件时间戳取最新，不依赖 store 返回顺序。
+    按事件时间戳取最新，不依赖 store 返回顺序。now_ts 给出时
+    晚于此刻的记录不算数（防未来时间戳冒充当前进度）。
     """
     total_field = CURRENCY_MECHANICS[mechanics]["total_field"]
     latest = None
     # 入场观察只更新累计，不作为跑圈、圈速或场均样本。
     if mechanics == "hanafuda":
         start, end, _, _ = _currency_window_ts(card)
-        for event in store.recent_events(limit=1, event_type="hanafuda.total_observed"):
+        # 有 now 过滤时要多翻几条：最新一条若是未来记录被滤掉，
+        # 得继续往前找到真正生效的最近观察，而不是当作没观察过。
+        limit = 100 if now_ts is not None else 1
+        for event in store.recent_events(limit=limit, event_type="hanafuda.total_observed"):
             ts = event.get("ts")
             value = (event.get("payload") or {}).get(total_field)
             if (type(value) is int and value >= 0 and isinstance(ts, (int, float))
                     and (start is None or start <= ts) and (end is None or ts < end)
+                    and (now_ts is None or ts <= now_ts)
                     and (not latest or ts > latest["observed_at"])):
                 latest = {"current": value, "observed_at": ts}
-    for ts, payload in _currency_period_events(store, card, mechanics=mechanics):
+    for ts, payload in _currency_period_events(store, card, mechanics=mechanics,
+                                               now_ts=now_ts):
         total = payload.get(total_field)
         if (isinstance(total, (int, float)) and total >= 0
                 and (not latest or ts >= latest["observed_at"])):
@@ -1424,8 +1431,13 @@ def _currency_window_ts(card: dict) -> tuple[float | None, float | None,
 
 
 def _currency_period_events(store, card: dict, *, mechanics: str,
-                            limit: int = 100) -> list[tuple[float, dict]]:
-    """本期窗口内的活动货币记录，按时间升序。只此一条数据源。"""
+                            limit: int = 100,
+                            now_ts: float | None = None) -> list[tuple[float, dict]]:
+    """本期窗口内的活动货币记录，按时间升序。只此一条数据源。
+
+    now_ts 给出时再滤掉晚于此刻的记录：归档拉全期不传，规划类调用
+    必须传，防止时钟跑偏补录的"未来记录"被当成现状。
+    """
     start_ts, end_ts, _, _ = _currency_window_ts(card)
     event_type = CURRENCY_MECHANICS[mechanics]["event_type"]
     events = []
@@ -1436,6 +1448,8 @@ def _currency_period_events(store, card: dict, *, mechanics: str,
         if start_ts is not None and ts < start_ts:
             continue
         if end_ts is not None and ts > end_ts:
+            continue
+        if now_ts is not None and ts > now_ts:
             continue
         payload = event.get("payload")
         events.append((float(ts), payload if isinstance(payload, dict) else {}))
@@ -1557,14 +1571,17 @@ def currency_plan(store, card: dict, *, now_dt: datetime,
     spec = CURRENCY_MECHANICS[mechanics]
     delta_field = spec["delta_field"]
     _, _, start_dt, end_dt = _currency_window_ts(card)
-    events = _currency_period_events(store, card, mechanics=mechanics)
+    now_ts = now_dt.timestamp()
+    events = _currency_period_events(store, card, mechanics=mechanics,
+                                     now_ts=now_ts)
     deltas = [float(payload[delta_field]) for _, payload in events
               if isinstance(payload.get(delta_field), (int, float))
               and 0 < payload[delta_field] <= spec["loop_cap"]]
     intervals = [later - earlier
                  for (earlier, _), (later, _) in zip(events, events[1:])
                  if 0 < later - earlier <= HANAFUDA_LOOP_SECONDS_CAP]
-    total = latest_currency_total(store, card, mechanics=mechanics)
+    total = latest_currency_total(store, card, mechanics=mechanics,
+                                  now_ts=now_ts)
     target = _currency_target(card)
     plan = {
         "currency": card.get("currency") or "玉",

@@ -231,3 +231,21 @@ def test_missing_cumulative_total_is_marked_as_estimate_with_nonzero_cost(ledger
     assert "本期累计待同步，暂按从零开始估算" in text
     assert "预计还要 375 圈" in text
     assert "补票约需 111,900 小判" in text
+
+
+def test_future_cumulative_total_is_not_counted_as_current_progress(ledger):
+    # 主线修复钉案：未来时间戳的累计玉（时钟跑偏/异常补录）不得冲抵当前缺口。
+    _seed_runs(ledger, with_total=True)
+    _observe_total(ledger, _TARGET - 2_401)
+    _insert(ledger, "2026-12-23T13:00:00+08:00", "hanafuda.total_observed",
+            {"tama_total": _TARGET})
+    _insert(ledger, "2026-12-23T14:00:00+08:00", "hanafuda.run_completed",
+            {"tama": 800, "tama_total": _TARGET, "difficulty": 4})
+
+    report = _preview(ledger, _card())
+    assert report["current"] == _TARGET - 2_401
+    assert report["cost"] == 600
+    assert report["dailyRuns"] == 4
+    text = "\n".join(report["lines"])
+    assert "还差 2,401 玉" in text
+    assert "还差 0 玉" not in text
