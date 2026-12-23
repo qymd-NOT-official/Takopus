@@ -510,3 +510,30 @@ def test_koban_worker_reports_partial_separately_from_timer(monkeypatch, capsys)
     assert runner.last_run_result == ("fixture", "partial")
     assert waits.load()["fixture"]["status"] == "waiting"
     assert "小判远征已保留归来安排" in capsys.readouterr().out
+
+
+def test_koban_wait_card_shows_partial_leftovers(monkeypatch):
+    """Q6 落地：首段有没收尾的项时，小判等待卡片如实摆出，不装无事发生。"""
+    from touken import player_control
+    monkeypatch.setattr(player_control, "held", lambda: False)
+    now = 1798090000
+    resume = dict(reason="koban", goal=dict(end=now+3600),
+                  pending=[dict(team=4, code="B1", due=now+600, left=1, stamp="s")],
+                  partial=["领任务奖励"])
+    assert waits.park("koban-partial-card", "qa", {}, now+600, resume, "委托")
+    record = next(r for r in waits.public_records() if r["id"] == "koban-partial-card")
+    assert "另有未完成：领任务奖励" in record["reason"]
+    assert "最多再派 1 趟" in record["reason"]
+
+
+def test_koban_wait_card_without_partial_stays_clean(monkeypatch):
+    """没有烂账时卡片不画蛇添足。"""
+    from touken import player_control
+    monkeypatch.setattr(player_control, "held", lambda: False)
+    now = 1798090000
+    resume = dict(reason="koban", goal=dict(end=now+3600),
+                  pending=[dict(team=4, code="B1", due=now+600, left=0, stamp="s")])
+    assert waits.park("koban-clean-card", "qa", {}, now+600, resume, "委托")
+    record = next(r for r in waits.public_records() if r["id"] == "koban-clean-card")
+    assert "另有未完成" not in record["reason"]
+    assert "只收取" in record["reason"]

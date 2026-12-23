@@ -160,5 +160,5 @@
    - `koban_returns.resume:60` 的改派判断是 `if record and (...)`：本地记录缺失（`record is None`）时不算「另行派遣」而会进入 `ready`，依赖 `_daily_expedition_step` 里的 `reconcile_records_with_game` 和 `remain > 0` 兜底（若记录缺失且游戏对账未清干净，理论上有对非断点状态队伍尝试动作的风险，需 K12-04 子场景 C 实测确认）。
    - 玩家中途把某队 `left` 对应那一趟派得太晚导致 `due >= end` 未进 `pending` 后，该队后续计时终止；另外若某轮 `left > 0` 但被 `recheck` 减派（够钱/暂时算不出），该队也不会留在 `later` 里「等下次有钱再派」，而是本轮就收工。`dispatch_stream` 的 docstring 说「只能减项」，但减项同时丢掉了该队剩余 `left` 的后续追踪——请确认「本轮减派 = 该队永久退出本次续派」是否符合预期（K12-03、K12-09 已按此现状写预期，若主线定不同再改预期）。
 5. ~~**续派段候选队的占用口径**~~ → **已定夺（K17 落地）**：续派过滤纳入首趟 `reservations`（delegation 写入 `goal["reservations"]`，`resume` 的 `owned` 合并剔除），首趟避开的预留队续派段同样不碰。
-6. **部分完成后任务奖励不重试且卡片不再提示 partial**：K12-07 中小判等待段只跑 `koban_returns.resume`，不会重试失败的 `task_rewards`；且 `public_records`（`workflow_waits.py:268-272`）把卡片 `reason` 固定写成「部队…归来，最多再派…」，玩家看今日时间表看不到「首段还有任务奖励没领成」。是否需要在主线另行提示或补一次手动领取入口？（本单只记录现状，不建议小判 worker 私自重跑任务积木。）
+6. ~~**部分完成后任务奖励不重试且卡片不再提示 partial**~~ → **已定夺（2026-12-24 老大拍板）**：卡片要加提示。小判等待卡片在 `resume["partial"]` 非空时追加「另有未完成：…」；重试仍不挂在小判 worker 身上，玩家自己补领或重跑。
 7. ~~**收菜途中玩家接管的窗口**~~ → **已定夺（K17 落地）**：收菜被 `guarded_collect` 包住，途中拦到 `held()` 当轮**不收不派**，原样重挂等待，不算接管期间抢操作。

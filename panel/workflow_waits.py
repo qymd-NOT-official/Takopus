@@ -268,6 +268,10 @@ def public_records(path=None):
                               time.strftime("%m/%d %H:%M", time.localtime(r["due"])) + " 归来，" +
                               (f"最多再派 {r['left']} 趟" if r['left'] else "只收取")
                               for r in resume["pending"])
+            partial = resume.get("partial")
+            if partial:
+                # 首段翻车没收尾的项照实摆出来，别让等待卡片装作无事发生
+                reason += "；另有未完成：" + "、".join(partial)
         if record["status"] == "waiting" and (manual or resume.get("reason") == "expedition"):
             reason = "你在操作，交还后再继续" if manual else "等待远征派遣结束后继续"
             remaining = resume.get("remaining_runs")
