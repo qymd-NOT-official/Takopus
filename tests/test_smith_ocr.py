@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from touken import sword_db
 from touken.flows.smith import SmithMixin
+from touken.flows.report_judge import Verdict
 from touken.device_adapter import Point
 
 
@@ -921,8 +922,8 @@ class _ForgeVerdictHost(SmithMixin):
         return None
 
     def _ensure_forge_capacity(self, size, capacity_action):
-        yield "[限锻] 刀位数量读不出来，不敢点火，收摊"
-        return None
+        yield "[限锻] ✗ 刀位数量读不出来，不敢点火，收摊"
+        return Verdict(False, "✗ 刀位数量读不出来，不敢点火，收摊")
 
     def _capture_inventory(self, phase=""):
         return
@@ -960,13 +961,12 @@ class ForgeVerdictTests(unittest.TestCase):
         self.assertFalse(v.ok)
         self.assertEqual(v.status, "✗ 刀位不足，停止收炉")
 
-    def test_capacity_rescue_fail_stays_green_per_judge(self):
-        """腾位失败的话术（读不出来/收摊）不在翻车词表，旧成绩单此处即绿——
-        自报沿用同一口径。这是已知假绿存疑点（汇报有记），不是实现笔误。"""
+    def test_capacity_rescue_fail_reports_red(self):
+        """K13 拍板：刀位读不出 / 腾位失败属证据不足，判红。"""
         host = _ForgeVerdictHost(slot_action=("完成", 205), collect=(False, None))
         v = run_verdict(host.forge_stream(times=1, capacity_action="dismantle"))
-        self.assertTrue(v.ok)
-        self.assertEqual(v.status, "✓ 收工：点了 0 炉")
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 刀位数量读不出来，不敢点火，收摊")
 
     def test_ten_without_tickets_reports_red(self):
         host = _ForgeVerdictHost(slot_action=("空闲中", 205), counts={"委托符": 3})
@@ -981,6 +981,7 @@ class ForgeVerdictTests(unittest.TestCase):
         self.assertEqual(v.status, "✗ 未确认配方、加速符状态或点火结果，停止且不补点")
 
     def test_no_slot_action_reports_green(self):
+        """L0：三炉都在烧 / 炉况扫描为空导致 0 点火，属预期内停手，保绿。"""
         host = _ForgeVerdictHost(slot_action=None)
         v = run_verdict(host.forge_stream(times=3))
         self.assertTrue(v.ok)
@@ -1009,7 +1010,10 @@ class _ForgeCapacityRelayHost(SmithMixin):
         return (200, 200)
 
     def dismantle_stream(self, **kw):
-        yield "[刀解] ✗ 确认弹窗没出现，放弃"
+        if self._dismantle_verdict.ok:
+            yield "[刀解] ✓ 分解完成 1 把"
+        else:
+            yield f"[刀解] {self._dismantle_verdict.status}"
         return self._dismantle_verdict
 
     def _back_to_status(self):
@@ -1042,15 +1046,14 @@ class ForgeCapacityRelayTests(unittest.TestCase):
         self.assertFalse(v.ok)
         self.assertEqual(v.status, "✗ 确认弹窗没出现，放弃")
 
-    def test_capacity_own_failure_stays_green(self):
-        """内层没红、只是腾不出位（返回 None）时，仍按迁移口径保绿。"""
-        from touken.flows.report_judge import Verdict
+    def test_capacity_own_failure_reports_red(self):
+        """内层刀解没红、但刀位没腾出来：K13 起腾位失败判红，内层红接力保持原样。"""
         host = _ForgeCapacityRelayHost(
             dismantle_verdict=Verdict(True, "✓ 分解完成 1 把"))
-        # 刀解“成功”但刀位没腾出来（_read_capacity 恒满）→ 走 None 绿口径
+        # 刀解“成功”但刀位没腾出来（_read_capacity 恒满）→ 腾位失败判红
         v = run_verdict(host.forge_stream(times=1, capacity_action="dismantle"))
-        self.assertTrue(v.ok)
-        self.assertEqual(v.status, "✓ 收工：点了 0 炉")
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 处理后仍只有 0 个空位，没有继续点火")
 
 
 class _LimitedVerdictHost(SmithMixin):
@@ -1076,8 +1079,8 @@ class _LimitedVerdictHost(SmithMixin):
 
     def _ensure_forge_capacity(self, size, capacity_action):
         if self.cap is None:
-            yield "[限锻] 刀位数量读不出来，不敢点火，收摊"
-            return None
+            yield "[限锻] ✗ 刀位数量读不出来，不敢点火，收摊"
+            return Verdict(False, "✗ 刀位数量读不出来，不敢点火，收摊")
         return self.cap
 
     def _enter_fast_forge(self, size):
@@ -1118,19 +1121,20 @@ class LimitedForgeVerdictTests(unittest.TestCase):
         self.assertFalse(v.ok)
         self.assertEqual(v.status, "✗ 到达锻刀失败")
 
-    def test_unreadable_counts_stay_green_per_judge(self):
-        """「读不出来」「不敢动手」不在翻车词表，旧成绩单此处即绿（假绿存疑，汇报有记）。"""
+    def test_unreadable_counts_reports_red(self):
+        """K13 拍板：委托符/加速符库存读不出来，判红。"""
         host = _LimitedVerdictHost(counts={"委托符": None, "加速符": None})
         v = host._run(total=10)
-        self.assertTrue(v.ok)
-        self.assertIsNone(v.status)
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 库存读不出来（委托符/加速符），不敢动手")
 
-    def test_short_stock_stays_green_per_judge(self):
-        """「库存不够」「收摊」不在翻车词表，旧成绩单此处即绿（假绿存疑，汇报有记）。"""
+    def test_short_stock_reports_red(self):
+        """K13 拍板：委托符/加速符库存不够，判红。"""
         host = _LimitedVerdictHost(counts={"委托符": 5, "加速符": 3})
         v = host._run(total=50)
-        self.assertTrue(v.ok)
-        self.assertIsNone(v.status)
+        self.assertFalse(v.ok)
+        self.assertEqual(
+            v.status, "✗ 库存不够：需要委托符 45、加速符 50，差得远呢，收摊")
 
     def test_event_check_fail_reports_red(self):
         host = _LimitedVerdictHost()
@@ -1144,18 +1148,20 @@ class LimitedForgeVerdictTests(unittest.TestCase):
         self.assertFalse(v.ok)
         self.assertEqual(v.status, "✗ 没有空闲炉或无法进入配方页，未核对限锻活动")
 
-    def test_capacity_rescue_fail_stays_green_per_judge(self):
+    def test_capacity_rescue_fail_reports_red(self):
+        """K13 拍板：限锻刀位读不出 / 腾位失败判红。"""
         host = _LimitedVerdictHost(cap=None)
         v = host._run(total=10, capacity_action="dismantle")
-        self.assertTrue(v.ok)
-        self.assertEqual(v.status, "✓ 收工：锻了 0 把（0 发十连），认出 0 把")
+        self.assertFalse(v.ok)
+        self.assertEqual(v.status, "✗ 刀位数量读不出来，不敢点火，收摊")
 
-    def test_no_idle_furnace_stays_green_per_judge(self):
-        """「没有确认」「收摊」不在翻车词表，旧成绩单此处即绿（假绿存疑，汇报有记）。"""
+    def test_no_idle_furnace_reports_red(self):
+        """K13 拍板：进不了配比页（未确认空闲炉和锻刀方式）判红。"""
         host = _LimitedVerdictHost(enter=False)
         v = host._run(total=10)
-        self.assertTrue(v.ok)
-        self.assertEqual(v.status, "✓ 收工：锻了 0 把（0 发十连），认出 0 把")
+        self.assertFalse(v.ok)
+        self.assertEqual(
+            v.status, "✗ 没有确认空闲炉和锻刀方式（炉子都在烧？），收摊")
 
     def test_prepare_fail_reports_red(self):
         host = _LimitedVerdictHost(prepare=False)
@@ -1204,6 +1210,88 @@ class LimitedForgeVerdictTests(unittest.TestCase):
         v = host._run(total=10)
         self.assertTrue(v.ok)
         self.assertEqual(v.status, "✓ 收工：锻了 10 把（1 发十连），认出 10 把")
+
+
+class ForgeColorContractTests(unittest.TestCase):
+    """K13 判色口径：参数拒绝 4 出口自报红 Verdict，节点 ok 与行字一致。"""
+
+    def test_build_forge_param_rejections_report_red_verdict(self):
+        from panel import server
+
+        cases = [
+            ({"forge_limited": "maybe"}, "✗ 锻刀方式不明确，未点火"),
+            ({"forge_limited": "true", "ten_batches": 21},
+             "✗ 请检查十连组数（1～20）或单锻炉数（1～200）"),
+            ({"event_recipe": "yes"}, "✗ 配方模式不明确，未点火"),
+            ({"forge_limited": "true", "ten_speedup": "yes"},
+             "✗ 加速符设置不明确，未点火"),
+        ]
+        for params, expected in cases:
+            with self.subTest(params=params):
+                gen = server._build_forge(object(), None, params)
+                lines = []
+                with patch("touken.flows.smith.time.sleep"):
+                    while True:
+                        try:
+                            lines.append(next(gen))
+                        except StopIteration as stop:
+                            v = stop.value
+                            break
+                self.assertIsInstance(v, Verdict)
+                self.assertFalse(v.ok)
+                self.assertEqual(v.status, expected)
+                self.assertEqual(lines, [f"[锻刀] {expected}"])
+
+    def test_workflow_node_keeps_red_verdict_and_row_text_aligned(self):
+        import tempfile
+        import panel.workflow as wf
+        from panel import server  # noqa: F401  确保注册 forge 积木
+
+        with tempfile.TemporaryDirectory() as td:
+            cases = [
+                (_LimitedVerdictHost(counts={"委托符": None, "加速符": None}),
+                 {"forge_limited": "true", "ten_speedup": True, "ten_batches": 1},
+                 "✗ 库存读不出来（委托符/加速符），不敢动手"),
+                (_LimitedVerdictHost(counts={"委托符": 5, "加速符": 3}),
+                 {"forge_limited": "true", "ten_speedup": True, "ten_batches": 5},
+                 "✗ 库存不够：需要委托符 45、加速符 50，差得远呢，收摊"),
+                (_LimitedVerdictHost(cap=None),
+                 {"forge_limited": "true", "ten_speedup": True,
+                  "ten_batches": 1, "capacity_action": "dismantle"},
+                 "✗ 刀位数量读不出来，不敢点火，收摊"),
+                (_LimitedVerdictHost(enter=False),
+                 {"forge_limited": "true", "ten_speedup": True, "ten_batches": 1},
+                 "✗ 没有确认空闲炉和锻刀方式（炉子都在烧？），收摊"),
+            ]
+            for host, params, expected in cases:
+                with self.subTest(params=params), \
+                        patch("touken.flows.smith.time.sleep"):
+                    gen = wf._run_node(
+                        wf.NODE_REGISTRY["forge"], host, params, f"{td}/cfg.json")
+                    lines = []
+                    while True:
+                        try:
+                            lines.append(next(gen))
+                        except StopIteration as stop:
+                            ok, detail = stop.value
+                            break
+                    self.assertFalse(ok)
+                    self.assertEqual(detail, expected)
+                    self.assertTrue(detail.startswith("✗"))
+                    self.assertFalse(any("判分·质检" in m for m in lines))
+
+            with patch("touken.flows.smith.time.sleep"):
+                gen = wf._run_node(
+                    wf.NODE_REGISTRY["forge"], _ForgeVerdictHost(slot_action=None),
+                    {"times": 3}, f"{td}/cfg.json")
+                while True:
+                    try:
+                        next(gen)
+                    except StopIteration as stop:
+                        ok, detail = stop.value
+                        break
+            self.assertTrue(ok)
+            self.assertEqual(detail, "✓ 收工：点了 0 炉")
 
 
 if __name__ == "__main__":

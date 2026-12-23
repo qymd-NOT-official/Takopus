@@ -200,11 +200,10 @@ class SmithMixin:
                     handled.add(cy)
                     cap = yield from self._ensure_forge_capacity(1, capacity_action)
                     if isinstance(cap, Verdict):
-                        fail_status = cap.status or "✗ 刀解腾位失败，停止收炉"
+                        fail_status = cap.status or "✗ 腾位失败，停止收炉"
                         break
                     if not cap:
-                        # 腾位失败的各句话术（读不出来/收摊/回不到）不在翻车词表，
-                        # 旧成绩单此处即绿——自报沿用同口径，不另设红句
+                        fail_status = "✗ 腾位失败，停止收炉"
                         break
                 else:
                     if sword:
@@ -633,50 +632,50 @@ class SmithMixin:
         cap = self._read_capacity()
         if cap is None or not 0 <= cap[0] <= cap[1] or cap[1] <= 0:
             yield "[限锻] ✗ 刀位数量读不出来，不敢点火，收摊"
-            return None
+            return Verdict(False, "✗ 刀位数量读不出来，不敢点火，收摊")
         free_slots = cap[1] - cap[0]
         if free_slots < size:
             need = size - free_slots
             if capacity_action not in ("dismantle", "sugar"):
                 yield (f"[限锻] ✗ 刀位只剩 {free_slots} 个，一发需要 {size} 个；"
                        "按设定停下，不自动处理刀剑")
-                return None
+                return Verdict(
+                    False,
+                    f"✗ 刀位只剩 {free_slots} 个，一发需要 {size} 个；按设定停下，不自动处理刀剑")
             if capacity_action == "dismantle":
                 yield (f"[限锻] 刀位只剩 {free_slots} 个，按白名单刀解 "
                        f"{need} 把，只腾本发所需位置...")
                 sub = yield from self.dismantle_stream(
                         max_dismantle=need, _from_forge=True)
                 if isinstance(sub, Verdict) and not sub.ok:
-                    # 内层刀解的红要接力上去：它的话术在翻车词表里，
-                    # 迁移前此处判红，不能收进“腾位失败”的绿口径
                     return sub
                 if not self._back_to_status():
                     yield "[限锻] ✗ 刀解后回不到锻刀状况，收摊"
-                    return None
+                    return Verdict(False, "✗ 刀解后回不到锻刀状况，收摊")
             else:
                 yield (f"[限锻] 刀位只剩 {free_slots} 个，按设定先习合现有重刀，"
                        "完成后重新核对刀位...")
                 if not hasattr(self, "_shugo_loop_stream"):
                     yield "[限锻] ✗ 当前流程没有习合能力，收摊"
-                    return None
+                    return Verdict(False, "✗ 当前流程没有习合能力，收摊")
                 fed = yield from self._shugo_loop_stream(False)
                 yield f"[限锻] 习合完成 {int(fed or 0)} 轮，返回锻刀复查"
                 for nav_msg in self.navigate_to_stream("锻刀"):
                     yield nav_msg
                 if self.current_location != "锻刀":
                     yield "[限锻] ✗ 习合后回不到锻刀状况，收摊"
-                    return None
+                    return Verdict(False, "✗ 习合后回不到锻刀状况，收摊")
                 time.sleep(1.0)
             self.device.screenshot(force=True)
             cap = self._read_capacity()
             if cap is None or not 0 <= cap[0] <= cap[1]:
                 yield "[限锻] ✗ 处理后仍读不出刀位，不敢点火，收摊"
-                return None
+                return Verdict(False, "✗ 处理后仍读不出刀位，不敢点火，收摊")
             free_slots = cap[1] - cap[0]
             if free_slots < size:
                 yield (f"[限锻] ✗ 处理后仍只有 {free_slots} 个空位，"
                        "没有继续点火")
-                return None
+                return Verdict(False, f"✗ 处理后仍只有 {free_slots} 个空位，没有继续点火")
 
         return cap
 
@@ -729,15 +728,15 @@ class SmithMixin:
         counts = self._read_sidebar_counts()
         if counts.get("委托符") is None or counts.get("加速符") is None:
             yield "[限锻] ✗ 库存读不出来（委托符/加速符），不敢动手"
-            # 话术不在翻车词表（「读不出来」「不敢动手」均不判红），旧成绩单
-            # 此处即绿——自报沿用同口径；要改红属判分口径调整，另案处理
-            return Verdict(True)
+            return Verdict(False, "✗ 库存读不出来（委托符/加速符），不敢动手")
         yield (f"[限锻] 库存：委托符 {counts['委托符']}、加速符 {counts['加速符']}")
         if counts["委托符"] < tickets * batches or counts["加速符"] < batch_size * batches:
             yield (f"[限锻] ✗ 库存不够：需要委托符 {tickets * batches}、加速符 "
                    f"{batch_size * batches}，差得远呢，收摊")
-            # 同上：「库存不够」「收摊」不在翻车词表，旧成绩单此处即绿
-            return Verdict(True)
+            return Verdict(
+                False,
+                f"✗ 库存不够：需要委托符 {tickets * batches}、加速符 "
+                f"{batch_size * batches}，差得远呢，收摊")
 
         if event_recipe:
             available, why = yield from _relay_last(
@@ -747,20 +746,19 @@ class SmithMixin:
         done = 0
         got = []           # 出货名单（认出来的才进，认不出不耽误锻）
         hit_names = []
-        fail_status = None  # 出错收工的自报红句；None = 正常/词表不判红的收工
+        fail_status = None  # 出错收工的自报红句；None = 正常收工
 
         for batch in range(batches):
             cap = yield from self._ensure_forge_capacity(batch_size, capacity_action)
             if isinstance(cap, Verdict):
-                fail_status = cap.status or "✗ 刀解腾位失败，停止点火"
+                fail_status = cap.status or "✗ 腾位失败，停止点火"
                 break
             if not cap:
-                # 腾位失败的各句话术（读不出来/收摊/回不到）不在翻车词表，
-                # 旧成绩单此处即绿——自报沿用同口径，不另设红句
+                fail_status = "✗ 腾位失败，停止点火"
                 break
             if not self._enter_fast_forge(batch_size):
                 yield "[限锻] ✗ 没有确认空闲炉和锻刀方式（炉子都在烧？），收摊"
-                # 这句带 ✗ 但「没有确认」「收摊」都不在翻车词表，旧成绩单即绿
+                fail_status = "✗ 没有确认空闲炉和锻刀方式（炉子都在烧？），收摊"
                 break
             if not self._prepare_forge(recipe, event_recipe, True, batch_size):
                 yield "[限锻] ✗ 未确认配方或加速符设置，停止点火"

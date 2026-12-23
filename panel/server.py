@@ -884,22 +884,23 @@ def _build_sword_inventory(agent, config_path, params):
 
 def _build_forge(agent, config_path, params):
     from .task_parameters import forge_params
+    from touken.flows.report_judge import Verdict
     params = forge_params(params)
     if params.get("forge_limited", "false") not in ("true", "false"):
         yield "[锻刀] ✗ 锻刀方式不明确，未点火"
-        return
+        return Verdict(False, "✗ 锻刀方式不明确，未点火")
     ten = params.get("forge_limited") == "true"
     amount = params.get("ten_batches", 1) if ten else params.get("times", 3)
     if not str(amount).isdecimal() or len(str(amount)) > 3 or not 1 <= int(amount) <= (20 if ten else 200):
         yield "[锻刀] ✗ 请检查十连组数（1～20）或单锻炉数（1～200）"
-        return
+        return Verdict(False, "✗ 请检查十连组数（1～20）或单锻炉数（1～200）")
     if type(params.get("event_recipe", False)) is not bool:
         yield "[锻刀] ✗ 配方模式不明确，未点火"
-        return
+        return Verdict(False, "✗ 配方模式不明确，未点火")
     speedup = params.get("ten_speedup" if ten else "single_speedup", False)
     if type(speedup) is not bool:
         yield "[锻刀] ✗ 加速符设置不明确，未点火"
-        return
+        return Verdict(False, "✗ 加速符设置不明确，未点火")
     if speedup:
         return (yield from _build_forge_limited(agent, config_path, params, ten=ten))
     watch_raw = params.get("watch") or ""
