@@ -15,6 +15,13 @@
 | K10 | 国服和日服收远征、领奖有什么区别？ | 已验 | k3.2-flash-E / `309cae0` / 主线复跑 48 绿；待主线：外层续派丢返回值收口、日服领奖判红敏感点、dual-server-pipeline.md 滞后同步 |
 | K11 | 哪些失败会被成绩单报成成功？ | 已验 | k3.2-flash-F / `8776765` / 主线复跑 292 绿，内嵌复现断言均为现状；吞内层红 Verdict 回退已由主线修回（`cb0ffe1`，3 条回归测试）；待主线：三类颜色逐条拍板 + worker/workflow 两个放大器立项 |
 | K12 | 玩家中途接手，怎样验收小判续派？ | 已验 | k3.2-flash-G / `4f45f0f` / 主线复跑 78 绿；待主线：跨活动末趟只收不触发等 7 条口径决策 |
+| K13 | 锻刀判色落地：证据不足=红，炉子烧着正常停手=绿 | 已验 | k3.2-flash-H / `53935d9` / 主线复跑 220 绿 |
+| K14 | 手入位满分拆：真位满=绿跳过，选人页没打开=红 | 已验 | k3（主线）/ `9c378be` / 全量 4867 绿；`_repair_open_select_screen` 改三态返回 |
+| K15 | 刷花「补花队伍未恢复」新增 ⏭ 跳过态 | 已验 | k3（主线）/ `9c378be` / 日课与工作流成绩单认 ⏭ 为「已跳过」 |
+| K16 | event_guide.json 按「仅王点刀」清理 | 已验 | k3.2-flash-J / `81efa95` / 主线复跑 51 绿；roadmap 措辞已同步 |
+| K17 | 小判续派：末趟过线也收 + 续派过滤纳入预留队、收菜先查接管 | 已验 | k3.2-flash-K / `d30f1ef` + `6232749`（圈间收派）/ 主线复跑 86 绿；验收文档口径已刷新，遗留 3 条问题（K12 文档 Q1/Q4/Q6） |
+| K18 | 单跑脚本把 Verdict/bool 接力成退出码 | 已验 | k3（主线）/ `16c47c8` / 新退出码 47（EXIT_NODE_FAILED），面板记 failed |
+| K19 | 全绿汇总同时看节点 ok，不只看行字 | 已验 | k3（主线）/ `9c378be` / 一致性兜底：ok=False 行字强制改红 + 质检日志 |
 
 只有 K3 更新这张表。派出前填负责人，状态改为「进行中」。验收时填提交号、验证范围和遗留项，标「已验」或「待主线」。没找到可靠结论时可以交付查证记录。主线再决定是否采纳，不凭交付状态勾路线图。
 
@@ -84,6 +91,52 @@
 ### K12 · 小判续派验收用例
 
 **只新增** `docs/koban-return-acceptance.md`。沿用[委托验收清单](delegation-acceptance.md)六栏，覆盖默认不续、两队错峰、收完够钱、手动改派、玩家接手与交还、取消后重启、领任务奖励失败但远征已出发、活动到期、末趟只收。每项写清允许派几次、哪些队不能动、拿什么证明。对照 [等待测试](../tests/test_workflow_waits.py) 和 [委托测试](../tests/test_delegation.py)，标出已有覆盖和缺口，实际结果一律留待实测。
+
+## 第三批（判色落地批，2026-12-23 玩家八项拍板后开工）
+
+本批是**实施单**，不是查证单：颜色口径已由玩家拍板（2026-12-23，全部见 K11/K12 文档与本单描述），按口径改实现和测试。细节依据：`docs/delegation-verdict-audit.md`（K11）、`docs/koban-return-acceptance.md`（K12）。
+
+### K13 · 锻刀判色落地（Flash）
+
+文件范围（只允许动这些）：`touken/flows/smith.py`、`panel/server.py` 的 `_build_forge`/`_build_forge_limited` 段落、`tests/test_smith_ocr.py`。
+
+玩家拍板的口径：
+- 「证据不足/没确认」类 = **红**：刀位数量读不出、库存读不出、库存不够、腾位失败、进不了配比页、builder 参数拒绝（`_build_forge` 4 个 yield `✗` 后裸 return 的出口要补 `Verdict(False, ...)`）。
+- 「预期内停手」= **绿**：三炉都在烧/炉况扫描为空导致 0 点火（L0）。
+- 红了就 `Verdict(False, "✗ ...")`，绿了才 `Verdict(True, ...)`；行字、ok、日志话术三者不得自相矛盾。
+- 现有钉绿测试（`test_smith_ocr.py` 的 5 条 `*_stays_green_per_judge` 与 `test_no_slot_action_reports_green`）按新口径改写：该红的改判红断言，L0 保绿。注意 `cb0ffe1` 已让内层刀解红接力，别回退。
+
+### K14 · 手入位满分拆（主线）
+
+`touken/flows/repair_cn.py:98-109` 两个 False 分支共用「位满」话术：拆成「真位满」与「选人页没打开」两条消息；`report_judge._repair_report_status` 映射同步拆；配测试。真位满 `Verdict(True, "✓ ...跳过")`，页没打开 `Verdict(False, "✗ ...")`。
+
+### K15 · 刷花 ⏭ 跳过态（主线）
+
+`「远征补花队伍尚未恢复」`从判分真空改为 `Verdict(True, "⏭ ...")`；`workflow` 认 `⏭ 不算翻车（已认），旧日课 `_is_success_status` 也要认 `⏭`（不算成功但不算翻车、不进红行）。
+
+### K16 · event_guide 王点刀清理（Flash）
+
+文件范围：`touken/data/event_guide.json`、若有引用这些字段的测试。
+
+按 K9 核对结论（`docs/strategy/early-map-drops.md`，国服官网掉落总表 guide/5150564）：`boss_sword_ids` 语义为「仅王点刀」。清理：1-4 去掉 116（大俱利伽罗）；4-4 去掉 5（小狐丸）；5-4 去掉 5、140、152（小狐丸/巴形在 5-4 道中，静形不在官方 5-4 王点）。2-4/3-4 维持「待核对」不填。清理后检查引用方（规划页/攻略展示）不会因空列表或缺列出错，有测试就配测试。
+
+### K17 · 小判续派两项修复（Flash）
+
+文件范围：`panel/koban_returns.py`（或续派逻辑实际所在文件）、`tests/test_koban_returns.py` 等对应测试。
+
+玩家拍板：
+1. **末趟过线也收**：`due < end` 过滤导致跨过活动结束线的末趟连自动收都不挂。改为：活动结束后不再**派**，但已派出的归来仍自动收（只收不派是安全操作）。
+2. **续派保护补缝**：续派过滤在 `managed_teams() | waiting_teams()` 基础上纳入首趟的日课/演练 `reservations` 预留队；收菜动作移到 `player_control.held()` 检查之后执行（玩家接管时当轮不收不派）。
+
+明确维持现状不改：减派即退出本次续派（K12 决策③玩家已拍「维持现状」）。
+
+### K18 · 单跑脚本退出码接力（主线）
+
+`panel/worker.py:79-81` 接生成器返回的 `Verdict`/`bool`，失败时非零退出码；`script_runner._pump` 的 rc→status 映射不动。涉及所有单跑脚本，逐类型核对既有调用方对返回值的预期。
+
+### K19 · 全绿汇总看 ok（主线）
+
+`panel/workflow.py` 与 `touken/flows/daily.py` 的 `all_green` 与「全绿」日志同时参考节点 `ok`，不只看行字前缀；`⏭` 语义与 K15 对齐。
 
 ## 主线接回什么
 
