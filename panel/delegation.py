@@ -334,7 +334,7 @@ def build(options, *, approved=None, completed_expedition=None):
         if koban:
             if routes and repeats:
                 details["expedition"].append(
-                    f"小判远征归来自动收取，每队原图最多再派 {repeats} 趟，含末趟收取。够钱就不续，不刷花、不换队")
+                    f"小判远征归来自动收取，首趟之外每队原图最多再派 {repeats} 趟，最后一趟归来也照收。够钱就不续，不刷花、不换队")
             else:
                 details["expedition"].append("小判远征只派首趟，收取后按缺口减派，不刷花、不换队" if routes
                                              else "本次不加派小判远征")

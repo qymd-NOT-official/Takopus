@@ -438,7 +438,7 @@ async function start() {
           <label>归来后
             <select v-model.number="choices.kobanRepeats" class="team" aria-label="小判远征续派">
               <option :value="0">只派首趟，归来自己收</option>
-              <option v-for="n in 3" :key="n" :value="n">自动收取，每队最多再派 {{ n }} 趟</option>
+              <option v-for="n in 3" :key="n" :value="n">自动收取，首趟之外最多再派 {{ n }} 趟</option>
             </select>
           </label>
           <small v-if="choices.kobanRepeats">委托顺利结束后等归来。请保持游戏在本丸，空闲时按缺口续派原队原图，末趟也收。「我要玩」期间暂停，可在「今日时间表」取消。</small>
