@@ -1,8 +1,23 @@
 """国服花札超难的只读试排。往期练度参考 https://www.taptap.cn/moment/334110424666474153 。"""
 
+from . import sword_db
 from .client_equipment import troop_capacity
 
-MIN_LEVEL = {"短刀": 50, "太刀": 60, "大太刀": 60}
+ULTRA_DIFFICULTY = 7
+TRAIN_FROM = 40
+TROOPS = {
+    "短刀": "投石兵 / 弓兵 / 铳兵", "胁差": "弓兵 / 投石兵", "打刀": "投石兵",
+    "太刀": "重骑兵 / 重步兵", "大太刀": "重骑兵 / 重步兵",
+    "枪": "重步兵", "薙刀": "重步兵", "剑": "弓兵 / 铳兵",
+}
+
+
+def _capacity(row, info):
+    base = sword_db.all_swords().get(info.get("sword_catalog_id"), {})
+    # 三花打刀极化后比初始刀帐多一格。这里只供简报估算。
+    if row["type"] == "打刀" and base.get("rarity") == 3:
+        return 3
+    return troop_capacity({**base, "type": row["type"]}, row["form"])
 
 
 def _pool(roster, teams, target):
@@ -19,24 +34,27 @@ def _pool(roster, teams, target):
         sid = info.get("serial_id")
         if not sid or sid in busy or row["form"] != "kiwame":
             continue
-        if row["type"] not in MIN_LEVEL or row["level"] < MIN_LEVEL[row["type"]]:
+        if row["type"] not in TROOPS or row["level"] < TRAIN_FROM:
             continue
         if not info.get("survival") or info["survival"] != info.get("survival_max"):
             continue
         if row["fatigue"] is None or row["fatigue"] < 20:
             continue
         equipment = info.get("equipment_serials") or {}
-        keys = [f"equip_serial_id{i+1}" for i in range(troop_capacity(row, row["form"]))]
-        empty = sum(not equipment[k] for k in keys) if all(k in equipment for k in keys) else None
+        keys = [f"equip_serial_id{i+1}" for i in range(_capacity(row, info))]
+        empty = sum(not equipment[k] for k in keys) if keys and all(k in equipment for k in keys) else None
         candidate = row.copy()
         candidate.pop("lineup")
         pool.append(dict(candidate, retained=sid in current, empty_slots=empty))
     return pool, ""
 
 
-def suggest_ultra(roster, teams, target):
+def suggest_ultra(roster, teams, target, field):
     pool, problem = _pool(roster, teams, target)
-    pool.sort(key=lambda r: (not r["retained"], r["type"] != "短刀", -r["level"],
+    reference = field.levels["kiwame"]
+    # 达标之后不再追求更高等级，优先少换人、少补装。
+    pool.sort(key=lambda r: (r["level"] >= 99, max(0, reference - r["level"]),
+                             not r["retained"],
                              r["empty_slots"] if r["empty_slots"] is not None else 4,
                              -r["fatigue"], r["name"]))
     picks = {}
@@ -50,6 +68,8 @@ def suggest_ultra(roster, teams, target):
     if len(rows) < 6:
         head += problem or f"只选到 {len(rows)} 振，还差 {6-len(rows)} 振，先不套队。"
     else:
+        learners = sum(r["level"] < 99 for r in rows)
+        head += "全队练级。" if learners == 6 else f"练级 {learners} 振，满级补位 {6-learners} 振。"
         head += f"保留 {retained} 振，调入 {6-retained} 振。"
         if all(r["empty_slots"] is not None for r in rows):
             empty = sum(r["empty_slots"] for r in rows)
@@ -57,15 +77,15 @@ def suggest_ultra(roster, teams, target):
         else:
             head += "刀装数量待核对。"
     formation = {
-        "target_team": target, "candidates": rows, "wanted_types": list(MIN_LEVEL),
-        "template_note": "按上次同步，先留原队满血、气力至少 20 的极短（50 级起）、极太和极大太（60 级起）。"
-                         "再从未编队的刀里优先挑极短打先手。练度参考往期攻略。",
-        "train_note": "试排不改出阵设置。套用预设只换人，空位要另补刀装。",
+        "target_team": target, "candidates": rows, "wanted_types": list(dict.fromkeys(r["type"] for r in rows)) or list(TROOPS),
+        "template_note": f"强度 {field.difficulty} 格，参考极 {reference} 级。极 {TRAIN_FROM} 级起可练，优先达标或接近参考等级的未满级刀。"
+                         "只选满血、气力至少 20 的成员，同等条件优先留原队，不借其他队的刀。",
+        "train_note": "按上次同步试排，不改出阵设置。套用预设只换人，空位要另补刀装。",
     }
     troops = []
     for r in rows:
-        short = r["type"] == "短刀"
+        ranged = r["type"] in ("短刀", "胁差", "打刀", "剑")
         troops.append(dict(name=r["name"], type=r["type"],
-                           troop="投石兵 / 弓兵 / 铳兵" if short else "重骑兵 / 重步兵",
-                           why="空位优先补远战，开场先削减敌军兵力。" if short else "空位补防护，减少后半程掉队。"))
+                           troop=TROOPS[r["type"]],
+                           why="空位优先补远战，开场先削减敌军兵力。" if ranged else "空位补防护，减少后半程掉队。"))
     return formation, troops, head

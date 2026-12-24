@@ -161,7 +161,7 @@ def save_briefing_formation(body: dict, archive: dict):
 def _ultra_context(event, requested):
     from touken.event_briefing import HANAFUDA_NAMES
     points = event.get("map_points")
-    if (event.get("name") not in tuple(HANAFUDA_NAMES) or event.get("battle") != "day"
+    if (str(event.get("name")) not in HANAFUDA_NAMES or "battlefield" in event or event.get("battle") != "day"
             or event.get("damage") != "virtual" or event.get("bonus_swords")
             or event.get("recommended_level") is not None
             or (points is not None and (type(points) is not int or points <= 5))):
@@ -206,7 +206,7 @@ def archive_to_roster(archive: dict, *, now: float | None = None, lineup=False) 
             "form": entry.get("form_status"),
             "fatigue": fatigue, **estimate,
             **({"lineup": {k: entry.get(k) for k in (
-                "serial_id", "survival", "survival_max", "equipment_serials")}} if lineup else {}),
+                "serial_id", "sword_catalog_id", "survival", "survival_max", "equipment_serials")}} if lineup else {}),
         })
     return roster
 

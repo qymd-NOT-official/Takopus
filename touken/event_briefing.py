@@ -382,7 +382,11 @@ def build_briefing(event: dict, roster: list[dict], *,
     rules = rules or load_rules()
     raw = event
     event = _validate_event(raw)
-    field = Battlefield.from_event(raw, node=raw.get("battlefield_node"))
+    if ultra:
+        from .hanafuda_lineup import ULTRA_DIFFICULTY, suggest_ultra
+        field = Battlefield.from_event(raw, overrides={"difficulty": ULTRA_DIFFICULTY})
+    else:
+        field = Battlefield.from_event(raw, node=raw.get("battlefield_node"))
     roster = _normalize_roster(roster, default_form="unknown" if field.levels else "normal")
     profile = next((profile for name, profile in rules.get("event_profiles", {}).items()
                     if name in event["name"]), {})
@@ -399,9 +403,8 @@ def build_briefing(event: dict, roster: list[dict], *,
         formation, troops, flower, issues = _flower_lineup(tactic, roster, field)
         warnings.extend(issues)
     elif ultra:
-        from .hanafuda_lineup import suggest_ultra
         team, teams = ultra
-        formation, troops, ultra_head = suggest_ultra(roster, teams, team)
+        formation, troops, ultra_head = suggest_ultra(roster, teams, team, field)
         flower = _arrange_hanafuda(formation["candidates"]) if formation["candidates"] else []
     else:
         formation = _suggest_formation(event, roster, rules, profile, field)
@@ -446,7 +449,7 @@ def build_briefing(event: dict, roster: list[dict], *,
     else:
         head = f"「{event['name']}」加成刀 {carry}/{len(bonus)} 把能上场，详细看下面。"
 
-    if field.difficulty:
+    if field.difficulty and not ultra:
         head += " " + field.describe(()) + "。"
     return {
         "event": event,
