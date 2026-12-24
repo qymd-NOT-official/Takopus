@@ -20,6 +20,19 @@ const { plan, choices, selected, busy, flower, focus, budget, staleBudget } = us
       <button v-if="flower.dailyRuns" :disabled="busy" @click="choices.eventRuns = flower.dailyRuns">
         按日均填入 {{ flower.dailyRuns }} 次
       </button>
+      <template v-if="plan.savedFlowerRotation != null">
+        <label class="rotation">本次控花
+          <select class="team" v-model="choices.flowerRotation" :disabled="busy" aria-label="本次控花">
+            <option :value="null">沿用玩法设置（{{ plan.savedFlowerRotation ? '差 ' + plan.savedFlowerRotation + ' 点轮换' : '固定队长' }}）</option>
+            <option :value="0">固定队长</option>
+            <option v-for="n in [5, 10, 20]" :key="n" :value="n">差 {{ n }} 点轮换</option>
+          </select>
+        </label>
+        <small v-if="choices.flowerRotation ?? plan.savedFlowerRotation">
+          每圈出阵前看实测气力。最低的队员比队长少至少 {{ choices.flowerRotation ?? plan.savedFlowerRotation }} 点就换到队长位。数据不全时跳过轮换。
+        </small>
+        <small v-else>保留当前队长。想让队员轮流补花，可以选「差 10 点轮换」。</small>
+      </template>
       <label>这次最多补 <input v-model.number="choices.flowerTickets" aria-label="本次补票上限" type="number" min="0" :max="choices.eventRuns" /> 张</label>
       <small>{{ choices.flowerTickets ? '用完手形后最多花 ' + (choices.flowerTickets * flower.price).toLocaleString() + ' 小判。' : '填 0 只用现有手形。' }}达到累计目标即停，补票额度只对本次委托有效。</small>
     </template>
@@ -76,6 +89,8 @@ const { plan, choices, selected, busy, flower, focus, budget, staleBudget } = us
 .floor-options button[aria-pressed=true] { color:white; background:#205840; border-color:#205840 }
 .floor-options button[aria-pressed=true] small { color:inherit }
 .floors > small { margin-top:4px }
+.flower .rotation { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px }
+.rotation select { max-width:100%; min-width:0; font:inherit; color:inherit; padding:4px }
 .flower button { display:block; margin:10px 0; padding:7px 12px; color:#205840; background:#fff; border:1px solid #b7cbb7; border-radius:7px }
 .koban input { width:9em; max-width:100% }
 .flower .team-caution { color:#825126; font-weight:650 }

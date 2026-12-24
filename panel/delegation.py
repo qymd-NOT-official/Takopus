@@ -32,7 +32,7 @@ def current_event():
 
 
 def build(options, *, approved=None, completed_expedition=None):
-    from .server import _bool, _load_panel_settings, _resolve_team
+    from .server import _bool, _i, _load_panel_settings, _resolve_team
     if not isinstance(options, dict):
         raise ValueError("请重新选择委托")
     goals = options.get("goals", [])
@@ -135,6 +135,11 @@ def build(options, *, approved=None, completed_expedition=None):
     card = advisor.load_event_cards(STATUS_DIR).get("秘宝之里") or {}
     flower = None
     harvest = bool(event and event[0] == "hanafuda" and card.get("reward_steps"))
+    rotation = options.get("flowerRotation")
+    if rotation is not None and (type(rotation) is not int or rotation not in (0, 5, 10, 20)
+                                 or not harvest or "event" not in goals):
+        raise ValueError("请重新选择秘宝之里的队长轮换方式")
+    saved_rotation = None
     koban = "expedition" in goals and options.get("kobanDispatch") is True
     if (approved is None or (koban and completed_expedition is None)) and card.get("reward_steps"):
         flower = hanafuda_goal.preview(telemetry.get_telemetry_store(), card, time.time(),
@@ -180,6 +185,12 @@ def build(options, *, approved=None, completed_expedition=None):
         params = scheduled_gameplay.merged_params(kind, saved.get(kind, {}))
         params.update(runs=count, auto_refill=False, use_koban_refill=False, auto_buy_ticket=False)
         if harvest:
+            saved_rotation = (_i(params, "rotate_captain_margin", 10)
+                              if _bool(params.get("rotate_captain")) else 0)
+            if rotation is not None:
+                params["rotate_captain"] = rotation > 0
+                if rotation:
+                    params["rotate_captain_margin"] = rotation
             goal = hanafuda_goal.settings(card, options, count)
             if goal["tickets"]:
                 from uuid import uuid4
@@ -202,7 +213,9 @@ def build(options, *, approved=None, completed_expedition=None):
                            number("eventRuns", 6) if "event" in goals else 0)
         line = f"{event_name} · {team} · 最多 {estimate} 次"
         if harvest:
+            margin = saved_rotation if rotation is None else rotation
             line += f" · 累计 {goal['target']:,} 玉即停"
+            line += f" · 队员气力比队长低至少 {margin} 点时轮换" if margin else " · 固定队长"
             if goal["tickets"]:
                 line += f" · 最多补 {goal['tickets']} 张（{goal['tickets'] * goal['price']:,} 小判）"
         details["event"].append(line)
@@ -416,6 +429,7 @@ def build(options, *, approved=None, completed_expedition=None):
                         dailyYosari=daily_yosari, dailyEvent=daily_event,
                         dailyPractice=any(n["type"] == "practice" for n in chores),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,
+                        savedFlowerRotation=saved_rotation,
                         flower=flower, harvest=harvest, eventName=event_name, osaka=bool(event and event[0] == "osaka"),
                         ready=not blocked and bool(goals) and ("event" not in goals or bool(event)))
 

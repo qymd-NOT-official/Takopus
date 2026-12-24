@@ -443,7 +443,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="planning-panel" :class="{ loading }">
+  <section class="planning-panel" :aria-busy="loading">
     <p v-if="error" class="planning-error">{{ error }}</p>
     <p v-if="goalNotice" class="planning-success" role="status">✓ {{ goalNotice }}</p>
 

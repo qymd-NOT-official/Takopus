@@ -32,14 +32,17 @@ function createDelegate() {
   }>('delegation')!
   const editing = ref(false)
   const focus = ref<Goal>('daily')
-  const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, flowerTickets: 0, reserveCash: 1000000, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
+  const choices = reactive({ goals: ['daily', 'expedition'] as Goal[], eventMode: 'extra', eventRuns: 6, flowerTickets: 0, flowerRotation: null as number | null, reserveCash: 1000000, loops: 1, autoPractice: false as boolean | 'matchup', yosariTeam: null as number | null, team: 3,
     trainTeam: null as number | null, trainChapter: null as number | null, skipDispatch: [] as number[], kobanDispatch: false, kobanRepeats: 0,
     trainMode: 'full', trainRetreat: null as boolean | null,
     trainGuards: null as GuardPins | null, trainIds: [] as string[], trainHorses: false, trainRecords: readRecords(), releaseBench: '', chapter: 1, map: 4, floor: 1 })
   const plan = ref<Awaited<ReturnType<typeof api.delegatePreview>>>()
   const flower = computed(() => plan.value?.flower)
   watch(() => choices.goals.includes('event'), active => {
-    if (!active) choices.flowerTickets = 0
+    if (!active) {
+      choices.flowerTickets = 0
+      choices.flowerRotation = null
+    }
   })
   watch(() => choices.goals.includes('expedition'), active => {
     if (!active) choices.kobanDispatch = false
@@ -174,6 +177,7 @@ function createDelegate() {
       editing.value = false
       choices.releaseBench = ''
       choices.flowerTickets = 0
+      choices.flowerRotation = null
       await host.pollStatus()
     } catch (err) {
       notice.value = err instanceof Error ? err.message : '未确认委托状态，请刷新'

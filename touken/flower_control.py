@@ -1,6 +1,14 @@
 """控花试算。只估算战中及战后，回城按图另算，见 docs/strategy/flower-control.md。"""
 
 
+def resting_fatigue(value, since, now):
+    """只用于待机预估，不覆盖实测气力。"""
+    if (now is not None and type(since) in (int, float) and 0 < since <= now - 60
+            and type(value) is int and 0 < value < 49):
+        return min(49, value + int((now - since) // 60))
+    return value
+
+
 def battle_morale(start, rules, *, rank="A", captain=False, skill=None, honor=False):
     """返回发动后、结算后两次气力。skill 仅在假设本战实际发动时传入。"""
     cost = rules["skill_cost"][skill]["captain" if captain else "member"] if skill else 0

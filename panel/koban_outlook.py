@@ -49,7 +49,8 @@ def members(state, team):
         hp, maximum = youzu_log._int(row.get("hp"), -1), youzu_log._int(row.get("hp_max"))
         if not found or not 0 < hp <= maximum:
             return []
-        rows.append(dict(level=youzu_log._int(row.get("level")), sword_type=found[1]["type"],
+        since = max(row["observed_at"], party["status_at"]) if row.get("observed_at") and party.get("status_at") else None
+        rows.append(dict(level=youzu_log._int(row.get("level")), sword_type=found[1]["type"], rest_since=since,
                          fatigue=youzu_log._int(row.get("fatigue"), -1),
                          injury=youzu_log.injury_tier(hp, maximum)))
     return rows
@@ -212,10 +213,13 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
     if events:
         state = game_sword_archive.update_archive(events, state) or state
     activity = members(state, activity_team) if activity_team and not preset else []
-    tired = sum(0 <= m["fatigue"] < 20 for m in activity)
+    from touken.flower_control import resting_fatigue
+    tired = [m for m in activity if 0 <= resting_fatigue(m["fatigue"], m.get("rest_since"), now) < 20]
     warning = ""
     if tired:
-        warning = f"上次同步部队{activity_team}有 {tired} 振气力低于 20，开场前先核对。"
+        estimated = any(resting_fatigue(m["fatigue"], m.get("rest_since"), now) != m["fatigue"] for m in tired)
+        basis = "按待机推算，" if estimated else "上次同步"
+        warning = f"{basis}部队{activity_team}有 {len(tired)} 振气力低于 20，开场前先核对。"
     elif preset:
         warning = "花牌使用预设编队，请在开场前核对实际气力。"
     lines = []

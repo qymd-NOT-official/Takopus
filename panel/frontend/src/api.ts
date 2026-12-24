@@ -58,6 +58,7 @@ export const api = {
     dailyYosari?: boolean; dailyEvent?: boolean; dailyPractice?: boolean
     canTotal: boolean; todayTarget: number | null
     harvest?: boolean
+    savedFlowerRotation?: number | null
     flower?: {
       upcoming: boolean; period: string; cost?: number | null; target: number; current: number | null; reward: string
       steps: number[]; dailyRuns: number; lines: string[]; price: number; source: string

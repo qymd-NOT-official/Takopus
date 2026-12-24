@@ -40,6 +40,35 @@ def test_cross_year_goal_boundaries(season, monkeypatch):
                                  signature=review["signature"]))
 
 
+def test_one_off_captain_rotation_uses_reviewed_threshold(season, monkeypatch):
+    _, card = season
+    monkeypatch.setattr(delegation.time, "time", lambda: hanafuda_goal.window(card)[0].timestamp()+1)
+    saved = {"rotate_captain": True, "rotate_captain_margin": "20"}
+    monkeypatch.setattr(server, "_load_panel_settings", lambda: {"params": {"hanafuda": saved}})
+    for override, expected in ((None, 20), (0, 0), (5, 5), (10, 10), (20, 20)):
+        args = dict(goals=["event"], eventRuns=3, flowerRotation=override)
+        preset, review = delegation.build(args)
+        assert review["savedFlowerRotation"] == 20
+        params = next(n["params"] for n in preset["nodes"] if n["type"] == "hanafuda")
+        assert params["rotate_captain"] is bool(expected)
+        if expected:
+            assert int(params["rotate_captain_margin"]) == expected
+            assert f"至少 {expected} 点" in str(review["review"])
+        else:
+            assert "固定队长" in str(review["review"])
+        assert not params["use_koban_refill"]
+        assert delegation.verified(dict(choices=args, limits=review["limits"], signature=review["signature"])) == preset
+        with pytest.raises(ValueError):
+            delegation.verified(dict(choices=dict(args, flowerRotation=10 if expected != 10 else 0),
+                                     limits=review["limits"], signature=review["signature"]))
+    assert saved == {"rotate_captain": True, "rotate_captain_margin": "20"}
+    for bad in (False, "5", 15, -1):
+        with pytest.raises(ValueError, match="队长"):
+            delegation.build(dict(args, flowerRotation=bad))
+    with pytest.raises(ValueError, match="队长"):
+        delegation.build(dict(args, goals=["daily"]))
+
+
 def test_samples_reset_and_manual_progress(season, monkeypatch):
     store, card = season
     card.update(tama_target=20, tama_target_period="秘宝之里@2026-09-10")

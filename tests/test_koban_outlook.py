@@ -23,6 +23,16 @@ def test_boxes_boundaries():
     assert k.boxes_for(50, {}) is None
 
 
+def test_activity_warning_accounts_for_rest_without_changing_observations(monkeypatch):
+    monkeypatch.setattr(k.game_sword_archive, "read_archive", lambda _: {})
+    squad = [dict(fatigue=1, rest_since=1000)]
+    monkeypatch.setattr(k, "members", lambda state, team: squad if team == 3 else [])
+    args = (inventory(), 88200, 14, 1000000, 3, None, set(), 20)
+    assert "按待机推算" in k.compare(*args, now=1060)["warning"]
+    assert not k.compare(*args, now=5000)["warning"]
+    assert squad[0]["fatigue"] == 1
+
+
 def test_template_skips_reserved_teams_and_boxes_do_not_count_twice(monkeypatch):
     monkeypatch.setattr(k.game_sword_archive, "read_archive", lambda _: {})
     monkeypatch.setattr(k.scheduler, "load_config", lambda: {"automation": {"teams": [2, 3, 4]}})

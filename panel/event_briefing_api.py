@@ -14,6 +14,8 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from touken.flower_control import resting_fatigue
+
 # 刀帐没盘点时的引导文案：说清去哪补数据，不甩锅不编造。
 _ARCHIVE_EMPTY_GUIDE = (
     "刀帐还没有可用数据：先去「刀剑」页跑一次「刀剑盘点」，"
@@ -172,10 +174,10 @@ def archive_to_roster(archive: dict, *, now: float | None = None) -> list[dict]:
         # 只有只读简报传入时间。执行器继续按原始气力检查。
         fatigue, since = entry.get("fatigue"), entry.get("rest_since")
         estimate = {}
-        if (now is not None and type(since) in (int, float) and 0 < since <= now - 60
-                and type(fatigue) is int and 0 < fatigue < 49):
+        rested = resting_fatigue(fatigue, since, now)
+        if rested != fatigue:
             estimate = {"rest_since": since, "fatigue_reading": fatigue}
-            fatigue = min(49, fatigue + int((now - since) // 60))
+            fatigue = rested
         roster.append({
             "name": entry.get("name_zh"),
             "type": entry.get("sword_type"),
