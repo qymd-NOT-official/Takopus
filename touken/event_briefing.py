@@ -384,7 +384,7 @@ def build_briefing(event: dict, roster: list[dict], *,
     event = _validate_event(raw)
     if ultra:
         from .hanafuda_lineup import ULTRA_DIFFICULTY, suggest_ultra
-        field = Battlefield.from_event(raw, overrides={"difficulty": ULTRA_DIFFICULTY})
+        field = Battlefield.from_event(raw, overrides={"difficulty": ULTRA_DIFFICULTY, "place": "屋外", "weather": "晴"})
     else:
         field = Battlefield.from_event(raw, node=raw.get("battlefield_node"))
     roster = _normalize_roster(roster, default_form="unknown" if field.levels else "normal")

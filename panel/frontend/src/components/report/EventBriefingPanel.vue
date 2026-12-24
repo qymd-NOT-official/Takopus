@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CombatEstimate from './CombatEstimate.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../../api'
 import type { EventBriefingResponse, EventGuideEntry } from '../../types'
@@ -266,6 +267,7 @@ async function saveFormation(apply: boolean) {
             <span class="briefing-sword">
               <strong>{{ candidate.name }}<small v-if="index === 0"> · 队长</small></strong>
               <small>{{ candidate.type }} · {{ formLabel(candidate.form) }} · {{ candidate.level }} 级</small>
+              <small v-if="candidate.combat?.note" class="combat-note">{{ candidate.combat.note }}</small>
               <small v-if="candidate.retained != null">
                 {{ candidate.retained ? '原队保留' : '从队外调入' }} · {{ candidate.empty_slots == null ? '刀装待核对' : candidate.empty_slots ? `补 ${candidate.empty_slots} 件刀装` : '刀装已齐' }}
               </small>
@@ -279,6 +281,8 @@ async function saveFormation(apply: boolean) {
           </li>
         </ol>
         <p v-else class="briefing-empty">暂无合适候选，请核对刀种、气力和伤势。</p>
+        <CombatEstimate v-if="briefing.formation.target_team && briefing.formation.candidates.length"
+                        :members="briefing.formation.candidates" />
         <div v-if="briefing.formation.target_team || canSaveFormation(briefing)" class="briefing-formation-actions">
           <label>目标部队
             <select v-model.number="presetTeam" :disabled="formationSaving || generating"
@@ -447,6 +451,7 @@ async function saveFormation(apply: boolean) {
 .briefing-formation-actions select { min-width: 96px; }
 .briefing-formation-notice { margin: 8px 0 0; padding: 8px 10px; color: #426b36; background: color-mix(in srgb, #dcebd6 72%, var(--paper-card)); border: 1px solid #a8c59c; border-radius: 8px; font-size: 12px; }
 .briefing-formation-notice.failed { color: #9f3d28; background: color-mix(in srgb, #f4dfd7 70%, var(--paper-card)); border-color: #d8a195; }
+.briefing-sword .combat-note { color: var(--ink); }
 .briefing-train { margin: 12px 0 0; color: var(--ink-dim); font-size: 12px; line-height: 1.6; }
 .briefing-bonus-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .briefing-verdict { padding: 8px 0; border-top: 1px solid var(--briefing-rule); }

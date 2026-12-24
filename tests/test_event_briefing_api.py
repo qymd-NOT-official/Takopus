@@ -137,6 +137,16 @@ class EventBriefingApiTests(unittest.TestCase):
             self.assertEqual([r["level"] for r in rows], [50, 48, 45, 44, 42, 41])
             self.assertEqual(rows[2]["empty_slots"], 3)
             self.assertEqual(result["troops"][2]["troop"], "投石兵")
+            self.assertIsNone(rows[2]["combat"])
+            for entry in entries:
+                entry["stats"] = {"打击": 80, "统率": 90, "机动": 60}
+            entries[2].update(sword_type="胁差", stats={"打击": 85, "统率": 50, "机动": 120})
+            assessed = self._post(body, entries).json()
+            member = assessed["formation"]["candidates"][2]
+            self.assertNotIn("stats", member)
+            self.assertEqual(member["combat"]["speed"], 436)
+            self.assertIn("统率最低", member["combat"]["note"])
+            self.assertEqual(assessed["troops"][2]["troop"], "盾兵")
             fallback = self._post(body, entries[:-2]).json()
             self.assertIn("满级补位 1 振", fallback["summary"])
             self.assertEqual(fallback["formation"]["candidates"][-1]["level"], 99)

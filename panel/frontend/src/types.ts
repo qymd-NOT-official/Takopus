@@ -1713,6 +1713,14 @@ export interface EventBriefingBonus {
 }
 
 export interface EventBriefingCandidate {
+  combat?: {
+    speed: number
+    guard: number
+    old_strike: number | null
+    new_strike: number
+    damage_pct: number
+    note: string
+  } | null
   retained?: boolean
   empty_slots?: number | null
   name: string

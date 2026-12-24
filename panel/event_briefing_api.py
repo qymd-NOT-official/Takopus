@@ -206,7 +206,7 @@ def archive_to_roster(archive: dict, *, now: float | None = None, lineup=False) 
             "form": entry.get("form_status"),
             "fatigue": fatigue, **estimate,
             **({"lineup": {k: entry.get(k) for k in (
-                "serial_id", "sword_catalog_id", "survival", "survival_max", "equipment_serials")}} if lineup else {}),
+                "serial_id", "sword_catalog_id", "survival", "survival_max", "equipment_serials", "stats")}} if lineup else {}),
         })
     return roster
 

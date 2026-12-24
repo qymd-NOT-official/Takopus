@@ -2,6 +2,7 @@
 
 from . import sword_db
 from .client_equipment import troop_capacity
+from .combat import compare_event
 
 ULTRA_DIFFICULTY = 7
 TRAIN_FROM = 40
@@ -20,7 +21,7 @@ def _capacity(row, info):
     return troop_capacity({**base, "type": row["type"]}, row["form"])
 
 
-def _pool(roster, teams, target):
+def _pool(roster, teams, target, field):
     if str(target) not in teams or any(len(t.get("slots") or {}) != 6 for t in teams.values()):
         return [], "部队记录不完整，回编队页同步后再试。"
     if teams[str(target)].get("home") is not True:
@@ -45,16 +46,67 @@ def _pool(roster, teams, target):
         empty = sum(not equipment[k] for k in keys) if keys and all(k in equipment for k in keys) else None
         candidate = row.copy()
         candidate.pop("lineup")
-        pool.append(dict(candidate, retained=sid in current, empty_slots=empty))
+        base = sword_db.all_swords().get(info.get("sword_catalog_id"), {})
+        power = compare_event(dict(candidate, stats=info.get("stats")), field, base.get("rarity"))
+        pool.append(dict(candidate, retained=sid in current, empty_slots=empty, combat=power))
     return pool, ""
 
 
+def _outclassed(row, peers):
+    """同等培养优先级下只比较确定优势。群攻、穿透和特殊技能单独看。"""
+    power = row["combat"]
+    if not power or power["old_strike"] is None:
+        return False
+    metrics = ("speed", "guard", "old_strike", "new_strike", "damage_pct")
+    single = {"短刀", "胁差", "打刀", "太刀"}
+    for peer in peers:
+        other = peer["combat"]
+        if peer["type"] != row["type"] and not {peer["type"], row["type"]} <= single:
+            continue
+        if (not other or other["old_strike"] is None
+                or peer["level"] < row["level"]):
+            continue
+        if (all(other[k] >= power[k] for k in metrics)
+                and any(other[k] > power[k] for k in metrics)):
+            return True
+    return False
+
+
+def _explain(rows, field):
+    known = [r for r in rows if r["combat"]]
+    if not known:
+        return
+    for row in known:
+        p, kind = row["combat"], row["type"]
+        tags = []
+        if len(known) == len(rows) and len(rows) > 1:
+            for key, label in (("speed", "机动最高"), ("guard", "统率最高")):
+                if all(p[key] > other["combat"][key] for other in known if other is not row):
+                    tags.append(label)
+            if all(p["guard"] < other["combat"]["guard"] for other in known if other is not row):
+                tags.append("统率最低")
+                if row["empty_slots"]:
+                    p["protect"] = True
+        trait = {"短刀": "有机会避开远战", "胁差": "有机会挡刀", "打刀": "可护邻位",
+                 "枪": "可直攻本体", "剑": "技能视具体刀剑而定"}.get(kind)
+        if kind == "太刀" and field.horse_factor:
+            trait = "骑马有机会先制"
+        if kind in ("大太刀", "薙刀") and field.place == "屋外":
+            trait = "可横扫多名敌人"
+        p["note"] = " · ".join(tags + ([trait] if trait else []))
+
+
 def suggest_ultra(roster, teams, target, field):
-    pool, problem = _pool(roster, teams, target)
+    pool, problem = _pool(roster, teams, target, field)
     reference = field.levels["kiwame"]
-    # 达标之后不再追求更高等级，优先少换人、少补装。
-    pool.sort(key=lambda r: (r["level"] >= 99, max(0, reference - r["level"]),
-                             not r["retained"],
+
+    def priority(r):
+        return r["level"] >= 99, max(0, reference - r["level"]), not r["retained"]
+
+    groups = {}
+    for row in pool:
+        groups.setdefault(priority(row), []).append(row)
+    pool.sort(key=lambda r: (priority(r), _outclassed(r, groups[priority(r)]),
                              r["empty_slots"] if r["empty_slots"] is not None else 4,
                              -r["fatigue"], r["name"]))
     picks = {}
@@ -63,6 +115,7 @@ def suggest_ultra(roster, teams, target, field):
         if len(picks) == 6:
             break
     rows = list(picks.values())
+    _explain(rows, field)
     retained = sum(r["retained"] for r in rows)
     head = f"秘宝之里 · 超难 · 部队{'一二三四五'[target-1]}　"
     if len(rows) < 6:
@@ -84,6 +137,11 @@ def suggest_ultra(roster, teams, target, field):
     }
     troops = []
     for r in rows:
+        if (r["combat"] or {}).get("protect"):
+            shield = r["type"] in ("胁差", "打刀", "太刀", "大太刀", "剑")
+            troops.append(dict(name=r["name"], type=r["type"], troop="盾兵" if shield else "重步兵",
+                               why="按当前气力估算，队内统率最低，建议先用一个空位补防护。"))
+            continue
         ranged = r["type"] in ("短刀", "胁差", "打刀", "剑")
         troops.append(dict(name=r["name"], type=r["type"],
                            troop=TROOPS[r["type"]],
