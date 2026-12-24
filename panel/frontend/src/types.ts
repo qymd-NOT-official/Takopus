@@ -955,6 +955,7 @@ export interface SwordArchiveHuman {
 export type SwordMachineFormStatus = SwordFormStatus | null
 
 export interface SwordArchiveEntry {
+  kiwame_exp?: { curve: string; required_level: number; base: number; projected: number | null; approximate: boolean } | null
   acquisition?: { label: string; location?: string; mailbox_id?: string; origin_message?: string; inbox_at?: string; received_at?: string } | null
   observation_id: string
   serial_id?: number | null
@@ -1018,6 +1019,7 @@ export interface SwordArchiveSummary {
 }
 
 export interface SwordArchiveResponse {
+  exp_curves?: Record<string, number[]>
   done: boolean
   data_source?: 'youzu_log' | 'ocr' | 'jp'
   roster_complete?: boolean

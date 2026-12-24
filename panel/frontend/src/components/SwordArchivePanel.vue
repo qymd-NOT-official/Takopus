@@ -4,6 +4,7 @@ import { api } from '../api'
 import PaperCard from './PaperCard.vue'
 import PanelHeader from './PanelHeader.vue'
 import SwordGrowth from './report/SwordGrowth.vue'
+import KiwameEstimate from './KiwameEstimate.vue'
 import SwordReadActions from './SwordReadActions.vue'
 import PixelControl from './PixelControl.vue'
 import SegmentedControl from './SegmentedControl.vue'
@@ -315,6 +316,9 @@ onMounted(load)
                 <span class="archive-birthday"><small>显现</small>{{ entry.kiwame_date || (server === 'jp' ? '待更新' : '—') }}</span>
               </div>
               <div v-if="expandedEntryId === entry.observation_id" class="archive-entry-actions">
+                <KiwameEstimate v-if="entry.kiwame_exp && data?.exp_curves && entry.exp != null"
+                  :key="entry.observation_id" :entry="entry" :estimate="entry.kiwame_exp"
+                  :curve="data.exp_curves[entry.kiwame_exp.curve]" :server="server" />
                 <i class="archive-source" :class="sourceById.get(entry.observation_id)?.kind">{{ sourceById.get(entry.observation_id)?.text }}</i>
                 <small v-if="sourceById.get(entry.observation_id)?.origin" class="archive-source-origin">{{ sourceById.get(entry.observation_id)?.origin }}</small>
                 <i v-for="hint in entry.hints" :key="hint" class="archive-hint">{{ hint }}</i>

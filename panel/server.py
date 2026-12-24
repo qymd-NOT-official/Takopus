@@ -4396,9 +4396,9 @@ async def api_sword_archive(server: str = ""):
     """刀帐档案：机器盘点 + 人工标注的合并视图（形态确认/要练的刀），
     只读生成，契约见 docs/telemetry-data.md「刀帐档案」。"""
     from touken.sword_archive import get_sword_archive, build_jp_sword_archive
-    if server == "jp":
-        return build_jp_sword_archive(_telemetry_store_for(server))
-    return get_sword_archive()
+    from touken.kiwame_exp import with_estimates
+    archive = build_jp_sword_archive(_telemetry_store_for(server)) if server == "jp" else get_sword_archive()
+    return with_estimates(archive)
 
 
 @app.post("/api/data/sword-archive/annotations")
