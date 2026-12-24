@@ -110,7 +110,7 @@ def _normalize_roster(roster: list[dict], *, default_form="normal") -> list[dict
             "form": form if form in ("kiwame", "normal") else "unknown",
             "fatigue": fatigue if isinstance(fatigue, (int, float)) else None,
             "injury": injury if injury in INJURY_ORDER else None,
-            **{k: item[k] for k in ("rest_since", "fatigue_reading") if k in item},
+            **{k: item[k] for k in ("rest_since", "fatigue_reading", "lineup") if k in item},
             "slots": item.get("slots") if isinstance(item.get("slots"), int) else None,
             **({"gear": item["gear"]} if isinstance(item.get("gear"), (list, tuple)) else {}),
             **({"horse_bonus": item["horse_bonus"]} if type(item.get("horse_bonus")) in (int, float) else {}),
@@ -308,6 +308,9 @@ def _flower_lineup(plan, roster, field):
     return formation, troops, notes[1:], warnings
 
 
+HANAFUDA_NAMES = {"秘宝之里", "秘宝之里（花札）", "秘宝の里", "花牌收集"}
+
+
 def _arrange_hanafuda(candidates: list[dict]) -> list[str]:
     tips = ["秘宝之里一圈超过 5 个点，可以轮换队长保花。每场获胜，队长额外回 3 点气力。"]
     known = [r for r in candidates if r["fatigue"] is not None]
@@ -372,6 +375,7 @@ def _warnings(roster: list[dict]) -> list[str]:
 
 
 def build_briefing(event: dict, roster: list[dict], *,
+                   ultra: tuple[int, dict] | None = None,
                    rules: dict | None = None,
                    enemy_fast_spear: bool = False) -> dict:
     """生成开幕简报。event 见 _validate_event；roster 见 _normalize_roster。"""
@@ -394,9 +398,14 @@ def build_briefing(event: dict, roster: list[dict], *,
     if tactic:
         formation, troops, flower, issues = _flower_lineup(tactic, roster, field)
         warnings.extend(issues)
+    elif ultra:
+        from .hanafuda_lineup import suggest_ultra
+        team, teams = ultra
+        formation, troops, ultra_head = suggest_ultra(roster, teams, team)
+        flower = _arrange_hanafuda(formation["candidates"]) if formation["candidates"] else []
     else:
         formation = _suggest_formation(event, roster, rules, profile, field)
-        if (event["name"] in {"秘宝之里", "秘宝之里（花札）", "秘宝の里", "花牌收集"}
+        if (event["name"] in HANAFUDA_NAMES
                 and event["battle"] == "day" and event["damage"] == "virtual"
                 and (event["map_points"] is None or event["map_points"] > 5)):
             flower = _arrange_hanafuda(formation["candidates"])
@@ -423,6 +432,8 @@ def build_briefing(event: dict, roster: list[dict], *,
     missing = sum(1 for b in bonus if b["verdict"] == "missing")
     if tactic:
         head = f"{event['name']}，1号位留给老板。当前按刀帐试排，未更换成员或刀装。"
+    elif ultra:
+        head = ultra_head
     elif profile and event["recommended_level"] is not None:
         picked = formation["candidates"]
         average = (f"，候选平均 {sum(r['level'] for r in picked) / len(picked):.1f} 级"

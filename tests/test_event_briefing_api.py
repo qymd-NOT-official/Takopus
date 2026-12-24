@@ -76,6 +76,47 @@ class EventBriefingApiTests(unittest.TestCase):
         with patch("touken.sword_archive.get_sword_archive", return_value=archive):
             return self.client.post("/api/event-briefing", json=body)
 
+    def test_hanafuda_ultra_uses_saved_team_and_recomputes_without_borrowing(self):
+        body = dict(name="秘宝之里（花札）", battle="day", damage="virtual")
+        saved = dict(team_no="3", difficulty="4")
+        def team(first):
+            return dict(home=True, slots={str(i): first if i == 1 else None for i in range(1, 7)})
+
+        teams = {"1": team(1), "3": team(2)}
+        entries = [_entry(name_zh=f"刀{i}", serial_id=i, sword_type="短刀", level=99,
+                          form_status="kiwame", survival=40, survival_max=40,
+                          equipment_serials=dict(equip_serial_id1=None, equip_serial_id2=None))
+                   for i in range(1, 12)]
+        entries[1].update(level=50, equipment_serials=dict(equip_serial_id1=7, equip_serial_id2=8))
+        entries[2].update(fatigue=19)
+        entries[3].update(survival=1)
+        entries[4].update(form_status="normal")
+        entries[5].update(level=49)
+        with patch.object(server, "_load_panel_settings", return_value={"params": {"hanafuda": saved}}), \
+                patch("touken.game_sword_archive.read_archive", return_value={"formation": {"teams": teams}}):
+            result = self._post(body, entries).json()
+            self.assertIn("补 10 件", result["summary"])
+            self.assertEqual(result["formation"]["target_team"], 3)
+            self.assertNotIn("serial_id", str(result))
+            rows = result["formation"]["candidates"]
+            self.assertEqual({r["name"] for r in rows}, {"刀2", "刀7", "刀8", "刀9", "刀10", "刀11"})
+            other = self._post(dict(body, target_team=1), entries).json()
+            self.assertIn("补 12 件", other["summary"])
+            self.assertEqual(other["formation"]["candidates"][0]["name"], "刀1")
+            self.assertEqual(saved["team_no"], "3")
+            self.assertEqual(self._post(dict(body, target_team=6), entries).status_code, 400)
+            entries[6].update(sword_type="大太刀", level=59)
+            self.assertIn("还差 1 振", self._post(body, entries).json()["summary"])
+            entries[6].update(level=60, equipment_serials={})
+            self.assertIn("刀装数量待核对", self._post(body, entries).json()["summary"])
+            teams["3"]["home"] = False
+            self.assertFalse(self._post(body, entries).json()["formation"]["candidates"])
+            teams.clear()
+            self.assertIn("记录不完整", self._post(body, entries).json()["summary"])
+            self.assertNotIn("target_team", self._post(dict(body, battle="night"), entries).json()["formation"])
+            saved["difficulty"] = "3"
+            self.assertNotIn("target_team", self._post(body, entries).json()["formation"])
+
     def test_flattened_map_recovers_terrain_but_respects_changed_level(self):
         from touken.event_briefing import load_guide
         entry = next(e for e in load_guide()["entries"] if e["id"] == "map-7-2")

@@ -158,14 +158,35 @@ def save_briefing_formation(body: dict, archive: dict):
     return record, False, None
 
 
-def archive_to_roster(archive: dict, *, now: float | None = None) -> list[dict]:
+def _ultra_context(event, requested):
+    from touken.event_briefing import HANAFUDA_NAMES
+    points = event.get("map_points")
+    if (event.get("name") not in tuple(HANAFUDA_NAMES) or event.get("battle") != "day"
+            or event.get("damage") != "virtual" or event.get("bonus_swords")
+            or event.get("recommended_level") is not None
+            or (points is not None and (type(points) is not int or points <= 5))):
+        return None
+    from .server import _load_panel_settings, _resolve_team, _i
+    from touken.game_sword_archive import read_archive
+    saved = (_load_panel_settings().get("params") or {}).get("hanafuda") or {}
+    if _i(saved, "difficulty", 4) != 4:
+        return None
+    if requested is None:
+        requested, _, error = _resolve_team(saved)
+        if error:
+            raise ValueError(error)
+    if type(requested) is not int or not 1 <= requested <= 5:
+        raise ValueError("目标部队请选择一至五队。")
+    formation = (read_archive(None) or {}).get("formation") or {}
+    return requested, formation.get("teams") or {}
+
+
+def archive_to_roster(archive: dict, *, now: float | None = None, lineup=False) -> list[dict]:
     """刀帐档案条目 → event_briefing roster 契约。
 
     契约映射：name_zh→name、sword_type→type（档案层已把脇差/槍/剣
     归一成胁差/枪/剑）、level/form_status/fatigue 同名透传。
-    档案没有伤势和刀装位字段——不知道就是不知道，不出字段，
-    由 event_briefing._normalize_roster 落 None。缺 name/type/level
-    的条目也原样透传，清洗归参谋模块管。
+    仅超难试排附带部队核对所需字段。缺 name/type/level 的条目由参谋清洗。
     """
     roster = []
     for entry in archive.get("entries") or []:
@@ -184,6 +205,8 @@ def archive_to_roster(archive: dict, *, now: float | None = None) -> list[dict]:
             "level": entry.get("level"),
             "form": entry.get("form_status"),
             "fatigue": fatigue, **estimate,
+            **({"lineup": {k: entry.get(k) for k in (
+                "serial_id", "survival", "survival_max", "equipment_serials")}} if lineup else {}),
         })
     return roster
 
@@ -223,7 +246,6 @@ def create_event_briefing_router():
         if not isinstance(archive, dict) or not archive.get("done") \
                 or not archive.get("entries"):
             raise HTTPException(503, _ARCHIVE_EMPTY_GUIDE)
-        roster = archive_to_roster(archive, now=time.time())
 
         from touken.event_briefing import build_briefing, load_guide
         try:
@@ -241,7 +263,9 @@ def create_event_briefing_router():
                     if all(event.get(k) == entry[k] for k in fields):
                         event = {**entry, **event}
                     break
-            return build_briefing(event, roster, enemy_fast_spear=enemy_fast_spear)
+            ultra = _ultra_context(event, event.pop("target_team", None))
+            roster = archive_to_roster(archive, now=time.time(), lineup=bool(ultra))
+            return build_briefing(event, roster, enemy_fast_spear=enemy_fast_spear, ultra=ultra)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 

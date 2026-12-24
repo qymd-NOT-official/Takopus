@@ -228,6 +228,11 @@ describe('编队候选存预设', () => {
     expect(canSaveFormation(briefingWithCandidates(0))).toBe(false)
     expect(canSaveFormation(briefingWithCandidates(2))).toBe(true)
     expect(canSaveFormation(null)).toBe(false)
+    const ultra = briefingWithCandidates(5)
+    ultra.formation.target_team = 3
+    expect(canSaveFormation(ultra)).toBe(false)
+    ultra.formation.candidates = briefingWithCandidates(6).formation.candidates
+    expect(canSaveFormation(ultra)).toBe(true)
   })
 
   it('POST /api/event-briefing/formation：入参原样发出', async () => {

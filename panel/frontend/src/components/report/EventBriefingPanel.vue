@@ -103,7 +103,8 @@ function addBonusSword() {
   pick.value = ''
 }
 
-async function generate() {
+async function generate(team?: number) {
+  formationNotice.value = ''
   error.value = ''
   if (!form.value.name.trim()) {
     settingsOpen.value = true
@@ -112,8 +113,10 @@ async function generate() {
   }
   generating.value = true
   try {
-    briefing.value = await api.eventBriefing(
-      briefingRequestBody(form.value), form.value.enemyFastSpear)
+    const body = briefingRequestBody(form.value)
+    if (team != null) body.target_team = team
+    briefing.value = await api.eventBriefing(body, form.value.enemyFastSpear)
+    if (briefing.value.formation.target_team) presetTeam.value = briefing.value.formation.target_team
   } catch (cause) {
     briefing.value = null
     error.value = cause instanceof Error ? cause.message : '简报没生成出来，请重试'
@@ -134,7 +137,7 @@ const presetTeamLabel = computed(() =>
   PRESET_TEAM_OPTIONS.find(option => option.value === presetTeam.value)?.label ?? `部队${presetTeam.value}`)
 
 async function saveFormation(apply: boolean) {
-  if (!briefing.value || formationSaving.value) return
+  if (!briefing.value || generating.value || formationSaving.value || !canSaveFormation(briefing.value)) return
   formationSaving.value = true
   formationNotice.value = ''
   formationNoticeFailed.value = false
@@ -160,7 +163,7 @@ async function saveFormation(apply: boolean) {
 
 <template>
   <section class="briefing-panel">
-    <form class="briefing-form" @submit.prevent="generate">
+    <form class="briefing-form" @submit.prevent="generate()">
       <h2>编队参谋</h2>
       <button v-if="recommend && guidePick !== 'hanafuda' && guideEntries.some(item => item.id === 'hanafuda')" type="button"
         :disabled="generating" @click="useFlowerGuide">按秘宝之里推荐</button>
@@ -263,6 +266,9 @@ async function saveFormation(apply: boolean) {
             <span class="briefing-sword">
               <strong>{{ candidate.name }}<small v-if="index === 0"> · 队长</small></strong>
               <small>{{ candidate.type }} · {{ formLabel(candidate.form) }} · {{ candidate.level }} 级</small>
+              <small v-if="candidate.retained != null">
+                {{ candidate.retained ? '原队保留' : '从队外调入' }} · {{ candidate.empty_slots == null ? '刀装待核对' : candidate.empty_slots ? `补 ${candidate.empty_slots} 件刀装` : '刀装已齐' }}
+              </small>
               <small v-if="candidate.rest_since">
                 从 {{ restTime(candidate.rest_since) }} 起按待机推算 · 气力 {{ candidate.fatigue_reading }} → {{ candidate.fatigue }}
               </small>
@@ -273,14 +279,15 @@ async function saveFormation(apply: boolean) {
           </li>
         </ol>
         <p v-else class="briefing-empty">暂无合适候选，请核对刀种、气力和伤势。</p>
-        <div v-if="canSaveFormation(briefing)" class="briefing-formation-actions">
+        <div v-if="briefing.formation.target_team || canSaveFormation(briefing)" class="briefing-formation-actions">
           <label>目标部队
-            <select v-model.number="presetTeam" :disabled="formationSaving">
+            <select v-model.number="presetTeam" :disabled="formationSaving || generating"
+                    @change="briefing.formation.target_team && generate(presetTeam)">
               <option v-for="option in PRESET_TEAM_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
           </label>
-          <button type="button" :disabled="formationSaving" @click="saveFormation(false)">存为部队预设</button>
-          <button type="button" class="primary" :disabled="formationSaving" @click="saveFormation(true)">
+          <button type="button" :disabled="generating || formationSaving || !canSaveFormation(briefing)" @click="saveFormation(false)">存为部队预设</button>
+          <button type="button" class="primary" :disabled="generating || formationSaving || !canSaveFormation(briefing)" @click="saveFormation(true)">
             {{ formationSaving ? '参谋跑腿中……' : `存预设并套进${presetTeamLabel}` }}
           </button>
         </div>

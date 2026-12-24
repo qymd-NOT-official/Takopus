@@ -1711,6 +1711,8 @@ export interface EventBriefingBonus {
 }
 
 export interface EventBriefingCandidate {
+  retained?: boolean
+  empty_slots?: number | null
   name: string
   type: string
   level: number
@@ -1749,6 +1751,7 @@ export interface EventBriefingResponse {
   summary: string
   bonus: EventBriefingBonus[]
   formation: {
+    target_team?: number
     template_note: string
     wanted_types: string[]
     candidates: EventBriefingCandidate[]

@@ -182,7 +182,9 @@ export function formationSaveBody(
 
 /** 存预设按钮能不能点：没候选就是没东西可存 */
 export function canSaveFormation(briefing: EventBriefingResponse | null): boolean {
-  return !!briefing && briefing.formation.candidates.length > 0
+  if (!briefing) return false
+  const { target_team, candidates } = briefing.formation
+  return target_team ? candidates.length === 6 : candidates.length > 0
 }
 
 // ---- 攻略库回填：选中条目 → 表单字段 ----
