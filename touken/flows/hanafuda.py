@@ -16,8 +16,8 @@
     用花札自己的模板 花札/ui出阵确认.png（取自 DeviceAdapter 运行帧）
   - 虚拟伤害活动不碎刀，默认只拦重伤（repair_threshold=heavy），中伤照跑
   - 图内脚本只盯异常，绝不碰选牌/行军：
-      * 狐之助教学/提示气泡是唯一会卡死委托的东西（实测挂 25 秒+不动），
-        地图 HUD 在且对话条有字 = 气泡，点掉继续；
+      * 首次教学会覆盖入口、令牌确认、地图和花札结算，先认气泡再翻页；
+        旧版底部对话条仍只在地图 HUD 可见时处理；
       * 重伤行军警告永远点否，然后停手让人看；
       * 断网走 recover_network_stream，恢复落本丸则本圈作废收工
   - 票尽不数令牌格：游戏自己弹补票窗，安全链按 auto_refill 处理
@@ -35,11 +35,51 @@ from .report_judge import Verdict, _is_fail
 _DIFFICULTY_LABELS = {1: "易", 2: "普", 3: "难", 4: "超难"}
 
 
+def _tutorial_frame(image):
+    """国服 1280×720。狐之助气泡的浅黄正文区和左右两侧朱红描边须同时出现。"""
+    if getattr(image, "shape", None) != (720, 1280, 3):
+        return False
+    import cv2
+    paper = image[287:374:2, 535:923:2]
+    if cv2.inRange(paper, (145, 195, 218), (255, 255, 255)).mean() < 180:
+        return False
+    for x in (472, 922):
+        rim = image[293:355, x:x + 55]
+        if cv2.inRange(rim, (0, 0, 150), (110, 150, 255)).mean() < 23:
+            return False
+    return True
+
+
 class HanafudaMixin:
     """秘宝之里（花牌收集）流程。依赖宿主类的 navigate_to_stream、
     _click_point、skip_safe、wait_landmark_skipping、_wait_for_team_select、
     _safe_depart_stream、_confirm_departure、_enable_auto_march、
     _deny_heavy_injury_warning、recover_network_stream。"""
+
+    def _clear_hanafuda_tutorial(self, cfg, image, debug_dir=None, *, in_map=False):
+        """仅翻教学。看不清时不点底层按钮，交回调用方重新验页。"""
+        pages = misses = 0
+        while _tutorial_frame(image):
+            if pages >= 40 or misses >= 5:
+                self._save_hanafuda_shot(debug_dir, "tutorial_stuck")
+                yield "[花札] ✗ 狐之助教学没有翻完，停止操作"
+                return False
+            tokens = self.device.ocr_all(roi_4to4(516, 255, 962, 400), image=image)
+            if any(re.search(r"[一-鿿]", str(text)) for text, _ in tokens or []):
+                if not pages:
+                    yield "[花札] 正在翻阅狐之助教学"
+                point = cfg.get("bubble_tap", [870, 394]) if in_map else cfg.get("skip_tap")
+                self.skip_safe(1, interval=0.9, point=point)
+                pages += 1
+                misses = 0
+            else:
+                misses += 1
+                time.sleep(0.35)
+            image = self.device.screenshot(force=True)
+            if image is None:
+                yield "[花札] ✗ 翻阅教学后无法确认画面，已停手"
+                return False
+        return True
 
     def hanafuda_stream(
         self,
@@ -129,6 +169,10 @@ class HanafudaMixin:
             return Verdict(False, "✗ 未进入秘宝之里") if goal else Verdict(True)
         yield "[花札] 到达秘宝之里入口"
         self.set_progress("hanafuda")
+        if not (yield from self._clear_hanafuda_tutorial(cfg, self.device.screenshot(force=True), debug_dir)):
+            return Verdict(False, "✗ 入口教学未结束")
+        if not self.device.template_match(cfg["ui_title"]["template"]):
+            return Verdict(False, "✗ 教学后未确认秘宝之里入口")
 
         # ========== 3. 主循环：一圈一圈跑 ==========
         remaining = available_tickets(goal) if goal and auto_refill else 0
@@ -286,6 +330,10 @@ class HanafudaMixin:
             return False, team_record_saved
 
         # 活动专用令牌确认弹窗：模板是「出阵会消耗通行令牌」那行
+        # 令牌标题在教学浮层出现前就可能命中，等弹窗展开后再查。
+        time.sleep(0.4)
+        if not (yield from self._clear_hanafuda_tutorial(cfg, self.device.screenshot(force=True))):
+            return False, team_record_saved
         if not self._confirm_departure(cfg):
             yield f"{tag} 没看到令牌确认弹窗，停止点击"
             return False, team_record_saved
@@ -317,7 +365,7 @@ class HanafudaMixin:
         last_heartbeat = time.monotonic()
         bubbles = 0
         while time.monotonic() < deadline:
-            self.device.screenshot(force=True)
+            image = self.device.screenshot(force=True)
 
             # 重伤行军警告：永远点否。活动不碎刀，但警告一出说明局面
             # 超出脚本该管的范围，停手让人看
@@ -336,6 +384,12 @@ class HanafudaMixin:
                 yield "[花札] 断网恢复后落在本丸，本圈状态作废，安全收工"
                 return False
 
+            # 获得花札时没有地图 HUD。对话翻完必须重新验画面，不能按旧帧判结算。
+            if _tutorial_frame(image):
+                if not (yield from self._clear_hanafuda_tutorial(cfg, image, debug_dir, in_map=True)):
+                    return False
+                continue
+
             if not armed:
                 if hud_roi and self.device.ocr(expected=hud["expected"], roi=hud_roi):
                     armed = True
@@ -353,8 +407,7 @@ class HanafudaMixin:
                     and self._find_deploy_button(cfg):
                 return True
 
-            # 狐之助气泡：唯一会卡死委托的东西。已上膛=地图 HUD 刚出现过；
-            # 战斗/结算页 HUD 不在，自然不会误判
+            # 旧版底部对话条仅在地图 HUD 可见时处理。
             if hud_roi and bubble_roi and self.device.ocr(
                     expected=hud["expected"], roi=hud_roi):
                 if self.device.ocr_all(bubble_roi):

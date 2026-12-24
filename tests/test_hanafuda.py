@@ -229,7 +229,7 @@ class _WatchMaa:
 
     def screenshot(self, force=False):
         self.frame = next(self.frames, self.frame)
-        return None
+        return self.frame.get("image")
 
     def template_match(self, template, roi=None, threshold=0.7):
         return template if template in self.frame["templates"] else None
@@ -266,6 +266,9 @@ class _WatchHost(HanafudaMixin, BattleMixin):
         self._root = tempfile.mkdtemp()
 
     def _click_point(self, point):
+        self.clicked.append(list(point))
+
+    def skip_safe(self, times, interval, point):
         self.clicked.append(list(point))
 
     def _find_deploy_button(self, cfg):
@@ -533,6 +536,77 @@ class _VerdictHost(HanafudaMixin):
 
     def record_event(self, event_type, **payload):
         pass
+
+
+def _teaching_page():
+    """模拟 1280×720 气泡布局，不依赖账号截图。"""
+    import numpy as np
+    import cv2
+    frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+    cv2.ellipse(frame, (725, 338), (250, 98), 0, 0, 360, (30, 70, 215), -1)
+    cv2.ellipse(frame, (725, 338), (225, 86), 0, 0, 360, (197, 234, 255), -1)
+    return frame
+
+
+def test_entry_teaching_before_reading_zero_tama():
+    host = _VerdictHost(tama=(0, 442))
+    page = _teaching_page()
+    frames = iter([page, page, page, page * 0])
+    host.device.screenshot = lambda force=False: next(frames)
+    host.device.ocr_all = lambda roi, image: [("此刻可向秘宝之里出阵了", None)]
+    host.config["hanafuda"]["skip_tap"] = [775, 695]
+    clicks = []
+    host.skip_safe = lambda times, interval, point: clicks.append(point)
+    result = run_verdict(host.hanafuda_stream())
+    assert result.ok and "442" in result.status
+    assert clicks == [[775, 695]] * 2
+
+
+def test_confirm_teaching_clears_before_normal_ticket_confirmation():
+    host = HanafudaEnterMapTests._EnterHost(True)
+    page = _teaching_page()
+    frames = iter([page, page * 0])
+    host.device.screenshot = lambda force=False: next(frames)
+    host.device.ocr_all = lambda roi, image: [("在出阵时使用调查道具", None)]
+    order = []
+    host.skip_safe = lambda times, interval, point: order.append(point)
+    host._confirm_departure = lambda cfg: order.append("确认") or True
+    list(host._enter_hanafuda_map_stream(_CFG, 1, [1082, 300], "heavy", False, False))
+    assert host.safe_depart_called and order == [[775, 695], "确认"]
+
+
+def test_unreadable_teaching_never_confirms_or_spends():
+    host = HanafudaEnterMapTests._EnterHost(True)
+    page = _teaching_page()
+    host.device.screenshot = lambda force=False: page
+    host.device.ocr_all = lambda roi, image: []
+    host._confirm_departure = lambda cfg: pytest.fail("教学未结束不能确认令牌")
+    msgs = list(host._enter_hanafuda_map_stream(_CFG, 1, [1082, 300], "heavy", False, False))
+    assert any("停止" in line for line in msgs)
+
+
+def test_top_teaching_on_map_and_reward_without_hud():
+    page = _teaching_page()
+    hud = dict(templates=set(), ocr={_HUD}, texts=[], image=page * 0)
+    reward = dict(templates=set(), ocr=set(), texts=[("获得花札", None)], image=page * 0)
+    host = _WatchHost([
+        hud, dict(hud, image=page, texts=[("探索开始", None)]), hud,
+        dict(reward, image=page, texts=[("成功击败敌人", None)]),
+        reward, dict(reward, image=page * 0),
+        dict(templates={_TITLE}, ocr=set(), texts=[], deploy=True),
+    ])
+    _, ok = _watch(host)
+    assert ok and host.clicked == [[870, 394]] * 2
+
+
+def test_ordinary_pale_dialog_and_single_red_edge_are_not_tutorials():
+    from touken.flows.hanafuda import _tutorial_frame
+    page = _teaching_page()
+    assert _tutorial_frame(page)
+    page[:, 922:] = (190, 225, 250)
+    assert not _tutorial_frame(page)
+    page[:] = (190, 225, 250)
+    assert not _tutorial_frame(page)
 
 
 def test_verdict_unconfigured_is_red():
