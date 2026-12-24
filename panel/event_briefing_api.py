@@ -9,6 +9,8 @@ GET /api/event-briefing/guide：攻略库（活动+合战场参数与要点）�
 前端表单顶部的下拉从这里取数回填；文件坏了就 500 喊出来，不装没事。
 """
 
+import time
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
@@ -154,7 +156,7 @@ def save_briefing_formation(body: dict, archive: dict):
     return record, False, None
 
 
-def archive_to_roster(archive: dict) -> list[dict]:
+def archive_to_roster(archive: dict, *, now: float | None = None) -> list[dict]:
     """刀帐档案条目 → event_briefing roster 契约。
 
     契约映射：name_zh→name、sword_type→type（档案层已把脇差/槍/剣
@@ -167,12 +169,19 @@ def archive_to_roster(archive: dict) -> list[dict]:
     for entry in archive.get("entries") or []:
         if not isinstance(entry, dict):
             continue
+        # 只有只读简报传入时间。执行器继续按原始气力检查。
+        fatigue, since = entry.get("fatigue"), entry.get("rest_since")
+        estimate = {}
+        if (now is not None and type(since) in (int, float) and 0 < since <= now - 60
+                and type(fatigue) is int and 0 < fatigue < 49):
+            estimate = {"rest_since": since, "fatigue_reading": fatigue}
+            fatigue = min(49, fatigue + int((now - since) // 60))
         roster.append({
             "name": entry.get("name_zh"),
             "type": entry.get("sword_type"),
             "level": entry.get("level"),
             "form": entry.get("form_status"),
-            "fatigue": entry.get("fatigue"),
+            "fatigue": fatigue, **estimate,
         })
     return roster
 
@@ -212,7 +221,7 @@ def create_event_briefing_router():
         if not isinstance(archive, dict) or not archive.get("done") \
                 or not archive.get("entries"):
             raise HTTPException(503, _ARCHIVE_EMPTY_GUIDE)
-        roster = archive_to_roster(archive)
+        roster = archive_to_roster(archive, now=time.time())
 
         from touken.event_briefing import build_briefing, load_guide
         try:

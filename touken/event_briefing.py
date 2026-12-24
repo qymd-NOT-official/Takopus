@@ -110,6 +110,7 @@ def _normalize_roster(roster: list[dict], *, default_form="normal") -> list[dict
             "form": form if form in ("kiwame", "normal") else "unknown",
             "fatigue": fatigue if isinstance(fatigue, (int, float)) else None,
             "injury": injury if injury in INJURY_ORDER else None,
+            **{k: item[k] for k in ("rest_since", "fatigue_reading") if k in item},
             "slots": item.get("slots") if isinstance(item.get("slots"), int) else None,
             **({"gear": item["gear"]} if isinstance(item.get("gear"), (list, tuple)) else {}),
             **({"horse_bonus": item["horse_bonus"]} if type(item.get("horse_bonus")) in (int, float) else {}),
@@ -170,8 +171,8 @@ def _suggest_formation(event: dict, roster: list[dict], rules: dict, profile: di
     candidates = [r for r in roster
                   if r["type"] in wanted and INJURY_ORDER.get(r["injury"], 0) <= 1]
     recommended = event["recommended_level"]
+    candidates = [r for r in candidates if r["fatigue"] is None or r["fatigue"] >= 20]
     if profile:
-        candidates = [r for r in candidates if r["fatigue"] is None or r["fatigue"] >= 20]
         prefer_kiwame = (recommended or 0) >= profile["kiwame_priority_level"]
         preferred_type = profile["preferred_type"]
         candidates.sort(key=lambda r: (
@@ -307,6 +308,31 @@ def _flower_lineup(plan, roster, field):
     return formation, troops, notes[1:], warnings
 
 
+def _arrange_hanafuda(candidates: list[dict]) -> list[str]:
+    tips = ["秘宝之里一圈超过 5 个点，可以轮换队长保花。每场获胜，队长额外回 3 点气力。"]
+    known = [r for r in candidates if r["fatigue"] is not None]
+    if not known:
+        return tips + ["先核对气力，优先让气力最低的队员当队长。"]
+    captain = min(known, key=lambda r: r["fatigue"])
+    value = captain["fatigue"]
+    if value == 100:
+        tips.append("已知气力都满了，先保持队形，掉花再换。")
+    else:
+        # 预设直接使用候选顺序，队长要与建议一致。
+        candidates.insert(0, candidates.pop(candidates.index(captain)))
+        label = "预计" if "fatigue_reading" in captain else ""
+        action = "补花" if value < 50 else "保花"
+        tips.append(f"建议先让{captain['name']}当队长{action}（{label}气力 {value}）。"
+                    "每圈回本丸看一次，下一圈优先照顾气力最低的队员。")
+    members = [row for row in known if row is not captain and row["fatigue"] < 100]
+    if members:
+        next_up = min(members, key=lambda r: r["fatigue"])
+        label = "预计" if "fatigue_reading" in next_up else ""
+        tips.append(f"队员里可以让{next_up['name']}争誉（{label}气力 {next_up['fatigue']}）。"
+                    "如果别的刀总抢先出手，可以给抢先的那振换不加机动的刀装。")
+    return tips
+
+
 def _suggest_flower(event: dict, rules: dict) -> list[str]:
     ctrl = rules["flower_control"]
     fatigue = rules["fatigue"]
@@ -337,7 +363,7 @@ def _warnings(roster: list[dict]) -> list[str]:
         if INJURY_ORDER.get(sword["injury"], 0) >= 2:
             warnings.append(f"{sword['name']} {sword['injury']}：先进手入，别进编队。")
         elif sword["fatigue"] is not None and sword["fatigue"] < 20:
-            warnings.append(f"{sword['name']} 黄脸/红脸（疲劳 {int(sword['fatigue'])}）："
+            warnings.append(f"{sword['name']} 黄脸/红脸（{'预计' if 'fatigue_reading' in sword else ''}气力 {int(sword['fatigue'])}）："
                             "先刷花或歇着，别硬拉上阵。")
     return warnings
 
@@ -370,9 +396,15 @@ def build_briefing(event: dict, roster: list[dict], *,
         warnings.extend(issues)
     else:
         formation = _suggest_formation(event, roster, rules, profile, field)
-        troops = _suggest_troops(formation["candidates"] or roster, rules, field=field,
+        if (event["name"] in {"秘宝之里", "秘宝之里（花札）", "秘宝の里", "花牌收集"}
+                and event["battle"] == "day" and event["damage"] == "virtual"
+                and (event["map_points"] is None or event["map_points"] > 5)):
+            flower = _arrange_hanafuda(formation["candidates"])
+            formation["train_note"] = None
+        else:
+            flower = profile.get("flower") or _suggest_flower(event, rules)
+        troops = _suggest_troops(formation["candidates"], rules, field=field,
                                  enemy_fast_spear=enemy_fast_spear)
-        flower = profile.get("flower") or _suggest_flower(event, rules)
         if raw.get("kind") == "map" or (raw.get("id") == "yosari" and field.difficulty):
             formation["train_note"] = carry_advice(
                 field, formation["candidates"], fast_spear=enemy_fast_spear or raw.get("enemy_fast_spear"),

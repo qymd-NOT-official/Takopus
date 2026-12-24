@@ -334,6 +334,18 @@ class PresetNameTests(unittest.TestCase):
 
 
 class ArchiveToRosterTests(unittest.TestCase):
+    def test_rest_is_preview_only_and_never_creates_flowers(self):
+        archive = _archive([_entry(fatigue=value, rest_since=1000) for value in (1, 48, 49, 91, None, 0)]
+                           + [_entry(fatigue=4), _entry(fatigue=5, rest_since=9000)])
+        self.assertEqual(archive_to_roster(archive, now=1059)[0]["fatigue"], 1)
+        self.assertEqual(archive_to_roster(archive, now=1120)[0]["fatigue"], 3)
+        rows = archive_to_roster(archive, now=5000)
+        self.assertEqual([r["fatigue"] for r in rows], [49, 49, 49, 91, None, 0, 4, 5])
+        self.assertEqual(rows[0]["fatigue_reading"], 1)
+        self.assertNotIn("rest_since", rows[2])
+        self.assertEqual(archive_to_roster(archive)[0]["fatigue"], 1)
+
+
     def test_maps_archive_fields_to_roster_contract(self):
         roster = archive_to_roster(_archive([_entry()]))
         self.assertEqual(roster, [{

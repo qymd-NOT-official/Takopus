@@ -3,6 +3,7 @@ import type { EventBriefingResponse, EventGuideEntry } from '../../types'
 import { api } from '../../api'
 import {
   BONUS_VERDICT_META,
+  troopGroups,
   EVENT_BRIEFING_STORAGE_KEY,
   GUIDE_CAVEAT_LABEL,
   autofillFromGuide,
@@ -47,6 +48,12 @@ function filledForm(over: Partial<EventBriefingFormData> = {}): EventBriefingFor
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('同刀种同理由的刀装只讲一次，保留人名和不同用途', () => {
+  const row = { name: '甲', type: '太刀', troop: '重步兵', why: '补打击' }
+  const groups = troopGroups([row, { ...row, name: '乙' }, { ...row, name: '丙', why: '控机动' }])
+  expect(groups.map(g => g.names)).toEqual([['甲', '乙'], ['丙']])
+})
 
 describe('表单 localStorage 记忆', () => {
   it('没有记忆时给默认表单', () => {

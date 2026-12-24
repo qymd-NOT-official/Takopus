@@ -190,6 +190,7 @@ def build_sword_archive(store, profile=None) -> dict:
             "serial_id": entry.get("serial_id"),
             "data_source": entry.get("data_source") or "ocr",
             "observed_at": entry.get("observed_at"),
+            "rest_since": entry.get("rest_since"),
             "survival": entry.get("survival"), "survival_max": entry.get("survival_max"),
             "fatigue": entry.get("fatigue"), "locked": entry.get("locked"),
             "stats": entry.get("stats") or {},

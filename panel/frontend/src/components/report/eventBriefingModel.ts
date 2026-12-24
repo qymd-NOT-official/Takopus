@@ -125,6 +125,17 @@ export function hasWarnings(briefing: EventBriefingResponse | null): boolean {
   return !!briefing && briefing.warnings.length > 0
 }
 
+export function troopGroups(rows: EventBriefingResponse['troops']) {
+  const groups = new Map<string, { type: string; names: string[]; troop: string; why: string }>()
+  for (const { name, type, troop, why } of rows) {
+    const key = JSON.stringify([type, troop, why])
+    const group = groups.get(key) ?? { type, troop, why, names: [] }
+    group.names.push(name)
+    groups.set(key, group)
+  }
+  return [...groups.values()]
+}
+
 // 疲劳档位与规则表 fatigue.tiers 对齐；未知不猜
 export function fatigueLabel(fatigue: number | null): string {
   if (fatigue == null) return '疲劳未知'

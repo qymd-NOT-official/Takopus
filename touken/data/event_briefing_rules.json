@@ -60,8 +60,7 @@
       {"condition": "low_attack", "troop": "重步/轻骑", "why": "打击不够补白刃"}
     ],
     "太刀": [
-      {"condition": "always", "troop": "重骑/重步", "why": "能削掉两个刀装就选重骑/重步"},
-      {"condition": "low_defense", "troop": "盾", "why": "防御低时保生存"}
+      {"condition": "always", "troop": "重骑兵 / 重步兵", "why": "先补打击，争取一击打掉敌方两格刀装。若我方刀装经常撑不到最后，优先换盾兵保住战力。"}
     ],
     "大太刀": [
       {"condition": "low_defense", "troop": "盾", "why": "防御不够先保命"},

@@ -284,6 +284,12 @@ def candidate_pool(store):
     if state is None:
         return None
     entries = []
+    # 仅作参谋待机估算的起点，不改同步值。外出和队伍状态未知的成员不推算。
+    formation = state.get("formation") or {}
+    teams = formation.get("teams") or {}
+    resting = {sid: team.get("status_at") if team.get("home") is True else None
+               for team in teams.values() for sid in (team.get("slots") or {}).values() if sid}
+    unassigned_since = formation.get("observed_at") if teams else None
     for serial, row in state["swords"].items():
         sid = _integer(row.get("sword_id"))
         found = sword_db.find_game_sword(sid) if sid else None
@@ -319,6 +325,9 @@ def candidate_pool(store):
             "observed_at": row.get("observed_at"), "data_source": "youzu_log",
             "acquisition": (state.get("origins") or {}).get(serial),
         }
+        since = resting.get(int(serial), unassigned_since)
+        if isinstance(since, (int, float)) and since > 0:
+            entry["rest_since"] = max(since, row["observed_at"])
         entry["unknown_fields"] = [key for key in ("level", "tou_level", "survival", "survival_max",
                                                     "fatigue", "fatigue_max", "kiwame_date", "locked")
                                    if entry[key] is None]

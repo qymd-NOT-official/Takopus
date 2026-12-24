@@ -13,6 +13,7 @@ import {
   canSaveFormation,
   defaultBriefingForm,
   fatigueLabel,
+  troopGroups,
   formLabel,
   formationSaveBody,
   guideEntryCaveat,
@@ -122,6 +123,9 @@ async function generate() {
 }
 
 // ---- 编队候选一键落地：存成部队预设，可顺手直接套进游戏 ----
+const restTime = (seconds: number) => new Date(seconds * 1000).toLocaleString('zh-CN', {
+  timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+})
 const presetTeam = ref(1)
 const formationSaving = ref(false)
 const formationNotice = ref('')
@@ -257,15 +261,18 @@ async function saveFormation(apply: boolean) {
         <ol v-if="briefing.formation.candidates.length" class="briefing-candidates">
           <li v-for="(candidate, index) in briefing.formation.candidates" :key="`${candidate.name}-${candidate.level}-${index}`">
             <span class="briefing-sword">
-              <strong>{{ candidate.name }}</strong>
+              <strong>{{ candidate.name }}<small v-if="index === 0"> · 队长</small></strong>
               <small>{{ candidate.type }} · {{ formLabel(candidate.form) }} · {{ candidate.level }} 级</small>
+              <small v-if="candidate.rest_since">
+                从 {{ restTime(candidate.rest_since) }} 起按待机推算 · 气力 {{ candidate.fatigue_reading }} → {{ candidate.fatigue }}
+              </small>
             </span>
             <span class="briefing-state" :class="{ tired: candidate.fatigue != null && candidate.fatigue < 20, injured: candidate.injury }">
-              {{ candidate.injury ? `${candidate.injury} · ` : '' }}{{ fatigueLabel(candidate.fatigue) }}
+              {{ candidate.injury ? `${candidate.injury} · ` : '' }}{{ candidate.rest_since ? '预计' : '' }}{{ fatigueLabel(candidate.fatigue) }}
             </span>
           </li>
         </ol>
-        <p v-else class="briefing-empty">刀帐里没挑出能上的刀——先去提升练度，或回「刀剑」页跑一次盘点。</p>
+        <p v-else class="briefing-empty">暂无合适候选，请核对刀种、气力和伤势。</p>
         <div v-if="canSaveFormation(briefing)" class="briefing-formation-actions">
           <label>目标部队
             <select v-model.number="presetTeam" :disabled="formationSaving">
@@ -302,19 +309,17 @@ async function saveFormation(apply: boolean) {
         </ul>
       </section>
 
-      <section v-if="briefing.troops.length" class="briefing-card" aria-label="刀装决策">
-        <h3>刀装决策</h3>
-        <table class="briefing-troops">
-          <thead><tr><th>刀</th><th>刀种</th><th>刀装</th><th>为什么</th></tr></thead>
-          <tbody>
-            <tr v-for="advice in briefing.troops" :key="advice.name + advice.troop">
-              <td>{{ advice.name }}</td>
-              <td>{{ advice.type }}</td>
-              <td><strong>{{ advice.troop }}</strong></td>
-              <td>{{ advice.why }}</td>
-            </tr>
-          </tbody>
-        </table>
+      <section v-if="briefing.troops.length" class="briefing-card" aria-label="刀装建议">
+        <h3>刀装建议</h3>
+        <ul class="briefing-troops">
+          <li v-for="(group, index) in troopGroups(briefing.troops)" :key="index">
+            <strong>{{ group.troop }}</strong>
+            <div>
+              <span>{{ group.type }} · {{ group.names.join('、') }}</span>
+              <p>{{ group.why }}</p>
+            </div>
+          </li>
+        </ul>
       </section>
 
       <section v-if="briefing.flower.length" class="briefing-card" aria-label="控花提示">
@@ -445,14 +450,13 @@ async function saveFormation(apply: boolean) {
 .briefing-verdict.good em { color: #426b36; background: color-mix(in srgb, #dcebd6 72%, var(--paper-card)); border-color: #a8c59c; }
 .briefing-verdict.warn em { color: var(--fox-gold-deep); background: color-mix(in srgb, #f4e8cf 75%, var(--paper-card)); border-color: #d9bd84; }
 .briefing-verdict.bad em { color: #9f3d28; background: color-mix(in srgb, #f4dfd7 70%, var(--paper-card)); border-color: #d8a195; }
-.briefing-troops { width: 100%; border-collapse: collapse; font-size: 13px; }
-.briefing-troops th, .briefing-troops td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--paper-line); }
-.briefing-troops th { color: var(--ink-dim); font-size: 11px; font-weight: 400; }
-.briefing-troops tr:last-child td { border-bottom: 0; }
+.briefing-troops { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.briefing-troops li { display: grid; grid-template-columns: 9em 1fr; gap: 8px; padding: 10px 0; border-top: 1px solid var(--briefing-rule); }
+.briefing-troops p { margin: 4px 0 0; color: var(--ink-dim); line-height: 1.6; }
 .briefing-flower { margin: 0; padding-left: 18px; display: grid; gap: 5px; color: var(--ink-dim); font-size: 13px; }
 @media (max-width: 700px) {
   .briefing-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .briefing-candidates { grid-template-columns: minmax(0, 1fr); }
+  .briefing-troops li, .briefing-candidates { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
   .briefing-setup { grid-template-columns: minmax(0, 1fr); }

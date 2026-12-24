@@ -1716,6 +1716,8 @@ export interface EventBriefingCandidate {
   level: number
   form: 'kiwame' | 'normal'
   fatigue: number | null
+  rest_since?: number
+  fatigue_reading?: number
   injury: string | null
   slots: number | null
 }

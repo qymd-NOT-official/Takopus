@@ -82,6 +82,9 @@ def test_formation_uses_exact_slots_and_keeps_recent_updates_over_older_full_rea
     assert sync_archive([board, later, busy], store)
     assert recent_formation(store, at + 240)[2]["slots"][4] == "youzu:2"
     assert recent_formation(store, at + 240)[2]["home"] is False
+    entries = {r["serial_id"]: r for r in build_sword_archive(store)["entries"]}
+    assert entries[1]["rest_since"] == at + 60
+    assert not entries[2].get("rest_since")
     delayed_board = {**board, "ts": "2026-10-01 12:02:00"}
     sync_archive([delayed_board], store)
     assert recent_formation(store, at + 240)[2]["slots"][4] == "youzu:2"

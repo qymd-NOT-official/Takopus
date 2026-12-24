@@ -130,6 +130,22 @@ class TroopTests(unittest.TestCase):
 
 
 class FlowerTests(unittest.TestCase):
+    def test_hanafuda_uses_lowest_available_member_without_inventing_points(self):
+        guide = next(r for r in event_briefing.load_guide()["entries"] if r["id"] == "hanafuda")
+        roster = [{"type": "太刀", "name": name, "level": 99, "fatigue": value}
+                  for name, value in [("甲", 80), ("乙", 49), ("丙", 1)]]
+        result = event_briefing.build_briefing(guide, roster)
+        self.assertIsNone(result["event"]["map_points"])
+        self.assertEqual(result["formation"]["candidates"][0]["name"], "乙")
+        self.assertIn("乙当队长", "".join(result["flower"]))
+        self.assertNotIn("没填", "".join(result["flower"]))
+        self.assertEqual({r["name"] for r in result["troops"]}, {"甲", "乙"})
+        self.assertIn("敌方", result["troops"][0]["why"])
+        self.assertIn("丙", "".join(result["warnings"]))
+        changed = event_briefing.build_briefing(dict(guide, map_points=3), roster)
+        self.assertIn("控不了花", "".join(changed["flower"]))
+
+
     def test_low_point_map_gives_up_flower_control(self):
         briefing = event_briefing.build_briefing(_event(map_points=3), _roster())
         self.assertTrue(any("控不了花" in tip for tip in briefing["flower"]))
