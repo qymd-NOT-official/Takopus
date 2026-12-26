@@ -1,6 +1,18 @@
 import pytest
 
-from touken.jp_battle_line import LineChange, review_melee, team_advance
+from touken.jp_battle_line import LineChange, line_advice, review_melee, team_advance
+
+
+def test_line_advice_keeps_map_and_party_sizes_separate():
+    solo = line_advice(4, 3, 1)
+    assert "单骑的 12 场" in solo and "4 场满血" in solo and "5 次会心" in solo
+    full = line_advice(4, 3, 6)
+    assert "暂无" in full and "单骑" not in full and "12 场" not in full
+    assert "3 场记录" in line_advice(2, 4, 6)
+    assert "最多出手 6 次" in line_advice(2, 4, 5)
+    assert "满血" not in line_advice(2, 4, 5)
+    assert line_advice(1, 1, 1) is None
+    assert line_advice(4, 3, 0) is None
 
 
 def test_three_wakizashi_criticals_move_the_whole_team_once_each():

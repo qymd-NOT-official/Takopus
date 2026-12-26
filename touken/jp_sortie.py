@@ -50,7 +50,7 @@ from __future__ import annotations
 import time
 
 from . import jp_browser, jp_expedition, jp_formation, jp_game_device, jp_party, jp_repair
-from . import jp_march, jp_sally, jp_vision
+from . import jp_battle_line, jp_march, jp_sally, jp_vision
 import numpy as np
 
 from . import sword_db, team_state
@@ -732,6 +732,12 @@ class JpSortie(jp_sally.Sally):
                                    repair_on_injury)
         if stop_on_fatigue:
             self._check_fatigue(latest, team_no, fatigue_threshold, select=True)
+        if round_no == 1 and (chapter, map_no) in jp_battle_line.PUSH_ENCOUNTERS:
+            snapshot = jp_party.build_team_snapshot(latest[1], team_no, now=latest[0])
+            if snapshot:
+                note = jp_battle_line.line_advice(chapter, map_no, len(snapshot.members))
+                if note:
+                    self.log(note)
         if rotate_captain:
             for line in jp_formation.rotate_captain_stream(
                     self, party_watch, team_no, rotate_captain_margin):

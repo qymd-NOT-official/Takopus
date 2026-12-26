@@ -5,6 +5,13 @@ from dataclasses import dataclass
 RETIRE = -10
 FRONT = 10
 
+# 日服普通昼战中实际推走过整队的敌阵。按地图、敌阵、我方人数分开看。
+# 各人数记录 (交手场数, 全队被推出场数, 敌胁差单场最多出手次数)。
+PUSH_ENCOUNTERS = {
+    (2, 4): ("大阪冬之阵丁队", 4, {5: (1, 0, 6), 6: (3, 1, 5)}),
+    (4, 3): ("桶狭间乙队", 6, {1: (12, 4, 9)}),
+}
+
 
 def team_advance(kind, critical):
     """仅覆盖已观察到的普通刀种。未知时不按平击处理。"""
@@ -17,6 +24,29 @@ def team_advance(kind, critical):
     if not critical:
         return 0
     return 2 if kind == "胁差" else 1
+
+
+def line_advice(chapter, map_no, size):
+    """按当前人数对照历史敌阵，不将小样本频次当成本队败率。"""
+    encounter = PUSH_ENCOUNTERS.get((chapter, map_no))
+    if not encounter or type(size) is not int or not 1 <= size <= 6:
+        return None
+    name, count, records = encounter
+    sample = records.get(size)
+    prefix = f"战线提醒 · {chapter}-{map_no} 曾遇到{name}（{count} 振胁差）。"
+    if sample:
+        battles, exits, attacks = sample
+        label = "单骑" if size == 1 else f"{size} 振出阵"
+        evidence = f"{label}的 {battles} 场记录中，敌胁差一场最多出手 {attacks} 次"
+        if exits:
+            evidence += f"，有 {exits} 场满血被推出战线"
+        evidence += "。"
+    else:
+        evidence = f"暂无同为 {size} 振的对阵记录。"
+    steps = -(RETIRE // team_advance("胁差", True))
+    tactic = "可带上能先手清敌的队友。" if size == 1 else "尽量抢先击破敌胁差，减少它们出手的机会。"
+    return (prefix + evidence + f"从中线算，我方不推进时，敌胁差 {steps} 次会心就能推走全队。"
+            + tactic)
 
 
 @dataclass(frozen=True)

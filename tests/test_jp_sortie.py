@@ -319,6 +319,19 @@ def test_run_one_skips_enable_when_automarch_already_active():
     assert '自动行军委托已开着' in '\n'.join(logs)
 
 
+def test_line_advice_is_only_logged_on_first_round_and_does_not_block(monkeypatch):
+    host, logs = make_host()
+    calls = _stub_departure(host, automarch_active=False)
+    start = time.time()
+    for number in (1, 2):
+        # 模拟走完一圈后重新进选队页，下一份快照严格晚于上次出发。
+        monkeypatch.setattr(time, 'time', lambda now=start + number * 60: now)
+        host._run_one(number, 2, 4, 3, 1, FakeWatch(_party_payload(80)), True, 30, 'heavy')
+    notes = [line for line in logs if '战线提醒' in line]
+    assert len(notes) == 1 and '桶狭间乙队' in notes[0] and '单骑' in notes[0]
+    assert calls['enable'] == 2
+
+
 def test_run_one_enables_automarch_when_not_active():
     host, _ = make_host()
     calls = _stub_departure(host, automarch_active=False)
