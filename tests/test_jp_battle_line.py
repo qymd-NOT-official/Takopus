@@ -27,12 +27,46 @@ def test_single_retreat_can_stack_with_or_without_critical():
 def test_retirement_needs_hp_to_distinguish_defeat_from_push(hp, defeated, pushed):
     change = review_melee("短刀", True, attackers=[(7, 8), (5, 6)],
                           defenders=[(-9, -10), (-10, -10)], target=1, remaining_hp=hp)
-    assert change == LineChange(1, None, defeated, pushed)
+    assert change == LineChange(1, None, defeated, pushed, (1,) if pushed else ())
+
+
+def test_last_wakizashi_critical_pushes_all_six_out_and_caps_advance():
+    change = review_melee("胁差", True, attackers=[(-10, -10)] * 4 + [(9, 10)] * 2,
+                          defenders=[(-9, -10)] * 6, target=6, remaining_hp=45)
+    assert change == LineChange(2, None, False, True, (1, 2, 3, 4, 5, 6))
+    for invalid in [(9, 11), (11, 10), (8, 9)]:
+        assert review_melee("胁差", True, attackers=[invalid], defenders=[(-9, -10)],
+                            target=1, remaining_hp=45) is None
+
+
+def test_direct_kill_and_indirect_push_exclude_previous_retirements():
+    change = review_melee("胁差", True, attackers=[(9, 10), (6, 8)],
+                          defenders=[(-10, -10), (-8, -10), (0, -10), (-7, -9)],
+                          target=3, remaining_hp=0)
+    assert change == LineChange(2, None, True, False, (2,))
+
+
+def test_solo_tachi_can_regain_ground_or_retire_with_full_hp():
+    for counter, ends in [(False, [-2, -4, -6, -8, -10]), (True, [-2, -4, -3, -5, -7])]:
+        pos = 0
+        for index, end in enumerate(ends):
+            own = [(pos, end)]
+            enemy = [(-pos, -end)]
+            if counter and index == 2:
+                change = review_melee("太刀", True, attackers=own, defenders=enemy + [(4, -10)],
+                                      target=2, remaining_hp=0)
+            else:
+                change = review_melee("胁差", True, attackers=enemy, defenders=own,
+                                      target=1, remaining_hp=57)
+            assert change.pushed_slots == ((1,) if end == -10 else ())
+            pos = end
 
 
 def test_unknown_or_inconsistent_observations_are_not_normal_hits():
     assert team_advance("打刀", True) == team_advance("太刀", True) == 1
     assert team_advance("枪", True) is None
+    assert team_advance("大太刀", False) == 0
+    assert team_advance("大太刀", True) is None
     assert team_advance("短刀", None) is None
     for defenders, hp in [([(0, -1), (0, 0)], 10), ([(0, -1)], 0),
                           ([(-10, -10)], 0), ([(0, -10)], None)]:
