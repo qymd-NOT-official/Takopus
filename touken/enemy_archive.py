@@ -4,6 +4,7 @@ import time
 from collections import Counter
 
 from .youzu_log import _event_epoch
+from . import ranged_review
 
 
 def _number(value):
@@ -148,6 +149,10 @@ def _record(store, observations, *, server):
                 review = review_battle(body, location)
                 if review:
                     data["review"] = review
+            if server == "cn" and body and ("ranged" not in previous or location != before):
+                ranged = ranged_review.review_ranged(body, location)
+                if ranged is not None:
+                    data["ranged"] = ranged
             if data == previous:
                 continue
             payload = json.dumps(data)
@@ -167,6 +172,7 @@ def build_enemy_archive(store, *, server, days=0, location_filter=None, limit=No
     nodes, enemies = {}, {}
     battles = reviewed = 0
     totals, examples = Counter(), []
+    opening, samples = {}, []
     for ts, payload in store._conn().execute(
             "SELECT ts,payload FROM events WHERE event_type='enemy.observed' AND ts>=? ORDER BY ts DESC",
             (since,)):
@@ -180,6 +186,14 @@ def build_enemy_archive(store, *, server, days=0, location_filter=None, limit=No
         node = nodes.setdefault(json.dumps(location, sort_keys=True),
                                 dict(location=location, battles=0, lineups={}))
         node["battles"] += 1
+        if ranged := data.get("ranged"):
+            ranged_review.accumulate(opening, ranged)
+            ranged_review.accumulate(node.setdefault("ranged", {}), ranged)
+            for side, weapons in ranged.items():
+                for weapon, group in weapons.items():
+                    for sample in group["samples"]:
+                        if len(samples) < 30:
+                            samples.append(dict(sample, ts=ts, location=location, side=side, weapon=weapon))
         if review := data.get("review"):
             reviewed += 1
             totals.update(review["counts"])
@@ -206,4 +220,5 @@ def build_enemy_archive(store, *, server, days=0, location_filter=None, limit=No
     for node in nodes.values():
         node["lineups"] = sorted(node["lineups"].values(), key=lambda r: -r["battles"])
     return dict(server=server, battles=battles, nodes=list(nodes.values()), enemies=list(enemies.values()),
+                ranged_review=dict(counts=opening, samples=samples),
                 damage_review=dict(reviewed_battles=reviewed, counts=dict(totals), examples=examples))
