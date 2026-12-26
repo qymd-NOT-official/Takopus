@@ -2,6 +2,7 @@
 import { useDelegate } from './useDelegate'
 import TrainingGuards from '../TrainingGuards.vue'
 import TrainingPicker from '../TrainingPicker.vue'
+import TeamStats from './TeamStats.vue'
 const { plan, choices, selected, busy, held, routes, loading, recordNumbers } = useDelegate()
 </script>
 
@@ -58,7 +59,8 @@ const { plan, choices, selected, busy, held, routes, loading, recordNumbers } = 
     <summary>练级与捞刀参考 · {{ routes.rows.find(r => r.fits)?.stage || '查看条件' }}</summary>
     <small>{{ routes.planned ? '试排阵容' : '上次同步' }} · 部队{{ routes.team }}最低 {{ routes.lowest }} 级，{{ routes.flowers }}/6 飘花。仅供手动参考，不改变本次委托。</small>
     <p v-if="routes.caution">{{ routes.caution }}</p>
-    <small>7-4 侦察{{ routes.scout ? '小计 ' + routes.scout + '，预估' + routes.line : '待核对' }}。以换装后编队页总值为准，320 起中线，500 起短线。</small>
+    <TeamStats v-if="routes.stats" :stats="routes.stats" :line="routes.line" />
+    <small v-else>装备资料不全或带有宝物，暂不估算部队综合能力。7-4 请核对编队页侦察，320 起中线，500 起短线。</small>
     <div v-for="r in routes.rows" :key="r.stage + r.title" class="route">
       <b>{{ r.stage }} · {{ r.title }}</b>
       <span v-if="r.xp">点均 {{ r.xp }}</span>

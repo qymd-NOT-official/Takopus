@@ -1,6 +1,8 @@
 """国服高章路线比较，仅用于规划页。攻略依据和适用范围见 docs/strategy/training-routes.md。"""
 from touken import game_sword_archive
 from touken.team_state import injury_reaches_threshold
+from touken.team_stats import team_stats
+from .lineup_equipment import archived_equipment
 from .activity_automation import _number
 from . import training_drops, training_plan
 
@@ -63,19 +65,24 @@ def compare(params):
     order = plan.get("after") or [slots.get(k) for k in "123456"]
     if len(order) != 6 or len(set(map(str, order))) != 6 or not all(order):
         return None
-    members = []
+    members, rows = [], []
     for serial in order:
         row = (state.get("swords") or {}).get(str(serial)) or {}
         member = training_plan._member(str(serial), row)
         if not member or member["level"] < 1 or member["injury"] == "生存未知":
             return None
+        rows.append(row)
         members.append(dict(name=member["name"], kind=member["type"], form=member["form"], level=member["level"],
                             scout=_number(row.get("scout")), mood=member["fatigue"],
                             injury=member["injury"]))
-    return assess(members, params, planned=bool(plan), inventory=training_drops.collection(state))
+    stats = team_stats(rows, archived_equipment(state))
+    # 未核清现装时不能回退到裸侦察分线。
+    result = assess(members, params, planned=bool(plan), inventory=training_drops.collection(state),
+                    stats=stats or {})
+    return dict(result, stats=stats)
 
 
-def assess(members, params, *, planned=False, inventory=None):
+def assess(members, params, *, planned=False, inventory=None, stats=None):
     key = f"{params['chapter']}-{params['map_no']}"
     retreat = params.get("retreat_before_boss") in (True, "1", "true", "on", "yes", 1)
     low = min(m["level"] for m in members)
@@ -87,7 +94,9 @@ def assess(members, params, *, planned=False, inventory=None):
     counter = heavy and all(m["injury"] == "中伤" for m in members)
     night = all(m["kind"] == "短刀" and m["form"] == "normal" and m["level"] >= 80 for m in members)
     scouts = [m["scout"] for m in members]
-    total = sum(scouts) if min(scouts) > 0 else None
+    total = sum(scouts) if stats is None else stats.get("scout")
+    if min(scouts) <= 0:
+        total = None
     line = scout_line(total)
     flowers = sum(50 <= m["mood"] <= 100 for m in members)
     blocked = any(m["injury"] and injury_reaches_threshold(m["injury"], params.get("repair_threshold") or "light")

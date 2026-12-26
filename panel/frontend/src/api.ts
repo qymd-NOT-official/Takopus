@@ -77,6 +77,7 @@ export const api = {
     routeAdvice?: {
       team: number; planned: boolean; lowest: number; flowers: number; caution: string
       scout: number | null; line: string | null; selected: string
+      stats?: Record<'hp_max' | 'atk' | 'def' | 'mobile' | 'back' | 'scout' | 'hide' | 'loyalties', number | null> | null
       rows: Array<{ stage: string; title: string; reason: string; fits: boolean; manual: boolean; drops: string; xp: number | null }>
     } | null
     floorAdvice?: { floor: number | null; reason: string } | null

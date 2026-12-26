@@ -82,11 +82,28 @@ def test_heavy_injury_is_visible_even_for_a_maxed_team(archive, injury):
     assert "重伤" in preview() and "已达到伤停条件" in preview()
 
 
+@pytest.mark.parametrize("base,line", [(317, "中线"), (497, "短线")])
+def test_route_includes_worn_troop_and_requires_known_gear(archive, monkeypatch, base, line):
+    from panel import training_routes
+    monkeypatch.setattr(training_routes.training_drops, "album", lambda: (set(), False))
+    for member in archive["swords"].values():
+        member.update(scout=base // 6, equip_serial_id1=None, equip_serial_id2=None,
+                      equip_serial_id3=None, horse_serial_id=None)
+    archive["swords"]["1"].update(scout=base // 6 + base % 6, equip_serial_id1="98")
+    params = dict(team_no=3, chapter=7, map_no=4)
+    monkeypatch.setattr(training_routes, "archived_equipment", lambda _: [dict(serial_id=98, equip_id=3)])
+    result = training_routes.compare(params)
+    assert result["line"] == line and result["stats"]["scout"] == result["scout"] == base + 3
+    monkeypatch.setattr(training_routes, "archived_equipment", lambda _: None)
+    assert training_routes.compare(params)["line"] is None
+
+
 def test_routes_use_proposed_members_and_do_not_change_execution(archive, monkeypatch):
     from panel import training_routes
     monkeypatch.setattr(training_routes.training_drops, "album", lambda: (set(), False))
     for member in archive["swords"].values():
-        member.update(scout=80, scout_up=20)
+        member.update(scout=80, scout_up=20, equip_serial_id1=None, equip_serial_id2=None,
+                      equip_serial_id3=None, horse_serial_id=None)
     archive["swords"]["7"] = dict(archive["swords"]["1"], scout=100, sword_id=7)
     options = dict(goals=["training"], team=3, chapter=8, map=2)
     preset, report = delegation.build(options)

@@ -6,17 +6,12 @@ from .battlefield import Battlefield
 from .combat import FORMATIONS, effective_guard, event_power
 from .combat_review import damage_band
 from .sword_db import find_game_sword
+from .team_stats import BONUSES
 
 FORM = dict(enumerate(("鱼鳞", "鹤翼", "方阵", "横队", "雁行", "逆行"), 1))
 KINDS = {"短刀": 1, "胁差": 2, "打刀": 3, "太刀": 4, "大太刀": 5, "枪": 6, "薙刀": 7, "剑": 8}
-# 打击、统率、机动。https://wikiwiki.jp/toulove/装備一覧 ，国服编号按本地实战复核。
-BONUS = {
-    3: (0, 0, 0), 6: (0, 0, 3), 9: (0, 0, 5), 12: (3, 5, 0), 15: (0, 10, 0),
-    18: (3, 3, 5), 21: (3, 5, 3), 24: (0, 5, 5), 27: (3, 0, 0), 30: (3, 0, 0),
-    130: (3, 0, 0), 10001: (3, 0, 7), 10002: (0, 3, 10), 10003: (2, 2, 13),
-    10004: (0, 2, 17), 10005: (0, 0, 13), 10006: (0, 3, 15), 10007: (0, 0, 13),
-    10008: (3, 0, 17), 11011: (0, 0, 5), 11045: (5, 5, 5),
-}
+# 战斗试算仍限已复核的装备，只取打击、统率、机动。
+BONUS = {n: BONUSES[n][:3] for n in (*range(3, 31, 3), 130, *range(10001, 10009), 11011, 11045)}
 
 
 def _number(v):
