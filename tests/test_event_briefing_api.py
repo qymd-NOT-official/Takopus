@@ -144,7 +144,8 @@ class EventBriefingApiTests(unittest.TestCase):
             assessed = self._post(body, entries).json()
             member = assessed["formation"]["candidates"][2]
             self.assertNotIn("stats", member)
-            self.assertEqual(member["combat"]["speed"], 436)
+            # 国服满气力按普通樱吹雪计算，120 × 2.8 × 1.2。
+            self.assertEqual(member["combat"]["speed"], 403)
             self.assertIn("统率最低", member["combat"]["note"])
             self.assertEqual(assessed["troops"][2]["troop"], "盾兵")
             fallback = self._post(body, entries[:-2]).json()

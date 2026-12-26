@@ -47,7 +47,8 @@ def _pool(roster, teams, target, field):
         candidate = row.copy()
         candidate.pop("lineup")
         base = sword_db.all_swords().get(info.get("sword_catalog_id"), {})
-        power = compare_event(dict(candidate, stats=info.get("stats")), field, base.get("rarity"))
+        power = compare_event(dict(candidate, stats=info.get("stats")), field,
+                              base.get("rarity"), server="cn")
         pool.append(dict(candidate, retained=sid in current, empty_slots=empty, combat=power))
     return pool, ""
 

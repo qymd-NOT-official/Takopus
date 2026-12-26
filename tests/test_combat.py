@@ -1,7 +1,7 @@
 from fractions import Fraction
 
 from touken.battlefield import Battlefield
-from touken.combat import compare_event, event_power
+from touken.combat import compare_event, effective_guard, event_power, jp_ranged_band
 from touken.hanafuda_lineup import suggest_ultra
 
 DAY = Battlefield(time="昼", place="屋外", difficulty=7)
@@ -46,11 +46,56 @@ def test_normal_single_hit_requires_target_and_applies_level_gap():
 def test_incomplete_or_unsupported_is_not_zero_strength():
     assert compare_event(dict(member(), stats={}), DAY) is None
     assert compare_event(member(), Battlefield(time="夜")) is None
-    assert compare_event(member("打刀"), DAY) is None
+    assert compare_event(member("打刀"), DAY)["old_strike"] is None
     assert compare_event(member("剑"), DAY)["old_strike"] is None
     assert compare_event(member(fatigue=19), DAY) is None
     assert compare_event(member(fatigue=80), DAY)["speed"] == 360
     assert compare_event(member(fatigue=81), DAY)["speed"] == 390
+
+
+def test_cn_mood_stops_at_blossom_even_with_new_strike_formula():
+    assert compare_event(member(fatigue=100), DAY, server="cn") == compare_event(
+        member(fatigue=50), DAY, server="cn")
+    assert compare_event(member(fatigue=100), DAY, server="cn")["speed"] == 360
+
+
+def test_defense_cycle_wrap_and_round_before_dividing():
+    cycle = ["鱼鳞", "鹤翼", "横队", "方阵", "雁行", "逆行"]
+    for i, name in enumerate(cycle):
+        following = cycle[(i+1) % 6]
+        assert effective_guard(30, 5, formation=name, opposing=following) == effective_guard(
+            40, 5, formation=name)
+        assert effective_guard(30, 5, formation=following, opposing=name) == effective_guard(
+            24, 5, formation=following)
+    assert effective_guard(30, 5, formation="鱼鳞", opposing="方阵") == Fraction(34, 6)
+    assert effective_guard(30, 5, formation="鱼鳞", opposing="逆行") == Fraction(27, 6)
+
+
+def test_day_melee_normal_uchigatana():
+    row = dict(member("打刀", 5, 94, (30, 42, 55)), form="normal")
+    power = event_power(row, DAY, version="new", formation="逆行", opposing="鱼鳞")
+    guard = effective_guard(30, 5, formation="鱼鳞", opposing="逆行")
+    assert power.strike == Fraction(85, 3)
+    assert power.body_hit(enemy_level=5, enemy_guard=guard) == 15
+
+
+def test_ranged_band_uses_exact_fraction_and_only_observed_conditions():
+    row = dict(member("胁差", 5, 30, (30, 27, 30)), form="normal")
+    def shot(unit=row, field=DAY, weapon="弓兵·特上"):
+        return jp_ranged_band(unit, field, weapon, formation="方阵", opposing="雁行",
+                              enemy_level=5, enemy_defense=30)
+    # 29/3 - 28/6 = 5，浮点相减会向下错取成 4。
+    assert shot() == (3, 5)
+    assert shot(dict(row, form="kiwame")) is None
+    assert shot(dict(row, type="打刀")) is None
+    assert shot(dict(row, stats={"机动": 30, "打击": 16, "统率": 30})) is None
+    assert shot(field=Battlefield(time="夜", place="屋外")) is None
+    assert shot(field=Battlefield(time="昼", place="屋外", no_ranged=True)) is None
+    short = dict(row, type="短刀")
+    assert shot(short, DAY, "铳兵") is None
+    for weather in ("晴", "雨", "雾雨"):
+        field = Battlefield(time="昼", place="屋外", weather=weather)
+        assert shot(short, field, "铳兵") == ((3, 5) if weather == "晴" else None)
 
 
 def test_training_and_retention_first_then_single_target_comparison():
