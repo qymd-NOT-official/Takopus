@@ -14,6 +14,13 @@ export type GuardMenu = {
   rows: Array<{ slot: number; current: TrainingGuard; candidates: TrainingGuard[] }>
 }
 export type GuardPins = { team: number; pair: boolean; slots: Record<number, string> }
+export type JpRange = {
+  observed_at: number | null
+  targets: [number, number][]
+  formations: string[]
+  members: Array<{ position: number; name: string; level?: number | null; shots: string[]; reason?: string
+    estimates: Array<{ formation: string; normal: [number, number]; double_ceiling: number }> }>
+}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
@@ -96,6 +103,8 @@ export const api = {
   trainingHistory: (id: number, server = '') => optionalRecord<TrainingHistoryResponse>(`/api/data/training/history/${id}${server ? `?server=${server}` : ''}`),
   internalAffairs: (server = '') => optionalRecord<InternalAffairsResponse>(`/api/data/training/internal-affairs${server ? `?server=${server}` : ''}`),
   dropStats: (days: number, server = '') => request<DropStatsResponse>(`/api/data/drop-stats?days=${days}&server=${server}`),
+  jpRange: (team: number, target: number, opposing: string) => request<JpRange>(
+    `/api/data/jp-ranged-preview?team=${team}&target=${target}&opposing=${encodeURIComponent(opposing)}`),
   forgeHistory: (days: number, server = '') => request<ForgeHistoryResponse>(`/api/data/forge-history?days=${days}&server=${server}`),
   eventPointsList: () => request<EventPointsListResponse>('/api/data/event-points'),
   eventPoints: (id: string) => request<EventPointsTimelineResponse>(`/api/data/event-points?event_id=${encodeURIComponent(id)}`),

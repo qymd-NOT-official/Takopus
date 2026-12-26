@@ -9,6 +9,7 @@ import SegmentedControl from './SegmentedControl.vue'
 import ResourceChart from './report/ResourceChart.vue'
 import DayDetail from './report/DayDetail.vue'
 import CollectionRecords from './report/CollectionRecords.vue'
+import JpRangePreview from './report/JpRangePreview.vue'
 import ReportRecords from './report/ReportRecords.vue'
 import PlanningPanel from './report/PlanningPanel.vue'
 import { resourceLabel, categoryLabel, categoryOf, honmaruReceipts, dayRange, eventTime, resourceNames, scriptNames, shanghaiDate, signed, swordReceiptEntries } from './report/reportModel'
@@ -1121,6 +1122,7 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
       </div>
       <template v-if="currentSection === 'report'">
         <CollectionRecords v-if="view === 'records'" :server="props.server" />
+        <JpRangePreview v-if="view === 'records' && isJp" />
       <template v-if="view === 'chart'">
         <section v-if="props.ledgerMode && ledgerOnboarding?.visible" class="ledger-onboarding" aria-labelledby="ledger-onboarding-title">
           <header>

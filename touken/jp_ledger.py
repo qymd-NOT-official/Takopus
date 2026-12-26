@@ -90,6 +90,7 @@ class JpLedgerSession:
         self._forge_balance = None
         self._last_resource: tuple | None = None
         self._last_roster_fp: tuple | None = None
+        self._last_combat_party = None
         self._last_items = None
         self._last_sheet = None
         # 新刀差分的已知 serial 集合；None = 还没建立基线
@@ -196,6 +197,11 @@ class JpLedgerSession:
         if path in ("/sally", "/conquest", "/party/list") and payload.get("party") and payload.get("sword"):
             from .sortie_experience import settle_jp
             settle_jp(self.store, ts, payload)
+            from .jp_combat_preview import snapshot
+            teams = snapshot(payload)
+            if teams and teams != self._last_combat_party:
+                _record(self.store, ts, "jp.combat_party", teams, self.script)
+                self._last_combat_party = teams
         roster = jp_import.sword_roster(payload)
         # 已核对的所持列表决定成员；其他画面的读数只更新单振状态。
         roster_scope = "full" if path == "/party/list" else "partial"
