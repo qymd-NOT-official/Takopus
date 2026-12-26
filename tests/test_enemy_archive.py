@@ -42,8 +42,10 @@ def test_map_boundaries_and_missing_data():
 def test_daily_sync_replay_does_not_inflate_battles(tmp_path):
     store = TelemetryStore(tmp_path / "book.db")
     events = route() + [battle(1798000000)]
-    assert sync_receipts(events, store)["enemy_battles"] == 1
-    assert sync_receipts(events, store)["enemy_battles"] == 0
+    assert sync_receipts(events, store) == {"written": 1, "reconciled": 0}
+    assert len(store.recent_events(event_type="enemy.observed")) == 1
+    assert sync_receipts(events, store) == {"written": 0, "reconciled": 0}
+    assert len(store.recent_events(event_type="enemy.observed")) == 1
     assert len(store.recent_events(event_type="battle.completed")) == 1
     book = build_enemy_archive(store, server="cn")
     assert book["battles"] == 1
