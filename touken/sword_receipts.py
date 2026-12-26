@@ -457,6 +457,6 @@ def sync_receipts(events, store=None):
     result = write_receipts(store, receipts)
     from .game_sword_archive import sync_archive
     sync_archive(events, store, receipts=receipts)
-    from .enemy_archive import encounters, record_encounters
-    result["enemy_battles"] = record_encounters(store, encounters(events), server="cn")
+    from .enemy_archive import sync_cn_encounters
+    result["enemy_battles"] = sync_cn_encounters(store, events)
     return result

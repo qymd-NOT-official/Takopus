@@ -60,7 +60,7 @@ def _route(mode, request):
                 field=_number(request.get("field_id")))
 
 
-def encounters(events):
+def _battles(events):
     route, square, pending = {}, None, {}
     for event in events:
         path = event.get("endpoint") or ""
@@ -92,11 +92,24 @@ def encounters(events):
             party = enemy_party(body.get("enemy"))
             ts = _event_epoch(event)
             if ts and party:
-                yield ts, location, party
+                yield ts, location, party, body
+
+
+def encounters(events):
+    for ts, location, party, _ in _battles(events):
+        yield ts, location, party
+
+
+def sync_cn_encounters(store, events):
+    return _record(store, _battles(events), server="cn")
 
 
 def record_encounters(store, observations, *, server):
     """同服同一时刻同一编成只记一场。重读完整记录可补齐缺失的地点。"""
+    return _record(store, ((ts, loc, party, None) for ts, loc, party in observations), server=server)
+
+
+def _record(store, observations, *, server):
     rows = list(observations)
     if not rows:
         return 0
@@ -111,24 +124,31 @@ def record_encounters(store, observations, *, server):
                 (min(times), max(times))):
             data = json.loads(payload)
             if data["server"] == server:
-                old[ts, json.dumps(data["party"], sort_keys=True)] = rid, data["location"]
-        for ts, location, party in rows:
+                old[ts, json.dumps(data["party"], sort_keys=True)] = rid, data
+        for ts, location, party, body in rows:
             key = ts, json.dumps(party, sort_keys=True)
-            rid, before = old.get(key, (None, {}))
+            rid, previous = old.get(key, (None, {}))
+            before = previous.get("location", {})
             if rid:
                 if any(v is not None and location.get(k, v) not in (None, v) for k, v in before.items()):
                     continue
                 location = {**before, **{k: v for k, v in location.items() if v is not None}}
-                if location == before:
-                    continue
-            payload = json.dumps(dict(server=server, party=party, location=location))
+            data = dict(previous, server=server, party=party, location=location)
+            if server == "cn" and body and "review" not in previous:
+                from .combat_review import review_battle
+                review = review_battle(body, location)
+                if review:
+                    data["review"] = review
+            if data == previous:
+                continue
+            payload = json.dumps(data)
             if rid:
                 conn.execute("UPDATE events SET payload=? WHERE id=?", (payload, rid))
             else:
                 rid = conn.execute("INSERT INTO events(ts,script,event_type,payload) "
                                    "VALUES (?,'enemy_archive','enemy.observed',?)", (ts, payload)).lastrowid
                 written += 1
-            old[key] = rid, location
+            old[key] = rid, data
     return written
 
 
@@ -136,7 +156,8 @@ def build_enemy_archive(store, *, server, days=0):
     """一场只计一次。敌人同时计出场数和振数，同名多振不会抬高出现率。"""
     since = time.time() - days * 86400 if days > 0 else 0
     nodes, enemies = {}, {}
-    battles = 0
+    battles = reviewed = 0
+    totals, examples = Counter(), []
     for ts, payload in store._conn().execute(
             "SELECT ts,payload FROM events WHERE event_type='enemy.observed' AND ts>=? ORDER BY ts DESC",
             (since,)):
@@ -148,6 +169,13 @@ def build_enemy_archive(store, *, server, days=0):
         node = nodes.setdefault(json.dumps(location, sort_keys=True),
                                 dict(location=location, battles=0, lineups={}))
         node["battles"] += 1
+        if review := data.get("review"):
+            reviewed += 1
+            totals.update(review["counts"])
+            node.setdefault("damage_checks", Counter()).update(review["counts"])
+            for example in review["examples"]:
+                if len(examples) < 10:
+                    examples.append(dict(example, ts=ts, location=location))
         lineup = node["lineups"].setdefault(json.dumps(party, sort_keys=True),
                                              dict(**party, battles=0, last_seen=ts))
         lineup["battles"] += 1
@@ -162,4 +190,5 @@ def build_enemy_archive(store, *, server, days=0):
             enemies[key]["copies"] += copies
     for node in nodes.values():
         node["lineups"] = sorted(node["lineups"].values(), key=lambda r: -r["battles"])
-    return dict(server=server, battles=battles, nodes=list(nodes.values()), enemies=list(enemies.values()))
+    return dict(server=server, battles=battles, nodes=list(nodes.values()), enemies=list(enemies.values()),
+                damage_review=dict(reviewed_battles=reviewed, counts=dict(totals), examples=examples))
