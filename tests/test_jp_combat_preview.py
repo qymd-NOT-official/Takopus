@@ -1,6 +1,9 @@
 import json
 
-from touken.jp_combat_preview import preview, snapshot
+import pytest
+
+from touken.combat import effective_guard, event_power
+from touken.jp_combat_preview import DAY, ENEMIES, preview, snapshot
 from touken.jp_ledger import JpLedgerSession
 from touken.netlog import Transaction
 from touken.telemetry import TelemetryStore
@@ -21,6 +24,43 @@ def feed(session, payload):
                              json.dumps(payload).encode()))
 
 
+# 1-1 单骑。相同面板的连击只取一次，剔除保底和耗尽剩余值的段。
+@pytest.mark.parametrize("kind,level,mood,panel,ours,sid,theirs,damage", [
+    ("太刀", 2, 62, (47, 49, 31), "横队", 100101, "鹤翼", 14),
+    ("太刀", 2, 62, (47, 49, 31), "横队", 100001, "鹤翼", 15),
+    ("太刀", 2, 62, (49, 58, 43), "横队", 100101, "方阵", 16),
+    ("短刀", 1, 49, (17, 24, 22), "鹤翼", 100000, "横队", 6),
+    ("短刀", 2, 62, (17, 24, 22), "横队", 100101, "鱼鳞", 3),
+    ("胁差", 1, 49, (28, 29, 40), "雁行", 100000, "逆行", 8),
+    ("胁差", 2, 62, (28, 29, 40), "横队", 100101, "鹤翼", 6),
+    ("打刀", 1, 49, (37, 38, 34), "方阵", 100000, "雁行", 9),
+    ("打刀", 2, 62, (37, 38, 34), "横队", 100001, "鹤翼", 11),
+    ("打刀", 2, 62, (37, 38, 34), "横队", 100101, "鹤翼", 10),
+])
+def test_jp_solo_melee_against_unarmored_enemy(kind, level, mood, panel, ours, sid, theirs, damage):
+    unit = dict(type=kind, form="normal", level=level, fatigue=mood,
+                stats=dict(zip(("打击", "统率", "机动"), panel)))
+    power = event_power(unit, DAY, version="new", formation=ours, opposing=theirs)
+    guard = effective_guard(ENEMIES[sid][2], 1, formation=theirs, opposing=ours)
+    assert power.body_hit(enemy_level=1, enemy_guard=guard) == damage
+
+
+@pytest.mark.parametrize("kind,panel,theirs,damage", [
+    ("短刀", (17, 24, 22), "鱼鳞", 2),
+    ("胁差", (28, 29, 40), "鹤翼", 3),
+    ("打刀", (37, 38, 34), "鹤翼", 2),
+])
+def test_jp_solo_morale_applies_to_defender(kind, panel, theirs, damage):
+    # 1 级胁差丙攻击 2 级飘花刀。轻步兵·并不加统率。
+    enemy = dict(type="胁差", form="normal", level=1, fatigue=49,
+                 stats={"打击": 22, "统率": 22, "机动": 33})
+    unit = dict(type=kind, form="normal", level=2, fatigue=62,
+                stats=dict(zip(("打击", "统率", "机动"), panel)))
+    attacker = event_power(enemy, DAY, version="old", formation=theirs, opposing="横队")
+    defender = event_power(unit, DAY, version="new", formation="横队", opposing=theirs)
+    assert attacker.base_hit(enemy_level=defender.level, enemy_guard=defender.guard) == damage
+
+
 def test_same_defense_different_enemy_hp_caps_each_shot(tmp_path):
     from touken.jp_ranged_gear import plan
     store = TelemetryStore(tmp_path / "jp.db")
@@ -32,7 +72,8 @@ def test_same_defense_different_enemy_hp_caps_each_shot(tmp_path):
     results = preview(store, 1, 0, "方阵")
     assert results["targets"][:6] == ((7, 22), (7, 13), (5, 30), (5, 42), (10, 13), (10, 22))
     for index, sid, hp in ((0, 100101, 25), (5, 100102, 27), (2, 100201, 34),
-                           (6, 100202, 36), (7, 100102, 27)):
+                           (6, 100202, 36), (7, 100102, 27),
+                           (11, 100000, 10), (12, 100001, 16), (13, 100101, 25)):
         trial = plan(store, 1, index, "横队", "方阵")
         assert trial["enemy"] == results["enemies"][index]
         assert trial["enemy"]["sword_id"] == sid
