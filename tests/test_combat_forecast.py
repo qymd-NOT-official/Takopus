@@ -87,3 +87,27 @@ def test_saved_formation_and_powerful_exclusion(tmp_path):
     data = build_enemy_archive(store, server="cn", location_filter={"field": 2, "powerful": None})
     assert data["battles"] == 1
     assert data["nodes"][0]["lineups"][0]["player_formation"] == 3
+
+
+def test_single_slot_trials_only_use_free_compatible_stock():
+    from copy import deepcopy
+    from touken.combat_equipment import compare_slots, comparison_note
+    rows = [sword(equip_serial_id2=0)]
+    swords = {"1": rows[0], "2": sword(equip_serial_id1="43")}
+    stock = [dict(serial_id=str(i), equip_id=e, soldier=1) for i, e in
+             enumerate((12, 9, 27, 30, 15), 41)]
+    before = deepcopy((swords, stock))
+    nodes = [dict(battles=3, lineups=[lineup(200, 3)])]
+    data = forecast(rows, STOCK, nodes, "8-2")
+    compare_slots(data, rows, swords, stock, nodes, "8-2")
+    base, = data["members"]
+    # 轻步、弓兵已被占用，短刀不能穿盾。两项是同一件铳兵的两个独立假设。
+    swap, fill = base["alternatives"]
+    assert swap["after"] == fill["after"] == "铳兵·特上"
+    assert swap["before"] == "重步兵·特上" and fill["before"] == "空格"
+    assert swap["stats_delta"] == (0, -5, 0)
+    assert swap["deal_troop"] == base["deal_troop"]
+    assert swap["capacity_delta"] == -6 and fill["capacity_delta"] == 6
+    assert swap["ranged_delta"] == 1
+    assert "未计远战伤害" in comparison_note(data)
+    assert (swords, stock) == before

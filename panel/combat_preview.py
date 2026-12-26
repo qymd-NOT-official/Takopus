@@ -4,6 +4,7 @@ from datetime import datetime
 
 from touken import game_sword_archive
 from touken.combat_forecast import forecast
+from touken.combat_equipment import compare_slots, comparison_note
 from touken.enemy_archive import build_enemy_archive
 from touken.telemetry import get_telemetry_store
 from .lineup_equipment import archived_equipment
@@ -29,7 +30,10 @@ def preview(params, *, store=None):
         return None
     stock = archived_equipment(state, store.db_path) or []
     equipment = {str(item["serial_id"]): item["equip_id"] for item in stock}
-    data = forecast(rows, equipment, nodes, "8-2" if chapter == 8 else "ordinary")
+    rule = "8-2" if chapter == 8 else "ordinary"
+    data = forecast(rows, equipment, nodes, rule)
+    if stock:
+        compare_slots(data, rows, state["swords"], stock, nodes, rule)
     data.update(chapter=chapter, field=field, observed_at=state.get("updated_at"))
     return data
 
@@ -55,4 +59,4 @@ def describe(params):
     when = datetime.fromtimestamp(data["last_seen"]).strftime("%Y-%m-%d")
     return (f"白刃试算 · {lead['name']} 在 {lead['faster']}/{lead['battles']} 场机动高于全部敌刀"
             f"{armor}。按上次同步的气力和现装，可算 {len(data['members'])}/{data['slots']} 振，"
-            f"最近敌情 {when}。")
+            f"最近敌情 {when}。" + (comparison_note(data) or ""))
