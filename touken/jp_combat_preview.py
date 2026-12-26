@@ -37,7 +37,7 @@ def snapshot(payload):
                 rows.append(dict(position=int(pos), incomplete=True))
                 continue
             row = {k: raw.get(k) for k in ("sword_id", "level", "fatigue", "atk", "def", "mobile")}
-            gear = []
+            gear, gear_slots = [], [0, 0, 0]
             incomplete = "horse_serial_id" not in raw or any(raw.get(k) for k in (
                 "horse_serial_id", "artifact_serial_id1", "artifact_serial_id2", "equip_serial_id4"))
             for i in range(1, 4):
@@ -51,11 +51,14 @@ def snapshot(payload):
                     incomplete = True
                 elif item["soldier"] > 0:
                     gear.append(item.get("equip_id"))
-            rows.append(dict(row, position=int(pos), gear=gear, incomplete=incomplete))
+                    gear_slots[i - 1] = item.get("equip_id")
+                else:
+                    incomplete = True
+            rows.append(dict(row, position=int(pos), gear=gear, slots=gear_slots, incomplete=incomplete))
     return teams or None
 
 
-def _estimate(row, level, defense, opposing):
+def _estimate(row, level, defense, opposing, formations=FORMATIONS):
     sid = row.get("sword_id")
     found = find_game_sword(sid) if type(sid) is int else None
     info = found[1] if found else {}
@@ -73,7 +76,7 @@ def _estimate(row, level, defense, opposing):
         return dict(result, reason="该刀种或形态尚未验证")
     unit = dict(type=kind, form="normal", level=row["level"], fatigue=row["fatigue"],
                 stats={"机动": row["mobile"], "打击": row["atk"], "统率": row["def"]})
-    for formation in FORMATIONS:
+    for formation in formations:
         if not formation:
             continue
         band = jp_ranged_band(unit, DAY, result["shots"][0], formation=formation,
@@ -87,11 +90,16 @@ def _estimate(row, level, defense, opposing):
     return result
 
 
-def preview(store, team, target, opposing):
+def latest_party(store):
     latest = store._conn().execute(
         "SELECT ts, payload FROM events WHERE event_type='jp.combat_party' "
         "ORDER BY ts DESC, id DESC LIMIT 1").fetchone()
-    rows = json.loads(latest[1]).get(str(team), []) if latest else []
-    return dict(observed_at=latest[0] if latest else None, targets=TARGETS,
+    return (latest[0], json.loads(latest[1])) if latest else (None, {})
+
+
+def preview(store, team, target, opposing):
+    ts, teams = latest_party(store)
+    rows = teams.get(str(team), [])
+    return dict(observed_at=ts, targets=TARGETS,
                 formations=[f for f in FORMATIONS if f],
                 members=[_estimate(row, *TARGETS[target], opposing) for row in rows])

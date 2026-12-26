@@ -55,3 +55,49 @@ def test_missing_gear_and_unknown_horse_never_assumed_empty(tmp_path):
     del data["equip"]
     assert snapshot(data)["1"][0]["incomplete"]
     store.close()
+
+def test_ranged_gear_shares_only_free_stock_and_requires_current_list(tmp_path):
+    from touken.jp_ranged_gear import free_stock, plan
+    store = TelemetryStore(tmp_path / "jp.db")
+    session = JpLedgerSession(store)
+    data = party()
+    data["sword"]["11"]["equip_serial_id1"] = None
+    data["sword"]["12"] = dict(data["sword"]["11"], serial_id=12, sword_id=19, atk=35)
+    data["sword"]["13"] = dict(data["sword"]["11"], serial_id=13, equip_serial_id1=7)
+    data["party"]["1"]["slot"]["2"] = {"serial_id": 12}
+    data["equip"]["7"]["serial_id"] = 7
+    data["equip"]["8"] = dict(serial_id=8, equip_id=27, soldier=1)
+    data["equip"]["9"] = dict(serial_id=9, equip_id=27, soldier=0)
+    assert free_stock(data) == [0, 1, 0]
+    path = "/party/list"
+    session.feed(Transaction("https://example.org"+path, "GET", path, None, json.dumps(data).encode()))
+    first, second = plan(store, 1, 0, "横队", "方阵")["members"]
+    assert not first["changes"]
+    assert second["after"] == (8, 12)
+    assert len(second["changes"]) == 1
+    assert second["changes"][0]["after"] == "弓兵·特上"
+    data["now"] = "2026-12-26 14:45:40"
+    feed(session, data)
+    assert not plan(store, 1, 0, "横队", "方阵")["members"]
+    store.close()
+
+
+def test_ranged_gear_rescores_all_shots_keeps_utility_and_skips_equal_upgrade(tmp_path):
+    from touken.jp_ranged_gear import plan
+    store = TelemetryStore(tmp_path / "jp.db")
+    session = JpLedgerSession(store)
+    data = party()
+    data["sword"]["12"] = dict(data["sword"]["11"], sword_id=19, serial_id=12,
+                                atk=25, equip_serial_id1=None, equip_serial_id2=8)
+    data["sword"]["13"] = dict(data["sword"]["11"], serial_id=13, equip_serial_id1=9)
+    data["party"]["1"]["slot"].update({"2": {"serial_id": 12}, "3": {"serial_id": 13}})
+    data["equip"] = {str(i): dict(serial_id=i, equip_id=n, soldier=6)
+                     for i, n in enumerate((26, 25, 9, 27, 27, 30), 7)}
+    session.feed(Transaction("https://example.org/party/list", "GET", "/party/list", None,
+                             json.dumps(data).encode()))
+    a, b, c = plan(store, 1, 0, "横队", "方阵")["members"]
+    assert a["before"] == a["after"] == (2, 3) and not a["changes"]
+    assert b["after"][0] > 2 * b["before"][0]
+    assert [change["before"] for change in b["changes"]] == ["空格", "弓兵·中"]
+    assert not c["changes"]
+    store.close()

@@ -199,6 +199,9 @@ class JpLedgerSession:
             settle_jp(self.store, ts, payload)
             from .jp_combat_preview import snapshot
             teams = snapshot(payload)
+            if teams and path == "/party/list":
+                from .jp_ranged_gear import free_stock
+                teams["free_ranged"] = free_stock(payload)
             if teams and teams != self._last_combat_party:
                 _record(self.store, ts, "jp.combat_party", teams, self.script)
                 self._last_combat_party = teams

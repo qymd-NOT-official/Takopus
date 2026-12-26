@@ -4486,6 +4486,16 @@ async def api_jp_ranged_preview(team: int = Query(ge=1, le=5), target: int = 0, 
     return preview(_telemetry_store_for("jp"), team, target, opposing)
 
 
+@app.get("/api/data/jp-ranged-gear")
+async def api_jp_ranged_gear(team: int = Query(ge=1, le=5), target: int = 0,
+                             formation: str = "横队", opposing: str = "方阵"):
+    from touken.jp_combat_preview import FORMATIONS, TARGETS
+    from touken.jp_ranged_gear import plan
+    if formation not in FORMATIONS or opposing not in FORMATIONS or not 0 <= target < len(TARGETS):
+        raise HTTPException(400, "请选择已记录的敌军与双方阵形")
+    return plan(_telemetry_store_for("jp"), team, target, formation, opposing)
+
+
 @app.get("/api/data/enemy-archive")
 async def api_enemy_archive(days: int = 0, server: str = "cn"):
     from touken.enemy_archive import build_enemy_archive
