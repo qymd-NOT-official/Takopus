@@ -62,17 +62,18 @@ def _route(mode, request):
 
 def _battles(events):
     route, square, pending = {}, None, {}
+    powerful = False
     for event in events:
         path = event.get("endpoint") or ""
         body = event.get("payload")
         if (path in ("/login/start", "/battle/alloutbattle")
                 or path.startswith("/sally/") and path.endswith(("sally", "return"))):
-            route, square = {}, None
+            route, square, powerful = {}, None, False
             if event.get("direction") == "C->S":
                 pending = {path: body} if path in _START and isinstance(body, dict) else {}
                 continue
         if path in _STEP:
-            square = None
+            square, powerful = None, False
             if route.get("mode") != _STEP[path]:
                 route = {"mode": _STEP[path]}
         if event.get("direction") != "S->C":
@@ -85,10 +86,14 @@ def _battles(events):
             route = _route(_START[path], request)
         elif path in _STEP:
             square = _number(body.get("square_id"))
+            info = body.get("powerful")
+            powerful = isinstance(info, dict) and info.get("is_appear") in (True, 1, "1")
         elif path in ("/battle/battle", "/battle/alloutbattle"):
             location = {**route, "square": square} if path == "/battle/battle" else {"mode": "raid"}
             location = {k: v for k, v in location.items() if v is not None}
-            square = None
+            if powerful and path == "/battle/battle":
+                location["powerful"] = True
+            square, powerful = None, False
             party = enemy_party(body.get("enemy"))
             ts = _event_epoch(event)
             if ts and party:
@@ -134,6 +139,10 @@ def _record(store, observations, *, server):
                     continue
                 location = {**before, **{k: v for k, v in location.items() if v is not None}}
             data = dict(previous, server=server, party=party, location=location)
+            if server == "cn" and body and isinstance(body.get("player"), dict):
+                formation = _number(body["player"].get("formation_id"))
+                if formation:
+                    data.setdefault("player_formation", formation)
             if server == "cn" and body and "review" not in previous:
                 from .combat_review import review_battle
                 review = review_battle(body, location)
@@ -152,7 +161,7 @@ def _record(store, observations, *, server):
     return written
 
 
-def build_enemy_archive(store, *, server, days=0):
+def build_enemy_archive(store, *, server, days=0, location_filter=None, limit=None):
     """一场只计一次。敌人同时计出场数和振数，同名多振不会抬高出现率。"""
     since = time.time() - days * 86400 if days > 0 else 0
     nodes, enemies = {}, {}
@@ -164,8 +173,10 @@ def build_enemy_archive(store, *, server, days=0):
         data = json.loads(payload)
         if data["server"] != server:
             continue
-        battles += 1
         location, party = data["location"], data["party"]
+        if location_filter and any(location.get(k) != v for k, v in location_filter.items()):
+            continue
+        battles += 1
         node = nodes.setdefault(json.dumps(location, sort_keys=True),
                                 dict(location=location, battles=0, lineups={}))
         node["battles"] += 1
@@ -176,8 +187,10 @@ def build_enemy_archive(store, *, server, days=0):
             for example in review["examples"]:
                 if len(examples) < 10:
                     examples.append(dict(example, ts=ts, location=location))
-        lineup = node["lineups"].setdefault(json.dumps(party, sort_keys=True),
-                                             dict(**party, battles=0, last_seen=ts))
+        # 敌方统率包含阵形克制效果，匹配历史战况时需要保留双方阵形。
+        formation = data.get("player_formation")
+        lineup = node["lineups"].setdefault((formation, json.dumps(party, sort_keys=True)),
+                                             dict(**party, player_formation=formation, battles=0, last_seen=ts))
         lineup["battles"] += 1
         seen = Counter()
         for member in party["members"]:
@@ -188,6 +201,8 @@ def build_enemy_archive(store, *, server, days=0):
         for key, copies in seen.items():
             enemies[key]["battles"] += 1
             enemies[key]["copies"] += copies
+        if battles == limit:
+            break
     for node in nodes.values():
         node["lineups"] = sorted(node["lineups"].values(), key=lambda r: -r["battles"])
     return dict(server=server, battles=battles, nodes=list(nodes.values()), enemies=list(enemies.values()),

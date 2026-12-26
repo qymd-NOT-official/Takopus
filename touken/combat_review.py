@@ -7,6 +7,8 @@ from .sword_db import find_game_sword
 
 
 def _rule(location):
+    if location.get("powerful"):
+        return None
     mode = location.get("mode")
     chapter = location.get("chapter")
     if mode == "sortie" and chapter == 8 and location.get("field") == 2:
@@ -18,7 +20,7 @@ def _rule(location):
     return None
 
 
-def _band(rule, attacker, defender, ours, body):
+def damage_band(rule, attacker, defender, ours, body):
     atk, guard, kind = attacker["atk"], defender["def"], attacker["type"]
     if not all(type(n) is int and n > 0 for n in (atk, guard, kind)) or kind > 8:
         return None
@@ -97,7 +99,7 @@ def _review(battle, rule):
                             counts["excluded"] += 1
                             continue
                         body = slot == "sword"
-                        band = _band(rule, attacker, defender, side == "player", body)
+                        band = damage_band(rule, attacker, defender, side == "player", body)
                         if not band:
                             counts["excluded"] += 1
                             continue

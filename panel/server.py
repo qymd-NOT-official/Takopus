@@ -4469,6 +4469,15 @@ async def api_training_history(serial_id: int, server: str = ""):
 # 后面工人加新数据路由（锻刀串链/履历包等）请紧挨本区块往下续，别散落。
 # ─────────────────────────────────────────────────────────────────────
 
+@app.get("/api/data/combat-preview")
+async def api_combat_preview(team: int = Query(ge=1, le=5), chapter: int = Query(ge=1, le=8),
+                             field: int = Query(ge=1, le=4), server: str = "cn"):
+    from .combat_preview import preview
+    if server != "cn":
+        raise HTTPException(400, "战前试算暂时只有国服样本")
+    return preview(dict(team_no=team, chapter=chapter, map_no=field))
+
+
 @app.get("/api/data/enemy-archive")
 async def api_enemy_archive(days: int = 0, server: str = "cn"):
     from touken.enemy_archive import build_enemy_archive

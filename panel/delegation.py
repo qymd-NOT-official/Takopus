@@ -288,6 +288,10 @@ def build(options, *, approved=None, completed_expedition=None):
             if approved is None:
                 from .training_routes import compare
                 route_advice = compare(params)
+                from .combat_preview import describe
+                matchup = describe(params)
+                if matchup:
+                    details["training"].append(matchup)
                 from touken.sortie_experience import preview
                 measured = preview(params, _bool(params.get("retreat_before_boss")))
                 if measured:

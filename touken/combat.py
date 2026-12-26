@@ -47,7 +47,7 @@ class Power:
         return None if base is None else base * (1 + self.level // 10)
 
 
-def effective_guard(stat, level, *, formation=None, opposing=None, morale_pct=100):
+def effective_guard(stat, level, *, formation=None, opposing=None, morale_pct=100, level_pct=4):
     """统率含装备。按克制环的相邻两阵判定，单边未知时按互角比较。"""
     if formation not in FORMATIONS or opposing not in FORMATIONS:
         return None
@@ -59,7 +59,7 @@ def effective_guard(stat, level, *, formation=None, opposing=None, morale_pct=10
             stat += 10
         elif gap == len(cycle) - 1:
             penalty = 80
-    scaled = stat * (100 + level * 4) * morale_pct * FORMATIONS[formation][2] * penalty
+    scaled = stat * (100 + level * level_pct) * morale_pct * FORMATIONS[formation][2] * penalty
     return Fraction(scaled // 100**4, 6)
 
 
