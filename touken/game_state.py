@@ -16,14 +16,37 @@ FACT_MAX_AGE = 600
 RESOURCE_NAMES = frozenset(("木炭", "玉钢", "冷却材", "砥石", "甲州金", "委托符", "加速符", "小判"))
 
 
+_ARCHIVE_KEEP = 50
+
+
+def _archive_raw_log(path):
+    """Keep a deduplicated copy of each pulled raw log; the game truncates it on launch."""
+    try:
+        if not path.exists():
+            return
+        archive = DEBUG_DIR / "youzu-archive"
+        archive.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        if any(p.name.rsplit("-", 1)[-1].startswith(digest) for p in archive.glob("*.log")):
+            path.unlink(missing_ok=True)
+            return
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        epoch_ms = int(time.time() * 1000)
+        path.replace(archive / f"HttpRequestCollect-{stamp}-{epoch_ms}-{digest}.log")
+        for old in sorted(archive.glob("*.log"))[:-_ARCHIVE_KEEP]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        path.unlink(missing_ok=True)
+
+
 def read_events(adb_path, adb_address):
-    """Synchronize once per caller; always dispose of the temporary source."""
+    """Synchronize once per caller; archive the source, then dispose of the copy."""
     with _READ_LOCK:
         path = youzu_log.pull_log(adb_path, adb_address, dest_dir=DEBUG_DIR)
         try:
             return youzu_log.parse_events(path)
         finally:
-            path.unlink(missing_ok=True)
+            _archive_raw_log(path)
 
 
 def successful_body(event):

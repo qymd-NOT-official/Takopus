@@ -272,3 +272,28 @@ def test_returned_roster_supersedes_battle_damage_but_keeps_real_heavy_injury(re
     member = game_state.team_snapshot(events + [home], 1, now=1003).members[0]
     assert member.injury == (None if returned_hp == 45 else "重伤")
     assert member.equipment == (bool(gear), False, False)
+
+
+def test_raw_log_archived_deduped_and_pruned(tmp_path, monkeypatch):
+    monkeypatch.setattr(game_state, "DEBUG_DIR", tmp_path)
+
+    pulled = tmp_path / "pulled.log"
+    pulled.write_bytes(b"first-version")
+    game_state._archive_raw_log(pulled)
+    archive = tmp_path / "youzu-archive"
+    kept = list(archive.glob("*.log"))
+    assert len(kept) == 1 and not pulled.exists()
+    assert kept[0].read_bytes() == b"first-version"
+
+    again = tmp_path / "again.log"
+    again.write_bytes(b"first-version")
+    game_state._archive_raw_log(again)
+    assert len(list(archive.glob("*.log"))) == 1 and not again.exists()
+
+    for i in range(game_state._ARCHIVE_KEEP + 5):
+        newer = tmp_path / f"newer{i}.log"
+        newer.write_bytes(f"version-{i}".encode())
+        game_state._archive_raw_log(newer)
+    rest = list(archive.glob("*.log"))
+    assert len(rest) == game_state._ARCHIVE_KEEP
+    assert b"first-version" not in [p.read_bytes() for p in rest]
