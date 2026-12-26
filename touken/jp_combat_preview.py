@@ -5,8 +5,27 @@ from .battlefield import Battlefield
 from .combat import FORMATIONS, jp_ranged_band
 from .sword_db import find_game_sword
 
-# 实见无甲敌人的等级、推定基础统率。仅作参照，不代表即将遭遇的敌军。
-TARGETS = ((7, 22), (7, 13), (5, 30), (5, 42), (10, 13), (10, 22))
+# 日服实见的无甲普通敌军。编号对应刀种、基础生存、基础统率。
+# 同统率的甲乙丙不能合并，也不能据此反推生存。
+ENEMIES = {
+    100001: ("短刀丙", 16, 13), 100002: ("短刀乙", 18, 13),
+    100101: ("胁差丙", 25, 22), 100102: ("胁差乙", 27, 22),
+    100201: ("打刀丙", 34, 30), 100202: ("打刀乙", 36, 30),
+    100301: ("太刀丙", 42, 42),
+}
+# 保留旧查询的前六项次序。等级来自战斗，基础面板来自同编号资料。
+ENCOUNTERS = ((7, 100101), (7, 100002), (5, 100201), (5, 100301),
+              (10, 100002), (10, 100102), (5, 100202), (7, 100102),
+              (4, 100101), (4, 100001), (7, 100201))
+TARGETS = tuple((lv, ENEMIES[sid][2]) for lv, sid in ENCOUNTERS)
+
+
+def target_info(index):
+    level, sid = ENCOUNTERS[index]
+    name, hp, defense = ENEMIES[sid]
+    return dict(sword_id=sid, name=name, level=level, hp=hp, defense=defense)
+
+
 DAY = Battlefield(time="昼", place="屋外", weather="晴")
 WEAPONS = {i: name for first, name in ((1, "投石兵"), (25, "弓兵"), (28, "铳兵"))
            for i in range(first, first + 3)}
@@ -101,5 +120,6 @@ def preview(store, team, target, opposing):
     ts, teams = latest_party(store)
     rows = teams.get(str(team), [])
     return dict(observed_at=ts, targets=TARGETS,
+                enemies=[target_info(i) for i in range(len(TARGETS))],
                 formations=[f for f in FORMATIONS if f],
                 members=[_estimate(row, *TARGETS[target], opposing) for row in rows])

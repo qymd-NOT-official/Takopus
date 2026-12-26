@@ -21,6 +21,26 @@ def feed(session, payload):
                              json.dumps(payload).encode()))
 
 
+def test_same_defense_different_enemy_hp_caps_each_shot(tmp_path):
+    from touken.jp_ranged_gear import plan
+    store = TelemetryStore(tmp_path / "jp.db")
+    data = party()
+    data["sword"]["11"].update(level=90, atk=48)
+    data["equip"]["7"]["serial_id"] = 7
+    JpLedgerSession(store).feed(Transaction("https://example.org/party/list", "GET",
+                                           "/party/list", None, json.dumps(data).encode()))
+    results = preview(store, 1, 0, "方阵")
+    assert results["targets"][:6] == ((7, 22), (7, 13), (5, 30), (5, 42), (10, 13), (10, 22))
+    for index, sid, hp in ((0, 100101, 25), (5, 100102, 27), (2, 100201, 34),
+                           (6, 100202, 36), (7, 100102, 27)):
+        trial = plan(store, 1, index, "横队", "方阵")
+        assert trial["enemy"] == results["enemies"][index]
+        assert trial["enemy"]["sword_id"] == sid
+        assert trial["target_hp"] == hp
+        assert trial["members"][0]["after"] == (hp, hp)
+    store.close()
+
+
 def test_shinano_replay_and_equipment_only_changes(tmp_path):
     store = TelemetryStore(tmp_path / "jp.db")
     session = JpLedgerSession(store)

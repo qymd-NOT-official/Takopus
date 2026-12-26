@@ -17,6 +17,7 @@ export type GuardPins = { team: number; pair: boolean; slots: Record<number, str
 export type JpRange = {
   observed_at: number | null
   targets: [number, number][]
+  enemies?: Array<{ sword_id: number; name: string; level: number; hp: number; defense: number }>
   formations: string[]
   members: Array<{ position: number; name: string; level?: number | null; shots: string[]; reason?: string
     estimates: Array<{ formation: string; normal: [number, number]; double_ceiling: number }> }>

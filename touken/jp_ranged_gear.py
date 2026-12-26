@@ -2,13 +2,12 @@
 from collections import Counter
 from itertools import product
 
-from .jp_combat_preview import TARGETS, WEAPONS, _estimate, latest_party
+from .jp_combat_preview import TARGETS, WEAPONS, _estimate, latest_party, target_info
 from .sword_db import find_game_sword
 
-# 同伤时偏向兵力多的刀装。参照目标的生存来自同组实战。
+# 同伤时偏向兵力多的刀装。
 ITEMS = (3, 27, 30)
 ALLOWED = {"短刀": ITEMS, "脇差": (3, 27), "胁差": (3, 27), "打刀": (3,)}
-HP_BY_DEFENSE = {13: 18, 22: 25, 30: 34, 42: 42}
 
 
 def free_stock(payload):
@@ -38,7 +37,7 @@ def _name(item):
     return WEAPONS[item] + "·" + ("中", "上", "特上")[(item - 1) % 3]
 
 
-def _options(row, stock, level, defense, formation, opposing):
+def _options(row, stock, enemy, formation, opposing):
     """重算整振的打击。所有可用远战格共享面板，每件各算一发。"""
     sid = row.get("sword_id")
     found = find_game_sword(sid) if type(sid) is int else None
@@ -60,7 +59,7 @@ def _options(row, stock, level, defense, formation, opposing):
         cost = tuple(sum(new == n for _, _, new in changes) for n in ITEMS)
         if any(c > s for c, s in zip(cost, stock)):
             continue
-        result = _estimate(dict(row, gear=[n for n in trial if n]), level, defense,
+        result = _estimate(dict(row, gear=[n for n in trial if n]), enemy["level"], enemy["defense"],
                            opposing, (formation,))
         shots = len(result["shots"])
         if shots and not result["estimates"]:
@@ -68,7 +67,7 @@ def _options(row, stock, level, defense, formation, opposing):
                 return []  # 无法估算现装时，不将它当成零伤害。
             continue
         band = result["estimates"][0]["normal"] if shots else (0, 0)
-        total = tuple(shots * min(x, HP_BY_DEFENSE[defense]) for x in band)
+        total = tuple(shots * min(x, enemy["hp"]) for x in band)
         if not changes:
             baseline = total
         elif total <= baseline:
@@ -82,8 +81,9 @@ def _options(row, stock, level, defense, formation, opposing):
 def plan(store, team, target, formation, opposing):
     ts, teams = latest_party(store)
     rows, stock = teams.get(str(team)), teams.get("free_ranged")
-    result = dict(observed_at=ts, team=team, target=TARGETS[target],
-                  target_hp=HP_BY_DEFENSE[TARGETS[target][1]], formation=formation,
+    enemy = target_info(target)
+    result = dict(observed_at=ts, team=team, target=TARGETS[target], enemy=enemy,
+                  target_hp=enemy["hp"], formation=formation,
                   opposing=opposing, members=[])
     if not rows or stock is None:
         return dict(result, reason="缺少同次结成的队伍和库存")
@@ -91,7 +91,7 @@ def plan(store, team, target, formation, opposing):
     states = {tuple(stock): ((0, 0, 0), [])}
     skipped = []
     for row in rows:
-        options = _options(row, stock, *TARGETS[target], formation, opposing)
+        options = _options(row, stock, enemy, formation, opposing)
         if not options:
             skipped.append(row["position"])
             continue

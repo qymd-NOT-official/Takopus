@@ -30,7 +30,7 @@ function toggle(event: Event) {
       <label>我方 <select v-model="team" @change="load"><option v-for="n in 5" :key="n" :value="n">部队{{ n }}</option></select></label>
       <template v-if="data">
         <label>无甲敌刀 <select v-model="target" @change="load">
-          <option v-for="([lv, guard], i) in data.targets" :key="i" :value="i">{{ lv }} 级 · 统率约 {{ guard }}</option>
+          <option v-for="([lv, guard], i) in data.targets" :key="i" :value="i">{{ data.enemies?.[i]?.name }} {{ lv }} 级 · 统率 {{ guard }}</option>
         </select></label>
         <label>敌阵 <select v-model="opposing" @change="load">
           <option v-for="f in data.formations" :key="f">{{ f }}</option>
