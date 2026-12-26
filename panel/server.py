@@ -4469,6 +4469,15 @@ async def api_training_history(serial_id: int, server: str = ""):
 # 后面工人加新数据路由（锻刀串链/履历包等）请紧挨本区块往下续，别散落。
 # ─────────────────────────────────────────────────────────────────────
 
+@app.get("/api/data/enemy-archive")
+async def api_enemy_archive(days: int = 0, server: str = "cn"):
+    from touken.enemy_archive import build_enemy_archive
+    server = server.strip().lower() or "cn"
+    if server not in ("cn", "jp") or days < 0:
+        raise HTTPException(status_code=400, detail="请选择国服或日服，天数不能为负")
+    return build_enemy_archive(_telemetry_store_for(server), server=server, days=days)
+
+
 @app.get("/api/data/drop-stats")
 async def api_drop_stats(days: int = 30, server: str = ""):
     """掉落统计：手动 battle.completed + 面板逐圈记录（剔除 not_observed
