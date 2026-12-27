@@ -111,3 +111,22 @@ def test_single_slot_trials_only_use_free_compatible_stock():
     assert swap["ranged_delta"] == 1
     assert "未计远战伤害" in comparison_note(data)
     assert (swords, stock) == before
+
+
+def test_opening_caps_damage_and_prefers_member_needing_honor():
+    from touken.combat_equipment import compare_slots, comparison_note
+    rows = [sword(equip_serial_id1=0, equip_serial_id2=0, fatigue=55),
+            sword(equip_serial_id1=0, equip_serial_id2=0, fatigue=56)]
+    stock = [dict(serial_id=str(i), equip_id=i) for i in (27, 3)]
+    group = lineup(100, 3)
+    group["members"][0]["equipment"] = [dict(capacity=7), dict(capacity=9)]
+    nodes = [dict(battles=3, lineups=[group])]
+    data = forecast(rows, {}, nodes, "ordinary")
+    compare_slots(data, rows, dict(enumerate(rows)), stock, nodes, "ordinary", opening=True)
+    for m in data["members"]:
+        for trial in m["alternatives"]:
+            shot = trial["opening"]
+            assert shot["low"] == shot["high"] == 16
+            assert shot["cleared"] == shot["targets"] == 3
+    note = comparison_note(data)
+    assert "投石兵" in note and "气力 56" in note and "3/3" in note

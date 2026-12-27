@@ -7,7 +7,7 @@ WEAPONS = ("bow", "gun", "stone")
 _GEAR = {"bow": {25, 26, 27}, "gun": {28, 29, 30, 130}, "stone": {1, 2, 3}}
 
 
-def _candidate(rule, shooter, target, ours):
+def candidate_band(rule, shooter, target, ours):
     """日服普通昼战假设只用来对照，不用于出阵或推断会心。"""
     if not shooter or rule != "ordinary":
         return None
@@ -42,7 +42,7 @@ def _side(battle, opening, side, other, rule):
                                        and (shooter.get(f"init_soldier{i}") or 0) > 0
                                        for i in range(1, 5)):
                     shooter = None
-                band = _candidate(rule, shooter, target, side == "player")
+                band = candidate_band(rule, shooter, target, side == "player")
                 if band:
                     counts["attributed_groups"] += 1
                     if any(hit.get(k, 0) > band[1] for k in left):

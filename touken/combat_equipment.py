@@ -1,7 +1,8 @@
 """独立比较换一格刀装的收益，不分配库存，不改队伍。"""
 from .battlefield import Battlefield
 from .client_equipment import EQUIPMENT_NAMES, troop_capacity
-from .combat_forecast import BONUS, forecast, member
+from .combat_forecast import BONUS, forecast, member, panel
+from .ranged_review import candidate_band
 from .lineup_gear import _assets
 from .sword_db import find_game_sword
 
@@ -22,7 +23,37 @@ TROOPS = {
 }
 
 
-def compare_slots(data, rows, swords, stock, nodes, rule):
+def _opening(unit, shots, nodes):
+    """5-4 普通昼战假设。每发独立对照满装目标，单格伤害封顶，不模拟集火。"""
+    total = covered = lower = upper = 0
+    for node in nodes:
+        for lineup in node["lineups"]:
+            own = panel(unit, "ordinary", lineup.get("player_formation"), lineup["formation_id"])
+            if not own:
+                continue
+            for foe in lineup["members"]:
+                if not foe.get("equipment") or not foe.get("level"):
+                    continue
+                slots = [slot.get("capacity") for slot in foe["equipment"]]
+                if not all(slots):
+                    continue
+                enemy = dict(foe["observed_stats"], level=foe["level"])
+                n = lineup["battles"]
+                total += n
+                if shots:
+                    band = candidate_band("ordinary", own, enemy, True)
+                    if not band:
+                        return None
+                    lo, hi = band
+                    covered += n * (lo >= max(slots))
+                    lower += n * sum(min(lo, cap) for cap in slots)
+                    upper += n * sum(min(hi, cap) for cap in slots)
+    if total:
+        return dict(shots=shots, targets=total, cleared=covered, total_low=lower,
+                    low=round(lower / total, 1), high=round(upper / total, 1))
+
+
+def compare_slots(data, rows, swords, stock, nodes, rule, *, opening=False):
     """每个备选都从原装备出发，同款的重复格只算一次。"""
     _, free = _assets(swords, stock)
     equipment = {str(item["serial_id"]): int(item["equip_id"]) for item in stock
@@ -34,6 +65,11 @@ def compare_slots(data, rows, swords, stock, nodes, rule):
         if not unit:
             continue
         _, info, form = find_game_sword(unit["sword_id"])
+        if opening and rule == "ordinary" and unit["type"] in ("短刀", "胁差", "打刀"):
+            baseline["fatigue"] = unit["fatigue"]
+            shots = sum(equipment.get(str(row.get(f"equip_serial_id{i}"))) in (3, 27, 30, 130)
+                        for i in range(1, 4))
+            baseline["opening"] = _opening(unit, shots, nodes)
         seen = set()
         changes = baseline["alternatives"] = []
         for pos in range(1, troop_capacity(info, form) + 1):
@@ -59,22 +95,33 @@ def compare_slots(data, rows, swords, stock, nodes, rule):
                                     faster=after["faster"], clears_slot=after.get("clears_slot"),
                                     take_troop=after["take_troop"], deal_troop=after["deal_troop"],
                                     take_body=after["take_body"], deal_body=after["deal_body"]))
+                if baseline.get("opening"):
+                    trial_unit = member({**row, key: "trial"}, {**equipment, "trial": number})
+                    changes[-1]["opening"] = _opening(trial_unit, shots + changes[-1]["ranged_delta"], nodes)
 
 
 def comparison_note(result):
-    """只选一个可理解的取舍。尚未估算远战伤害，不把白刃数值当作总收益。"""
+    """先比较白刃破装与先手，再按同一组满装目标比较远战。"""
     options = []
     for m in result["members"]:
         for alt in m.get("alternatives", ()):
             speed = alt["faster"] - m["faster"]
             breach = (alt["clears_slot"] or 0) - m.get("clears_slot", 0)
             ranged = alt["ranged_delta"]
-            if speed >= 0 and breach >= 0 and max(speed, breach, ranged) > 0:
-                options.append(((breach, speed, ranged, alt["stats_delta"][0],
+            old, new = m.get("opening"), alt.get("opening")
+            gain = need = capacity = 0
+            if old and new and old["targets"] == new["targets"]:
+                gain = new["total_low"] * new["shots"] - old["total_low"] * old["shots"]
+                if gain > 0:
+                    # 同等收益时，先照顾 A 胜后气力较低者。队长已有胜利回复。
+                    need = max(0, 100 - m["fatigue"] - (3 if m["position"] == 1 else 0))
+                    capacity = alt["capacity_delta"]
+            if speed >= 0 and breach >= 0 and max(speed, breach, ranged, gain) > 0:
+                options.append(((breach, speed, ranged, gain, need, capacity, alt["stats_delta"][0],
                                  -m.get("clears_slot", 0), alt["capacity_delta"]), m, alt))
     if not options:
         return None
-    _, m, alt = max(options, key=lambda item: item[0])
+    score, m, alt = max(options, key=lambda item: item[0])
     facts = []
     if alt["faster"] != m["faster"]:
         facts.append(f"机动领先 {m['faster']}→{alt['faster']} 场")
@@ -87,7 +134,14 @@ def comparison_note(result):
             facts.append(f"{label} {change:+d}")
     if alt["capacity_delta"]:
         facts.append(f"这格兵力 {alt['capacity_delta']:+d}")
-    if alt["ranged_delta"]:
+    old, new = m.get("opening"), alt.get("opening")
+    if old and new and new["shots"] and old["targets"] == new["targets"]:
+        facts.append(f"远战 {old['shots']}→{new['shots']} 件")
+        if any(other[:4] == score[:4] and other[4] < score[4] for other, _, _ in options):
+            facts.append(f"同收益下优先让气力 {m['fatigue']} 的{m['name']}争誉")
+        facts.append(f"按日服平击假设，命中满装敌刀时单发可打空全部刀装 "
+                     f"{new['cleared']}/{new['targets']} 振次（按下限，未计集火）")
+    elif alt["ranged_delta"]:
         facts.append(f"远战刀装 {alt['ranged_delta']:+d} 件，未计远战伤害")
     return (f"仅试算 · {m['name']} 第{alt['slot']}格 {alt['before']}→{alt['after']}，"
             + "，".join(facts) + "。")

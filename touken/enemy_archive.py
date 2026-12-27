@@ -141,6 +141,10 @@ def _record(store, observations, *, server):
                 location = {**before, **{k: v for k, v in location.items() if v is not None}}
             data = dict(previous, server=server, party=party, location=location)
             if server == "cn" and body and isinstance(body.get("player"), dict):
+                if "honor" not in previous:
+                    from .honor_review import review_honor
+                    if honor := review_honor(body):
+                        data["honor"] = honor
                 formation = _number(body["player"].get("formation_id"))
                 if formation:
                     data.setdefault("player_formation", formation)

@@ -12,7 +12,7 @@ from .lineup_equipment import archived_equipment
 
 def preview(params, *, store=None):
     chapter, field = params["chapter"], params["map_no"]
-    if (chapter, field) not in ((1, 1), (8, 2)):
+    if (chapter, field) not in ((1, 1), (5, 4), (8, 2)):
         return None
     state = game_sword_archive.read_archive(store) or {}
     team = ((state.get("formation") or {}).get("teams") or {}).get(str(params["team_no"])) or {}
@@ -33,7 +33,7 @@ def preview(params, *, store=None):
     rule = "8-2" if chapter == 8 else "ordinary"
     data = forecast(rows, equipment, nodes, rule)
     if stock:
-        compare_slots(data, rows, state["swords"], stock, nodes, rule)
+        compare_slots(data, rows, state["swords"], stock, nodes, rule, opening=(chapter, field) == (5, 4))
     data.update(chapter=chapter, field=field, observed_at=state.get("updated_at"))
     return data
 

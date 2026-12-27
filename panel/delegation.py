@@ -32,6 +32,7 @@ def current_event():
 
 
 def build(options, *, approved=None, completed_expedition=None):
+    from .honor_advice import advice as honor_advice
     from .server import _bool, _i, _load_panel_settings, _resolve_team
     if not isinstance(options, dict):
         raise ValueError("请重新选择委托")
@@ -228,6 +229,8 @@ def build(options, *, approved=None, completed_expedition=None):
             gear = recent_troops(state.get("complete_at", 0))
             floor_advice = osaka_floor_advice(state, params, gear)
             details["event"].extend(flower_advice(params, state=state, gear=gear))
+            if honor := honor_advice(params, state=state, osaka=True):
+                details["event"].append(honor)
             pinned = options.get("trainIds") if "training" in goals else []
             details["event"].extend(relief_notes(
                 state, params,
@@ -292,6 +295,8 @@ def build(options, *, approved=None, completed_expedition=None):
                 matchup = describe(params)
                 if matchup:
                     details["training"].append(matchup)
+                if honor := honor_advice(params):
+                    details["training"].append(honor)
                 from touken.sortie_experience import preview
                 measured = preview(params, _bool(params.get("retreat_before_boss")))
                 if measured:
