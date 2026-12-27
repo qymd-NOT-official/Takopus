@@ -227,7 +227,7 @@ class DailyWorkflowTests(unittest.TestCase):
 
     def test_template_uses_saved_forge_values_without_leaking_them_into_sortie(self):
         saved = {"params": {"daily": {
-            "steps": ["锻刀", "出阵"], "forge_times": 7,
+            "steps": ["锻刀", "出阵"], "forge_times": 7, "prefer_event_recipe": True,
             "recipe_charcoal": 333, "recipe_steel": 444,
             "recipe_coolant": 555, "recipe_whetstone": 666,
             "sortie_mode": "sortie", "chapter": 2, "map_no": 3,
@@ -238,7 +238,7 @@ class DailyWorkflowTests(unittest.TestCase):
         sortie = next(n for n in template["nodes"]
                       if n["type"] == "daily_sortie")
         self.assertEqual(forge["params"], {
-            "times": 7, "recipe_charcoal": 333, "recipe_steel": 444,
+            "times": 7, "prefer_event_recipe": True, "recipe_charcoal": 333, "recipe_steel": 444,
             "recipe_coolant": 555, "recipe_whetstone": 666,
         })
         self.assertEqual(sortie["params"], {

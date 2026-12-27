@@ -140,7 +140,7 @@ class SmithMixin:
 
     def forge_stream(self, times: int = 3, watch: list | None = None,
                      recipe: list | None = None, *, ten=False, capacity_action="stop",
-                     event_recipe=False):
+                     event_recipe=False, prefer_event_recipe=False):
         """
         流式锻刀：收完成的炉，给空闲炉点火，一天锻 times 次
 
@@ -153,7 +153,7 @@ class SmithMixin:
         Yields:
             str: 执行状态消息
         """
-        recipe = self._forge_recipe(recipe)
+        fallback = self._forge_recipe(recipe)
         watch_secs = {s for s in (_dur_to_sec(w) for w in (watch or [])) if s}
         if watch_secs:
             yield f"[锻刀] 🎯 盯梢目标时长：{'、'.join(watch or [])}"
@@ -227,7 +227,10 @@ class SmithMixin:
                         yield "[锻刀] ✗ 未确认有 9 张委托符，停止十连"
                         fail_status = "✗ 未确认有 9 张委托符，停止十连"
                         break
-                if self._start_forge(cy, recipe, ten=ten, event_recipe=event_recipe):
+                # 限锻会把读到的实际消耗写回本炉，不能覆盖下一炉的日常配方。
+                recipe = fallback.copy()
+                if self._start_forge(cy, recipe, ten=ten, event_recipe=event_recipe,
+                                     prefer_event_recipe=prefer_event_recipe):
                     forged += 1
                     slot_no = _SLOT_CY.index(cy) + 1
                     countdown = self._read_countdown(cy)
@@ -251,6 +254,8 @@ class SmithMixin:
                             self._emit_tenren_costs(started_id, recipe, speedup=False)
                         else:
                             self._emit_forge_costs(started_id, recipe)
+                    if prefer_event_recipe:
+                        yield "[锻刀] 本炉实际配方：" + "/".join(map(str, recipe))
                     if hit:
                         yield f"[锻刀] 🎉🎉🎉 喜报！这炉倒计时 {hit}，目标时长命中！快去看！"
                         try:
@@ -346,7 +351,8 @@ class SmithMixin:
                 "serial_id": hit["serial_id"],
                 "is_first_get_sword": hit["is_first_get_sword"]}
 
-    def _start_forge(self, cy: int, recipe: list | None = None, *, ten=False, event_recipe=False) -> bool:
+    def _start_forge(self, cy: int, recipe: list | None = None, *, ten=False, event_recipe=False,
+                     prefer_event_recipe=False) -> bool:
         """给空闲炉点火：进配比界面 → 设配方 → 点锻刀 → 等回到状况界面"""
         self.device.click(Point(self._TENREN_ROW_BTN_X if ten else 850, cy))
         time.sleep(2.5)
@@ -356,12 +362,11 @@ class SmithMixin:
         if bool(self.device.ocr("节省", roi_4to4(1140, 200, 1278, 280))) != ten:
             return False
         # 点火前把配比设成配置配方；游戏会记住上次值，一致时自动跳过
-        if not self._prepare_forge(recipe, event_recipe, False, 10 if ten else 1):
+        if not self._prepare_forge(recipe, event_recipe, False, 10 if ten else 1,
+                                   prefer_event_recipe=prefer_event_recipe):
             return False
         from ..game_state import begin_operation, confirm_operation
         boundary = begin_operation(self.device)
-        if event_recipe and not self._event_confirmed():
-            return False
         boundary.update(forge_slot=_SLOT_CY.index(cy) + 1,
                         forge_recipe=self._forge_recipe(recipe))
         self.device.click(Point(*self._TENREN_FIRE) if ten else Point(1146, 608))
@@ -495,8 +500,13 @@ class SmithMixin:
             return False
         return True
 
-    def _prepare_forge(self, recipe, event_recipe, speedup, size):
+    def _prepare_forge(self, recipe, event_recipe, speedup, size, *, prefer_event_recipe=False):
         control = self._event_recipe_control()
+        if prefer_event_recipe and not event_recipe and not speedup and size == 1:
+            # 只有两次都没看到入口才按日常配方走。看到入口却认不准时仍停。
+            if control is None:
+                control = self._event_recipe_control()
+            event_recipe = control is not None
         if control is False or (event_recipe and not control):
             return False
         if control and control[1] != event_recipe:
@@ -524,6 +534,9 @@ class SmithMixin:
                     first = values
                 elif values != first:
                     return False
+            # 加速锻在核对符数和刀位之后另做最后确认。
+            if not speedup and not self._event_confirmed():
+                return False
             recipe[:] = values
         return True
 

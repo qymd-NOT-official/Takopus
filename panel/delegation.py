@@ -101,6 +101,11 @@ def build(options, *, approved=None, completed_expedition=None):
         if kind == "forge":
             target = daily_chores.forge_target(params)
             label += f" · 今日目标 {target} 振" if target else " · 请检查次数"
+            if params.get("event_recipe"):
+                label += " · 只用限锻配方"
+            elif (params.get("prefer_event_recipe") is True and not params.get("single_speedup")
+                  and params.get("forge_limited") != "true"):
+                label += " · 有限锻时用活动公式，否则用日常配方"
         details["daily"].append(label)
     if daily_yosari:
         y = next((n["params"] for n in nodes if n["type"] == "yosari"), None)

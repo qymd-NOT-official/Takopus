@@ -4,6 +4,11 @@ import copy
 from touken.flows.report_judge import Verdict, _repair_report_status
 
 RECIPE_KEYS = ("recipe_charcoal", "recipe_steel", "recipe_coolant", "recipe_whetstone")
+PREFER_EVENT_RECIPE = {
+    "key": "prefer_event_recipe", "type": "toggle", "default": False,
+    "label": "有活动时优先用限锻公式",
+    "help": "有「限定锻刀公式」时按游戏用量单锻，可能比平时多耗材料。没有时用下方配方，炉数不变。",
+}
 
 DAILY_SORTIE_KEYS = {
     "sortie_mode", "team_no", "raid_rounds", "raid_auto_refill",
@@ -61,6 +66,8 @@ def make_template(settings, config, daily_steps):
                 "times": daily.get(
                     "forge_times", config.get("daily", {}).get("forge_times", 3)),
             }
+            if daily.get("prefer_event_recipe") is True:
+                params["prefer_event_recipe"] = True
             recipe = config.get("forge", {}).get("recipe") or []
             for index, key in enumerate(RECIPE_KEYS):
                 if key in daily:
@@ -125,7 +132,8 @@ def install_daily_template(workflow, scripts, *, _load_settings, config, daily_s
 
     def daily_forge(agent, params, config_path):
         if (params.get("watch") or params.get("forge_limited") == "true"
-                or params.get("single_speedup") or params.get("event_recipe") or params.get("capacity_action")):
+                or params.get("single_speedup") or params.get("event_recipe")
+                or params.get("prefer_event_recipe") or params.get("capacity_action")):
             return (yield from workflow.NODE_REGISTRY["forge"]["run"](  # Verdict 接力
                 agent, params, config_path))
         return (yield from agent.forge_stream(  # Verdict 接力

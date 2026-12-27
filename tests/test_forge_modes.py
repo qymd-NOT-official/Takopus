@@ -158,8 +158,8 @@ def test_event_missing_never_spends_or_clears(size, fast):
 
 
 @pytest.mark.parametrize("checked", [True, False])
-@pytest.mark.parametrize("label", ["限定锻刀公式", "使用限锻配方"])
-def test_event_checkbox_and_recipe_readback(checked, label):
+@pytest.mark.parametrize("label,prefer", [("限定锻刀公式", True), ("使用限锻配方", False)])
+def test_event_checkbox_and_recipe_readback(checked, label, prefer):
     import cv2
     import numpy as np
     from touken.device_adapter import Point
@@ -180,10 +180,53 @@ def test_event_checkbox_and_recipe_readback(checked, label):
     host._ensure_speedup = Mock(return_value=True)
     host._apply_recipe = Mock()
     recipe = [700]*4
-    assert host._prepare_forge(recipe, True, False, 1)
+    assert host._prepare_forge(recipe, not prefer, False, 1, prefer_event_recipe=prefer)
     assert recipe == [850]*4
     assert host.device.click.call_count == int(not checked)
     host._apply_recipe.assert_not_called()
+
+
+def test_daily_prefers_event_preserving_single_count_and_fallback():
+    agent = Mock()
+    agent.forge_stream.return_value = []
+    params = dict(times=2, prefer_event_recipe=True, recipe_charcoal=50,
+                  recipe_steel=60, recipe_coolant=70, recipe_whetstone=80)
+    list(workflow.NODE_REGISTRY["forge"]["daily_run"](agent, params, ""))
+    args = agent.forge_stream.call_args.kwargs
+    assert args["prefer_event_recipe"] and not args["event_recipe"]
+    assert args["recipe"] == [50, 60, 70, 80] and args["times"] == 2 and not args["ten"]
+    agent.limited_forge_stream.assert_not_called()
+
+
+@pytest.mark.parametrize("control", [None, False])
+def test_prefer_only_falls_back_when_absent(control):
+    host = SmithMixin()
+    host._event_recipe_control = Mock(return_value=control)
+    host._apply_recipe = Mock(return_value=True)
+    host._ensure_speedup = Mock(return_value=True)
+    recipe = [50] * 4
+    assert host._prepare_forge(recipe, False, False, 1, prefer_event_recipe=True) is (control is None)
+    if control is None:
+        host._apply_recipe.assert_called_once_with(recipe)
+    else:
+        host._apply_recipe.assert_not_called()
+
+
+def test_daily_event_recipe_does_not_leak_to_next_furnace():
+    host = _ForgeHost()
+    host.completed = []
+    host.record_event = Mock(return_value=1)
+    host.record_resource_change = Mock()
+    def start(cy, recipe, **kwargs):
+        assert kwargs["prefer_event_recipe"] and recipe == [50] * 4
+        if host.ignited == 0:
+            recipe[:] = [850] * 4
+        host.ignited += 1
+        return True
+    host._start_forge = start
+    list(host.forge_stream(times=2, recipe=[50] * 4, prefer_event_recipe=True))
+    assert [c.kwargs["charcoal"] for c in host.record_event.call_args_list
+            if c.args[0] == "forge.started"] == [850, 50]
 
 
 @pytest.mark.parametrize("last", ["zlolo", "700", "50"])

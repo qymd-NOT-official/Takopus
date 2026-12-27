@@ -91,7 +91,7 @@ def _daily_host(monkeypatch, events):
             self.device = object()
             self.calls = []
 
-        def forge_stream(self, times=None, recipe=None):
+        def forge_stream(self, times=None, recipe=None, prefer_event_recipe=False):
             self.calls.append(("forge", times))
             yield "[锻刀] 点火"
             from touken.flows.report_judge import Verdict

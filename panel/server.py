@@ -36,7 +36,7 @@ from .flow_lab import create_flow_lab_router
 from .event_briefing_api import create_event_briefing_router
 from .event_news import TTL as EVENTS_CACHE_TTL
 from .script_runner import _SCRIPTS, get_runner, list_scripts, register_script, script_server, ScriptRunner
-from .daily_workflow import install_daily_template, recipe_fields, recipe_from_params
+from .daily_workflow import PREFER_EVENT_RECIPE, install_daily_template, recipe_fields, recipe_from_params
 from touken.diagnostics import (
     build_diagnostic_bundle, create_diagnostic_bundle, reveal_file_in_explorer,
 )
@@ -616,7 +616,8 @@ def _build_daily(agent, config_path, params):
         practice_override=practice_plan or None,
         expedition_override=expedition_plan,
         forge_times=_i(params, "forge_times", None),
-        forge_recipe=recipe_from_params(params))
+        forge_recipe=recipe_from_params(params),
+        prefer_event_recipe=params.get("prefer_event_recipe") is True)
 
 
 def _build_daily_standalone(config_path, params):
@@ -894,7 +895,7 @@ def _build_forge(agent, config_path, params):
     if not str(amount).isdecimal() or len(str(amount)) > 3 or not 1 <= int(amount) <= (20 if ten else 200):
         yield "[锻刀] ✗ 请检查十连组数（1～20）或单锻炉数（1～200）"
         return Verdict(False, "✗ 请检查十连组数（1～20）或单锻炉数（1～200）")
-    if type(params.get("event_recipe", False)) is not bool:
+    if any(type(params.get(key, False)) is not bool for key in ("event_recipe", "prefer_event_recipe")):
         yield "[锻刀] ✗ 配方模式不明确，未点火"
         return Verdict(False, "✗ 配方模式不明确，未点火")
     speedup = params.get("ten_speedup" if ten else "single_speedup", False)
@@ -913,6 +914,7 @@ def _build_forge(agent, config_path, params):
     return (yield from agent.forge_stream(
         times=int(amount), watch=watch, recipe=None if params.get("event_recipe") else recipe_from_params(params),
         event_recipe=params.get("event_recipe", False),
+        prefer_event_recipe=not ten and not params.get("event_recipe") and params.get("prefer_event_recipe", False),
         capacity_action=params.get("capacity_action", "stop"), ten=ten))
 
 
@@ -1165,6 +1167,7 @@ register_script("daily", "一键日课", "",
                         {"key": "forge_times", "type": "number", "label": "锻刀次数",
                          "default": 3, "min": 1, "max": 200,
                          "help": "日课点火的目标炉数。只使用空闲炉、不消耗加速符；炉位不够时实际次数会少于设定值。上限与锻刀积木一致。"},
+                        PREFER_EVENT_RECIPE.copy(),
                         *recipe_fields(),
                         {"key": "sortie_mode", "type": "select", "label": "出阵安排",
                          "options": [["none", "不出阵"],
@@ -1549,9 +1552,13 @@ register_script("forge", "锻刀", "单锻和十连分别记住数量及加速�
                         {"key": "ten_speedup", "type": "toggle", "label": "十连使用加速符",
                          "default": False, "help": "每组消耗 10 张加速符。",
                          "visibleWhen": {"key": "forge_limited", "is": "true"}},
-                        {"key": "event_recipe", "type": "toggle", "label": "使用限锻配方",
+                        {"key": "event_recipe", "type": "toggle", "label": "只用限锻配方",
                          "default": False,
                          "help": "仅限活动期间。由游戏设置配方，未确认勾选或资源用量时停止。"},
+                        {**PREFER_EVENT_RECIPE, "visibleWhen": {"all": [
+                            {"key": "event_recipe", "not": True},
+                            {"key": "forge_limited", "is": "false"},
+                            {"key": "single_speedup", "not": True}]}},
                         *[{**field, "visibleWhen": {"key": "event_recipe", "not": True}}
                           for field in recipe_fields()],
                         {"key": "watch", "type": "duration-list",

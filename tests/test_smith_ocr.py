@@ -221,7 +221,7 @@ class _ForgeHost(SmithMixin):
         self.freed = True
         return True
 
-    def _start_forge(self, cy, recipe=None, *, ten=False, event_recipe=False):
+    def _start_forge(self, cy, recipe=None, *, ten=False, event_recipe=False, prefer_event_recipe=False):
 
         self.ignited += 1
         return True
@@ -770,7 +770,7 @@ class PanelLimitedFieldTests(unittest.TestCase):
         calls.clear()
         list(server._build_forge(_Agent(), None, {"times": "3"}))
         self.assertEqual(calls, [{"normal": {"times": 3, "watch": [], "capacity_action": "stop", "ten": False, "event_recipe": False,
-                                             "recipe": None}}])
+                                             "prefer_event_recipe": False, "recipe": None}}])
 
 
 # ========== Verdict 自报（成绩单治本：认自报不认话术）==========
@@ -923,7 +923,7 @@ class _ForgeVerdictHost(SmithMixin):
     def _read_sidebar_counts(self):
         return self.counts
 
-    def _start_forge(self, cy, recipe=None, *, ten=False, event_recipe=False):
+    def _start_forge(self, cy, recipe=None, *, ten=False, event_recipe=False, prefer_event_recipe=False):
         return self.ignite
 
     def _read_countdown(self, cy):

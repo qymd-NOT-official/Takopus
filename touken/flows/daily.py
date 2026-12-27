@@ -59,7 +59,7 @@ class DailyMixin:
     def daily_stream(self, logout: bool = False, only=None, after: str = None,
                      sortie_override: dict = None, practice_override: dict = None,
                      expedition_override: list = None, forge_times: int = None,
-                     forge_recipe: list = None):
+                     forge_recipe: list = None, prefer_event_recipe: bool = False):
         """
         流式一键日课
 
@@ -150,7 +150,7 @@ class DailyMixin:
                 fallback_redispatch=plan.get("expedition_redispatch", "same"))),
             ("内番", lambda: self.naihanka_stream()),
             ("锻刀", lambda: self._daily_forge_step(
-                times=plan.get("forge_times", 3), recipe=forge_recipe)),
+                times=plan.get("forge_times", 3), recipe=forge_recipe, prefer_event_recipe=prefer_event_recipe)),
             ("刀解", lambda: self._dismantle_step()),
             ("合成", lambda: self._daily_synthesize_step()),
             ("手入", lambda: self._daily_repair_step()),
@@ -409,7 +409,7 @@ class DailyMixin:
             return Verdict(True, "✓ 今日已合成过，跳过")
         return (yield from self.synthesize_stream())
 
-    def _daily_forge_step(self, times, recipe):
+    def _daily_forge_step(self, times, recipe, prefer_event_recipe=False):
         """日课的锻刀步：玩家手动点过火的次数从本次计划里扣掉——
         游戏内日课按点火次数计，玩家锻过的部分不重复烧资源。
         加速完成与收旧炉不算点火；读不到记录按计划全锻。"""
@@ -423,7 +423,7 @@ class DailyMixin:
         elif done:
             yield f"[日课] 今天已锻刀 {done} 次（含你自己动手的），只补 {times - done} 次"
             times = times - done
-        return (yield from self.forge_stream(times=times, recipe=recipe))
+        return (yield from self.forge_stream(times=times, recipe=recipe, prefer_event_recipe=prefer_event_recipe))
 
     def _daily_repair_step(self):
         """日课的手入步：出阵打完的伤刀当天顺手修一遍。
