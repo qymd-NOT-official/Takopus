@@ -164,4 +164,5 @@ def formation_moves(events, now, team, slots, allow, reserved):
                 or target["level"] is None or target["tou_level"] is None
                 or not identity_unique(events, serial, now - 300)):
             raise Conflict(f"第{team}部队{key}号位身份不明确，请先在游戏里放好这一振")
-    return current, plan_moves(current, team, desired, ready, allow=allow, reserved=reserved)
+    return current, plan_moves(current, team, desired, ready, allow=allow, reserved=reserved,
+                               direct_swap=True)

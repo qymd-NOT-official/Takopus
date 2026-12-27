@@ -206,7 +206,7 @@ class HanafudaMixin:
                 if tama_before >= goal["target"]:
                     yield f"[花札] 已有 {tama_before:,} 玉，达到本期目标，不再出阵"
                     return Verdict(True, "✓ 本期玉数已达标")
-            refill_state = {"goal": goal}
+            refill_state = {"goal": goal, "hanafuda": True}
             self._hanafuda_points_after = time.time()
             yield f"[花札] 🎴 第 {runs_done + 1} 圈开场（难度·{label}）"
 
@@ -215,11 +215,19 @@ class HanafudaMixin:
                 team_record_saved, auto_refill=auto_refill and (not goal or remaining > 0),
                 rotate_captain=rotate_captain,
                 rotate_captain_margin=rotate_captain_margin,
-                **({"refill_state": refill_state} if goal else {}))
+                refill_state=refill_state)
             if goal and refill_state.get("used"):
                 remaining -= 1
                 yield f"[花札] 已补一张，本次还可补 {remaining} 张"
             if not entered:
+                if refill_state.get("exhausted"):
+                    yield "[花札] 通行令牌已用完，返回本丸"
+                    yield from self.navigate_to_stream("本丸")
+                    if self.current_location != "本丸":
+                        return Verdict(False, "✗ 令牌用完后未能回到本丸")
+                    status = f"令牌已用完，跑了 {runs_done}/{max_runs} 圈，合计带回 {total_tama} 个玉"
+                    yield f"[花札] 收工，{status}"
+                    return Verdict(True, "⏭ " + status)
                 yield "[花札] 没能进图，安全收工"
                 abort_status = "✗ 没能进图，安全收工"
                 break

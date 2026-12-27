@@ -1106,11 +1106,24 @@ class FormationEditorMixin:
                 yield f"[预设编队] ✗ {exc}，预设没应用完"
                 return False
             by_serial = {row["observation_id"][6:]: key for key, row in slots.items()}
-            already = len(slots) - sum(m.dest[0] == team_no for m in moves)
+            already = sum(current.get((team_no, int(key))) == row["observation_id"][6:]
+                          for key, row in slots.items())
             steps = [(m.dest[0], m.dest[1], by_serial[m.serial], m) for m in moves]
         else:
             steps = [(team_no, _slot_no(k), k, None) for k in sorted(slots, key=_slot_no)]
         for dest, slot_no, slot_key, move in steps:
+            if move and move.swap:
+                source = move.source[1]
+                yield f"[预设编队] 第{dest}部队内互换 {source}、{slot_no} 号位"
+                try:
+                    current = yield from self._swap_preset_slots(move, current)
+                except Conflict as exc:
+                    yield f"[预设编队] ✗ {exc}，预设没应用完"
+                    return False
+                changed += 1
+                if int(by_serial[current[move.source]]) == source:
+                    changed += 1
+                continue
             # 选择列表没有形态直读通道（行 form 恒 None）：预设槽位里的
             # form_status 是档案结论，放进 match_fields 只会让每行都背上
             # 证据缺口而必判 ambiguous。收窄到列表真正能出示证据的字段；
@@ -1199,6 +1212,31 @@ class FormationEditorMixin:
         return True
 
     # ---- 外壳与切队 ----
+
+    def _swap_preset_slots(self, move, current):
+        from ..formation_plan import Conflict
+        from ..selection_identity import client_events, formation_snapshot
+        from .sakura import drag_team_member
+
+        team, dest = move.dest
+        source = move.source[1]
+        if not (yield from self._select_team_confirmed(team)):
+            raise Conflict("未确认当前部队，未拖动")
+        actual, ready = formation_snapshot(client_events(self.device), time.time())
+        if actual != current or team not in ready:
+            raise Conflict("换位前编队已变化，未拖动")
+        expected = move.after(current)
+        drag_team_member(self.device, _ROW_CY[source - 1], _ROW_CY[dest - 1])
+        for _ in range(3):
+            time.sleep(1)
+            actual, ready = formation_snapshot(client_events(self.device), time.time())
+            if team not in ready:
+                break
+            if actual == expected:
+                return actual
+            if actual != current:
+                break
+        raise Conflict("拖动后未确认两振已互换，不重复拖动")
 
     def _detect_shell(self):
         """认当前编队外壳：标题 OCR 判定，不看主题色。"""

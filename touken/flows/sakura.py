@@ -62,6 +62,12 @@ _FIRST_ROW_Y = (140, 260)                # 首行疲劳 y 合理范围（两页�
 _FATIGUE_TO_ROW_CY = 36                  # 疲劳行 y → 行中心（拖拽/名字定位用）
 
 
+def drag_team_member(device, source_y, dest_y):
+    """两种部队列表共用手势。长距离拖动放慢，避免被判成滚动。"""
+    duration = max(_DRAG_MS, int(abs(source_y - dest_y) * 2.5))
+    device.swipe(_DRAG_X, source_y, _DRAG_X, dest_y, duration)
+
+
 def _parse_fatigue_text(text: str):
     """从一行 OCR 文本里挑疲劳值：配对的两个数里分母是 100 的才是疲劳
     （roi 可能蹭到上面那行"生存 xx/xx"，疲劳上限永远 100）。
@@ -361,12 +367,11 @@ class SakuraMixin:
 
         # adb input swipe 匀速插值：拖远了速度跟着变快，容易被游戏当成
         # 列表滚动吞掉，时长按距离放大
-        duration = max(_DRAG_MS, int((cy_low - cy_top) * 2.5))
         if facts is not None:
             # 换位不会改变疲劳；验收的是当前队长的实例编号，而不是 OCR
             # 复读数字。没有确认时只等待，不凭相同疲劳或旧行号重复拖动。
             expected_serial = facts[low_slot]["serial_id"]
-            self.device.swipe(_DRAG_X, cy_low, _DRAG_X, cy_top, duration)
+            drag_team_member(self.device, cy_low, cy_top)
             for _ in range(3):
                 time.sleep(1.0)
                 updated = self._rotate_team_fatigue(team_no)
@@ -375,6 +380,7 @@ class SakuraMixin:
                     return
             yield "[换队长] ⚠️ 拖动后队长编号未确认，停止后续出阵；不重复拖动，请查看当前队伍"
             return False
+        duration = max(_DRAG_MS, int((cy_low - cy_top) * 2.5))
         after_values = {}
         for attempt in (1, 2):
             self.device.swipe(_DRAG_X, cy_low, _DRAG_X, cy_top,

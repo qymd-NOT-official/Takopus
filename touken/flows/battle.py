@@ -837,6 +837,22 @@ class BattleMixin:
             yield f"{tag} 气力未读清，本圈沿用伤势检查"
         return True
 
+    def _close_hanafuda_ticket_popup(self, popup_button):
+        """花札缺票窗左边是补充。只点标题确认过的右侧关闭。"""
+        title = roi_4to4(460, 180, 830, 270)
+        self.device.screenshot(force=True)
+        if not self.device.ocr("通行令牌不足", title, match_mode="exact"):
+            return False
+        close = self.device.ocr("关闭", roi_4to4(675, 412, 910, 520), match_mode="exact")
+        if not close:
+            return False
+        self.device.click(close)
+        time.sleep(1)
+        if self.device.screenshot(force=True) is None:
+            return False
+        return not (self._match_template_config(popup_button)
+                    or self.device.ocr("通行令牌不足", title, match_mode="exact"))
+
     def _safe_depart_stream(self, cfg: dict, team_no: int, tag: str,
                             repair_threshold: str = "light",
                             auto_equip: bool = False,
@@ -950,6 +966,13 @@ class BattleMixin:
                     if refill_done:
                         yield (f"{tag} 补票后仍弹补票窗，停止点击，"
                                "防止重复消费小判")
+                        return False, team_record_saved
+                    if refill_state and refill_state.get("hanafuda"):
+                        if self._close_hanafuda_ticket_popup(recover_popup):
+                            refill_state["exhausted"] = True
+                            yield f"{tag} 票用完了，不补票，已关闭弹窗，收工"
+                        else:
+                            yield f"{tag} 票用完了，不补票；未确认弹窗已关闭，请查看游戏"
                         return False, team_record_saved
                     close = self._match_template_config(
                         recover.get("close_button", {}))

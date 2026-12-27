@@ -1636,6 +1636,26 @@ class SafeDepartChainTests(unittest.TestCase):
         self.assertEqual(device.clicked, [_RecoverMaa.CLOSE])
         self.assertTrue(any("不补票" in m for m in msgs), msgs)
 
+    def test_flower_ticket_only_closes_verified_popup_once(self):
+        for missing in ("通行令牌不足", "关闭", "卡住", None):
+            device = _RecoverMaa()
+            device.screenshot = lambda **kw: True
+            def read(text, roi, match_mode):
+                self.assertEqual(match_mode, "exact")
+                if text == missing or device.state != "popup":
+                    return None
+                return Point(640, 233) if text == "通行令牌不足" else device.CLOSE
+            device.ocr = read
+            if missing == "卡住":
+                device.click = device.clicked.append
+            state = {"hanafuda": True}
+            host = _SafeDepartHost(device=device)
+            _, result = _drain_chain(host, _RECOVER_CFG, auto_refill=False, refill_state=state)
+            self.assertEqual(result, (False, False))
+            self.assertEqual(device.clicked, [] if missing in ("通行令牌不足", "关闭") else [device.CLOSE])
+            self.assertEqual(bool(state.get("exhausted")), missing is None)
+            self.assertFalse(host.events)
+
     def test_depart_confirm_wins_over_false_refill_match(self):
         device = _RecoverMaa()
         cfg = {

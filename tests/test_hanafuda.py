@@ -650,6 +650,30 @@ def test_verdict_takeover_is_green():
     assert verdict.status == "✓ 跑了 0 圈，合计带回 0 个玉"
 
 
+@pytest.mark.parametrize("home", [True, False])
+@pytest.mark.parametrize("completed", [0, 5])
+def test_exhausted_tickets_finish_only_after_return_home(home, completed):
+    host = _VerdictHost(tama=range(100, 112))
+    attempts = []
+    def enter(*args, **kwargs):
+        attempts.append(kwargs["auto_refill"])
+        if len(attempts) == completed + 1:
+            kwargs["refill_state"]["exhausted"] = True
+            yield "已关闭弹窗"
+            return False, False
+        return True, False
+    def navigate(target):
+        if home:
+            host.current_location = target
+        yield target
+    host.navigate_to_stream = navigate
+    host._enter_hanafuda_map_stream = enter
+    verdict = run_verdict(host.hanafuda_stream(max_runs=6, auto_refill=False))
+    assert attempts == [False] * (completed + 1)
+    assert verdict.ok is home
+    assert (f"{completed}/6 圈" if home else "未能回到本丸") in verdict.status
+
+
 def test_verdict_enter_map_failure_is_red():
     host = _VerdictHost(entered=False)
     verdict = run_verdict(host.hanafuda_stream())

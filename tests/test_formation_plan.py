@@ -35,6 +35,53 @@ def test_cycle_uses_only_unreserved_empty_team_then_restores_it():
     assert current == {(1, 1): "c", (1, 2): "a", (1, 3): "b", (2, 1): "d"}
 
 
+def test_direct_swaps_cover_all_full_team_orders_without_borrowing():
+    from itertools import permutations
+    initial = {(team, i): str(team * 10 + i) for team in range(1, 6) for i in range(1, 7)}
+    for order in permutations(range(1, 7)):
+        desired = {i: initial[3, slot] for i, slot in enumerate(order, 1)}
+        current = initial
+        moves = plan_moves(current, 3, desired, {3}, direct_swap=True)
+        assert len(moves) <= 5
+        for move in moves:
+            assert move.swap and move.dest[0] == 3
+            current = move.after(current)
+        assert current == {**initial, **{(3, i): v for i, v in desired.items()}}
+    with pytest.raises(Conflict, match="未指定"):
+        plan_moves(initial, 3, {1: "35"}, {3}, direct_swap=True)
+
+
+@pytest.mark.parametrize("case", ["success", "stale", "wrong_team", "changed_before", "changed_after"])
+def test_cn_editor_checks_both_sides_of_drag(monkeypatch, case):
+    from unittest.mock import Mock
+    from touken import selection_identity as evidence
+    from touken.flows import formation_editor as editor
+    host = editor.FormationEditorMixin()
+    host.device = Mock()
+    host.current_location = "编队"
+    host.navigate_to_stream = lambda _: iter(())
+    host._formation_row_label = lambda _: 2 if case == "wrong_team" else 3
+    host.ensure_team_member_stream = Mock(side_effect=AssertionError("不应打开换人名单"))
+    slots = {"1": {"observation_id": "youzu:35"}, "5": {"observation_id": "youzu:31"}}
+    initial = {(3, 1): "31", (3, 5): "35"}
+    expected = {(3, 1): "35", (3, 5): "31"}
+    partial = {(3, 1): "35"}
+    before = partial if case == "changed_before" else initial
+    after = partial if case == "changed_after" else expected
+    monkeypatch.setattr(editor.time, "sleep", lambda _: None)
+    monkeypatch.setattr(evidence, "client_events", lambda _: [])
+    monkeypatch.setattr(evidence, "formation_moves", lambda *a: (
+        initial, plan_moves(initial, 3, {1: "35", 5: "31"}, {3}, direct_swap=True)))
+    snapshots = [before] + ([initial] * 3 if case == "stale" else [initial, after])
+    monkeypatch.setattr(evidence, "formation_snapshot", lambda *_: (snapshots.pop(0), {3}))
+    stream = host.apply_preset_formation_stream(3, slots)
+    with pytest.raises(StopIteration) as stopped:
+        while True:
+            next(stream)
+    assert stopped.value.value is (case == "success")
+    assert host.device.swipe.call_count == int(case not in ("changed_before", "wrong_team"))
+
+
 def test_reserves_future_teams_defaults_and_schedule(monkeypatch):
     from panel import scheduler
     monkeypatch.setattr(scheduler, "managed_teams", lambda: {5})
