@@ -61,8 +61,9 @@ def _route(mode, request):
                 field=_number(request.get("field_id")))
 
 
-def _battles(events):
+def _battles(events, *, flower_runs=None):
     route, square, pending = {}, None, {}
+    flower = None
     powerful = False
     for event in events:
         path = event.get("endpoint") or ""
@@ -70,6 +71,7 @@ def _battles(events):
         if (path in ("/login/start", "/battle/alloutbattle")
                 or path.startswith("/sally/") and path.endswith(("sally", "return"))):
             route, square, powerful = {}, None, False
+            flower = None
             if event.get("direction") == "C->S":
                 pending = {path: body} if path in _START and isinstance(body, dict) else {}
                 continue
@@ -85,6 +87,9 @@ def _battles(events):
             continue
         if path in _START:
             route = _route(_START[path], request)
+            if flower_runs is not None and path == "/sally/eventsally" and route.get("field") == 4:
+                from .hanafuda_review import FlowerRun
+                flower = FlowerRun()
         elif path in _STEP:
             square = _number(body.get("square_id"))
             info = body.get("powerful")
@@ -97,6 +102,12 @@ def _battles(events):
             square, powerful = None, False
             party = enemy_party(body.get("enemy"))
             ts = _event_epoch(event)
+            if flower is not None:
+                if not ts or not party or not body.get("koikoi") or location.get("square") is None:
+                    flower = None
+                elif review := flower.observe(body):
+                    flower_runs[ts] = review
+                    flower = None
             if ts and party:
                 yield ts, location, party, body
 
@@ -107,7 +118,9 @@ def encounters(events):
 
 
 def sync_cn_encounters(store, events):
-    return _record(store, _battles(events), server="cn")
+    flower_runs = {}
+    rows = _battles(events, flower_runs=flower_runs)
+    return _record(store, rows, server="cn", flower_runs=flower_runs)
 
 
 def record_encounters(store, observations, *, server):
@@ -115,7 +128,7 @@ def record_encounters(store, observations, *, server):
     return _record(store, ((ts, loc, party, None) for ts, loc, party in observations), server=server)
 
 
-def _record(store, observations, *, server):
+def _record(store, observations, *, server, flower_runs=None):
     rows = list(observations)
     if not rows:
         return 0
@@ -140,6 +153,8 @@ def _record(store, observations, *, server):
                     continue
                 location = {**before, **{k: v for k, v in location.items() if v is not None}}
             data = dict(previous, server=server, party=party, location=location)
+            if flower_runs and ts in flower_runs:
+                data["hanafuda"] = flower_runs[ts]
             if server == "cn" and body and isinstance(body.get("player"), dict):
                 if "honor" not in previous:
                     from .honor_review import review_honor

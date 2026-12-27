@@ -311,20 +311,29 @@ def _flower_lineup(plan, roster, field):
 HANAFUDA_NAMES = {"秘宝之里", "秘宝之里（花札）", "秘宝の里", "花牌收集"}
 
 
-def _arrange_hanafuda(candidates: list[dict]) -> list[str]:
+def _arrange_hanafuda(candidates: list[dict], *, ultra=False) -> list[str]:
     tips = ["秘宝之里一圈超过 5 个点，可以轮换队长保花。每场获胜，队长额外回 3 点气力。"]
     known = [r for r in candidates if r["fatigue"] is not None]
     if not known:
         return tips + ["先核对气力，优先让气力最低的队员当队长。"]
+    if ultra:
+        from .hanafuda_lineup import ENTRY_COST
+        tips.append(f"进场先扣 {ENTRY_COST} 气力，出发前至少 60 才能带花开战。")
+        learners = [r for r in known if r["level"] < 99]
+        known = learners or known
     captain = min(known, key=lambda r: r["fatigue"])
     value = captain["fatigue"]
-    if value == 100:
+    if value == 100 and candidates[0] is captain and all(r["fatigue"] == 100 for r in candidates):
         tips.append("已知气力都满了，先保持队形，掉花再换。")
     else:
         # 预设直接使用候选顺序，队长要与建议一致。
-        candidates.insert(0, candidates.pop(candidates.index(captain)))
+        index = candidates.index(captain)
+        if ultra:
+            candidates[0], candidates[index] = candidates[index], candidates[0]
+        else:
+            candidates.insert(0, candidates.pop(index))
         label = "预计" if "fatigue_reading" in captain else ""
-        action = "补花" if value < 50 else "保花"
+        action = "补花" if value < (60 if ultra else 50) else "保花"
         tips.append(f"建议先让{captain['name']}当队长{action}（{label}气力 {value}）。"
                     "每圈回本丸看一次，下一圈优先照顾气力最低的队员。")
     members = [row for row in known if row is not captain and row["fatigue"] < 100]
@@ -376,6 +385,7 @@ def _warnings(roster: list[dict]) -> list[str]:
 
 def build_briefing(event: dict, roster: list[dict], *,
                    ultra: tuple[int, dict] | None = None,
+                   flower_review: dict | None = None,
                    rules: dict | None = None,
                    enemy_fast_spear: bool = False) -> dict:
     """生成开幕简报。event 见 _validate_event；roster 见 _normalize_roster。"""
@@ -404,8 +414,11 @@ def build_briefing(event: dict, roster: list[dict], *,
         warnings.extend(issues)
     elif ultra:
         team, teams = ultra
-        formation, troops, ultra_head = suggest_ultra(roster, teams, team, field)
-        flower = _arrange_hanafuda(formation["candidates"]) if formation["candidates"] else []
+        formation, troops, ultra_head = suggest_ultra(roster, teams, team, field, review=flower_review)
+        candidates = formation["candidates"]
+        flower = _arrange_hanafuda(candidates, ultra=True) if candidates else []
+        order = {row["name"]: i for i, row in enumerate(candidates)}
+        troops.sort(key=lambda row: order[row["name"]])
     else:
         formation = _suggest_formation(event, roster, rules, profile, field)
         if (event["name"] in HANAFUDA_NAMES
@@ -422,7 +435,11 @@ def build_briefing(event: dict, roster: list[dict], *,
                 field, formation["candidates"], fast_spear=enemy_fast_spear or raw.get("enemy_fast_spear"),
                 check_kebi=raw.get("kind") == "map" and raw.get("id") != "map-1-1") + "出阵前另核对伤势和刀装。"
     flower = list(flower)
-    flower.extend(lineup_forecasts(formation["candidates"], rules["fatigue"]))
+    forecast_rows = formation["candidates"]
+    if ultra:
+        from .hanafuda_lineup import ENTRY_COST
+        forecast_rows = [dict(r, fatigue=r["fatigue"] - ENTRY_COST) for r in forecast_rows]
+    flower.extend(lineup_forecasts(forecast_rows, rules["fatigue"]))
     disabled = [kind for kind in RANGED if field.ranged(kind) is False]
     if disabled:
         warnings.append("、".join(disabled) + "不能发动远战，刀装仍能提供防护。")

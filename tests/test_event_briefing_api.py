@@ -108,6 +108,8 @@ class EventBriefingApiTests(unittest.TestCase):
             entries[6].update(sword_type="大太刀", level=39)
             self.assertIn("还差 1 振", self._post(body, entries).json()["summary"])
             entries[6].update(level=40, equipment_serials={})
+            self.assertIn("还差 1 振", self._post(body, entries).json()["summary"])
+            entries[6].update(level=50)
             self.assertIn("刀装数量待核对", self._post(body, entries).json()["summary"])
             teams["3"]["home"] = False
             self.assertFalse(self._post(body, entries).json()["formation"]["candidates"])
@@ -125,8 +127,8 @@ class EventBriefingApiTests(unittest.TestCase):
                           equipment_serials=dict(equip_serial_id1=None, equip_serial_id2=None,
                                                  equip_serial_id3=None))
                    for i, (kind, level) in enumerate([
-                       ("短刀", 99), ("太刀", 40), ("打刀", 45), ("胁差", 42), ("枪", 50),
-                       ("短刀", 48), ("薙刀", 44), ("大太刀", 41)], 1)]
+                       ("短刀", 99), ("太刀", 40), ("打刀", 55), ("胁差", 52), ("枪", 60),
+                       ("短刀", 58), ("薙刀", 54), ("大太刀", 51)], 1)]
         entries[2]["sword_catalog_id"] = "touken_091_izumi_no_kami_kanesada"
         with patch.object(server, "_load_panel_settings", return_value={}), \
                 patch("touken.game_sword_archive.read_archive", return_value={"formation": {"teams": {"3": team}}}):
@@ -134,23 +136,23 @@ class EventBriefingApiTests(unittest.TestCase):
             self.assertEqual(result["battlefield"]["difficulty"], 7)
             self.assertIn("全队练级", result["summary"])
             rows = result["formation"]["candidates"]
-            self.assertEqual([r["level"] for r in rows], [50, 48, 45, 44, 42, 41])
-            self.assertEqual(rows[2]["empty_slots"], 3)
-            self.assertEqual(result["troops"][2]["troop"], "投石兵")
-            self.assertIsNone(rows[2]["combat"])
+            self.assertEqual(sorted(r["level"] for r in rows), [51, 52, 54, 55, 58, 60])
+            self.assertEqual(next(r for r in rows if r["name"] == "刀3")["empty_slots"], 3)
+            self.assertEqual(next(r for r in result["troops"] if r["name"] == "刀3")["troop"], "投石兵")
+            self.assertTrue(all(r["combat"] is None for r in rows))
             for entry in entries:
                 entry["stats"] = {"打击": 80, "统率": 90, "机动": 60}
             entries[2].update(sword_type="胁差", stats={"打击": 85, "统率": 50, "机动": 120})
             assessed = self._post(body, entries).json()
-            member = assessed["formation"]["candidates"][2]
+            member = next(r for r in assessed["formation"]["candidates"] if r["name"] == "刀3")
             self.assertNotIn("stats", member)
-            # 国服满气力按普通樱吹雪计算，120 × 2.8 × 1.2。
-            self.assertEqual(member["combat"]["speed"], 403)
+            # 国服进场气力 78，120 × 3.2 × 1.2。
+            self.assertEqual(member["combat"]["speed"], 460)
             self.assertIn("统率最低", member["combat"]["note"])
-            self.assertEqual(assessed["troops"][2]["troop"], "盾兵")
-            fallback = self._post(body, entries[:-2]).json()
+            self.assertEqual(next(r for r in assessed["troops"] if r["name"] == "刀3")["troop"], "盾兵")
+            fallback = self._post(body, entries[:-1]).json()
             self.assertIn("满级补位 1 振", fallback["summary"])
-            self.assertEqual(fallback["formation"]["candidates"][-1]["level"], 99)
+            self.assertIn(99, [r["level"] for r in fallback["formation"]["candidates"]])
 
     def test_flattened_map_recovers_terrain_but_respects_changed_level(self):
         from touken.event_briefing import load_guide

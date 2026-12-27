@@ -177,8 +177,11 @@ def _ultra_context(event, requested):
             raise ValueError(error)
     if type(requested) is not int or not 1 <= requested <= 5:
         raise ValueError("目标部队请选择一至五队。")
-    formation = (read_archive(None) or {}).get("formation") or {}
-    return requested, formation.get("teams") or {}
+    from touken.hanafuda_review import latest_review
+    from touken.telemetry import get_telemetry_store
+    archive = read_archive(None) or {}
+    formation = archive.get("formation") or {}
+    return (requested, formation.get("teams") or {}), latest_review(get_telemetry_store(), archive, requested)
 
 
 def archive_to_roster(archive: dict, *, now: float | None = None, lineup=False) -> list[dict]:
@@ -263,9 +266,10 @@ def create_event_briefing_router():
                     if all(event.get(k) == entry[k] for k in fields):
                         event = {**entry, **event}
                     break
-            ultra = _ultra_context(event, event.pop("target_team", None))
+            ultra, review = _ultra_context(event, event.pop("target_team", None)) or (None, None)
             roster = archive_to_roster(archive, now=time.time(), lineup=bool(ultra))
-            return build_briefing(event, roster, enemy_fast_spear=enemy_fast_spear, ultra=ultra)
+            return build_briefing(event, roster, enemy_fast_spear=enemy_fast_spear, ultra=ultra,
+                                  flower_review=review)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 
