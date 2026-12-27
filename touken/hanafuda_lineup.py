@@ -154,10 +154,11 @@ def suggest_ultra(roster, teams, target, field, *, review=None):
             if len(picks) == 6:
                 break
         rows = list(picks.values())
-    # 原班原位，空出来的位置才填新人；轮队长另做一次对调。
+    # 同伤时靠前者优先拿誉。满级护卫压后，同组保留原站位顺序。
     slots = teams.get(str(target), {}).get("slots") or {}
     positions = {str(sid): i for i in range(1, 7) if (sid := slots.get(str(i)))}
-    rows.sort(key=lambda row: positions.get(row.get("_replaces", row["_sid"]), 7))
+    rows.sort(key=lambda row: (row["level"] >= 99,
+                               positions.get(row.get("_replaces", row["_sid"]), 7)))
     for row in rows:
         row.pop("_sid")
         row.pop("_replaces", None)

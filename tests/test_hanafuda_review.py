@@ -52,7 +52,8 @@ def test_last_hit_one_hp_still_full_training_and_only_one_change(tmp_path):
     assert "练级 5 振" in result["summary"]
     assert "1,200" in result["formation"]["train_note"]
     names = [r["name"] for r in result["formation"]["candidates"]]
-    assert names == ["刀2", "刀1", "刀3", "刀4", "刀5", "刀7"]
+    assert names == ["刀2", "刀1", "刀3", "刀4", "刀7", "刀5"]
+    assert "满级护卫刀5排在队尾" in "".join(result["flower"])
     assert names == [r["name"] for r in result["troops"]]
     assert "补花" in "".join(result["flower"])
     assert "_sid" not in str(result)
@@ -84,4 +85,13 @@ def test_keep_proven_five_learner_lineup(tmp_path):
     review = latest_review(store, state, 3, 20)
     state["formation"]["teams"]["3"]["slots"]["6"] = 7
     review["members"]["7"] = dict(review["members"].pop("6"), level=48)
-    assert "练级 5 振" in preview(state, review)["summary"]
+    result = preview(state, review)
+    assert "练级 5 振" in result["summary"]
+    assert [r["name"] for r in result["formation"]["candidates"][-2:]] == ["刀7", "刀5"]
+
+
+def test_both_guards_go_last_in_original_order_even_after_captain_swap(tmp_path):
+    _, state = scenario(tmp_path)
+    state["formation"]["teams"]["3"]["slots"] = dict(zip("123456", [6, 1, 5, 2, 3, 4]))
+    rows = preview(state, None)["formation"]["candidates"]
+    assert [r["name"] for r in rows] == ["刀2", "刀1", "刀3", "刀4", "刀6", "刀5"]

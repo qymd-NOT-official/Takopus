@@ -320,6 +320,9 @@ def _arrange_hanafuda(candidates: list[dict], *, ultra=False) -> list[str]:
         from .hanafuda_lineup import ENTRY_COST
         tips.append(f"进场先扣 {ENTRY_COST} 气力，出发前至少 60 才能带花开战。")
         learners = [r for r in known if r["level"] < 99]
+        guards = [r["name"] for r in known if r["level"] >= 99]
+        if learners and guards:
+            tips.append(f"满级护卫{'、'.join(guards)}排在队尾，伤害相同时让前面的练级刀优先拿誉。")
         known = learners or known
     captain = min(known, key=lambda r: r["fatigue"])
     value = captain["fatigue"]
