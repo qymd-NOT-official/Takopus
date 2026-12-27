@@ -302,7 +302,7 @@ class _LimitedForgeMaa:
 
     def ocr_all(self, roi):
         # 配比页四行当前值都是 700（与默认配方一致 → _apply_recipe 全部跳过）
-        if 690 <= roi.to_list()[0] <= 700:
+        if roi.to_list()[0] == 670:
             return [("700", Point(800, 200))]
         if roi.to_list()[0] == 1150:
             return [("42", Point(1200, 480))]
@@ -360,7 +360,7 @@ class _RecipeMaa:
         self.digits = ""
         self.clicked = []
 
-    _ROWS = {"木炭": 221, "玉钢": 353, "冷却材": 486, "砥石": 577}
+    _ROWS = {"木炭": 221, "玉钢": 353, "冷却材": 486, "砥石": 617}
 
     def screenshot(self, force=False):
         pass
@@ -375,7 +375,7 @@ class _RecipeMaa:
     def ocr_all(self, roi):
         if self.dialog is None:
             for name, y in self._ROWS.items():
-                if roi.to_list() == [690, y - 45, 220, 90]:
+                if roi.to_list() == [670, y - 62, 252, 124]:
                     return [(str(self.current[name]), Point(800, y))]
         return []
 
@@ -417,7 +417,15 @@ class ApplyRecipeTests(unittest.TestCase):
         self.assertEqual(flow.device.current["冷却材"], 300)
         # 已一致的行不重设
         self.assertNotIn((700, 353), flow.device.clicked)
-        self.assertNotIn((700, 577), flow.device.clicked)
+        self.assertNotIn((700, 617), flow.device.clicked)
+
+    def test_digit_separators_are_ignored_but_partial_numbers_are_retyped(self):
+        flow = SmithMixin()
+        flow.config = {"forge": {}}
+        flow.device = _RecipeMaa({"木炭": "7|0|0", "玉钢": "0｜5｜0", "冷却材": "050", "砥石": "50"})
+        with patch("touken.flows.smith.time.sleep"):
+            self.assertTrue(flow._apply_recipe([700, 50, 50, 50]))
+        self.assertEqual(flow.device.clicked, [(700, 617), (640, 512), (640, 352), (640, 512), (640, 602)])
 
     def test_dialog_not_opening_aborts_safely(self):
         flow = SmithMixin()
@@ -532,7 +540,7 @@ class _TenrenMaa:
         x1, y1, x2, y2 = roi.to_list()
         if self.screen == "status" and 100 <= x1 <= 200:         # 炉行状态
             return [("空闲中", Point(300, (y1 + y2) // 2))]
-        if self.screen == "recipe" and 690 <= x1 <= 700:         # 配方行当前 700
+        if self.screen == "recipe" and x1 == 670:               # 配方行当前 700
             return [("700", Point(800, 200))]
         if 960 <= x1 <= 1100 and y1 <= 90:                       # 顶栏刀位
             return [(f"{self.cap} / {self.cap_max}", Point(1020, 65))]

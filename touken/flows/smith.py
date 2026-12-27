@@ -406,7 +406,7 @@ class SmithMixin:
     # ---- 配比键盘（2026-09-11 真机科研）：点行内数字区弹三位数字键盘，
     # 敲键写入高亮位并自动前进（百→十→个→绕回），「输入」确认。
     # X 取消实测点不掉，所以写值永远三位全敲覆盖，不依赖原值。----
-    _RECIPE_ROW_Y = dict(zip(_FORGE_RES, (221, 353, 486, 577)))
+    _RECIPE_ROW_Y = dict(zip(_FORGE_RES, (221, 353, 486, 617)))
     _KEYPAD = {"1": (506, 273), "2": (640, 273), "3": (768, 273),
                "4": (506, 352), "5": (640, 352), "6": (768, 352),
                "7": (506, 433), "8": (640, 433), "9": (768, 433),
@@ -416,9 +416,12 @@ class SmithMixin:
     def _read_recipe_row(self, name: str):
         """OCR 读配比页某行的当前三位数；读不出返回 None（宁可重设也不猜）"""
         y = self._RECIPE_ROW_Y[name]
-        tokens = self.device.ocr_all(roi_4to4(690, y - 45, 910, y + 45))
-        m = re.search(r"\d{1,3}", "".join(str(t) for t, _ in tokens))
-        return int(m.group()) if m else None
+        # 保留三格四周的浅色边缘。格线有时读成 7|0|0，只接受完整三位。
+        tokens = self.device.ocr_all(roi_4to4(670, y - 62, 922, y + 62))
+        raw = "".join("".join(str(t).split()) for t, _ in tokens)
+        if not re.fullmatch(r"[0-9](?:[|｜]?[0-9]){2}", raw):
+            return None
+        return int(raw.replace("|", "").replace("｜", ""))
 
     def _set_forge_row(self, name: str, value: int) -> bool:
         """点开某行的数字键盘，三位全敲后确认。任何一步对不上都算失败。"""
@@ -442,7 +445,7 @@ class SmithMixin:
         image = self.device.screenshot(force=True)
         if image is None:
             return None
-        labels = {"使用限锻配方", "使用限定锻刀配方", "使用限时锻刀配方", "限锻配方"}
+        labels = {"限定锻刀公式", "使用限锻配方", "使用限定锻刀配方", "使用限时锻刀配方", "限锻配方"}
         tokens = self.device.ocr_all(roi_4to4(55, 116, 1150, 688))
         hits = [pt for text, pt in tokens if "".join(text.split()) in labels]
         if not hits:
@@ -513,12 +516,10 @@ class SmithMixin:
                     return False
                 values = []
                 for name in _FORGE_RES:
-                    y = self._RECIPE_ROW_Y[name]
-                    tokens = self.device.ocr_all(roi_4to4(690, y-45, 910, y+45))
-                    raw = "".join(str(t).strip() for t, _ in tokens)
-                    if not re.fullmatch(r"[0-9]{3}", raw) or int(raw) < 10:
+                    value = self._read_recipe_row(name)
+                    if value is None or value < 10:
                         return False
-                    values.append(int(raw))
+                    values.append(value)
                 if attempt == 0:
                     first = values
                 elif values != first:

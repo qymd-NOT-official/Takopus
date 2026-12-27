@@ -158,7 +158,8 @@ def test_event_missing_never_spends_or_clears(size, fast):
 
 
 @pytest.mark.parametrize("checked", [True, False])
-def test_event_checkbox_and_recipe_readback(checked):
+@pytest.mark.parametrize("label", ["限定锻刀公式", "使用限锻配方"])
+def test_event_checkbox_and_recipe_readback(checked, label):
     import cv2
     import numpy as np
     from touken.device_adapter import Point
@@ -175,7 +176,7 @@ def test_event_checkbox_and_recipe_readback(checked):
     host.device.screenshot.return_value = image
     host.device.click.side_effect = mark
     host.device.ocr_all.side_effect = lambda roi: (
-        [("使用限锻配方", Point(398, 200))] if roi.to_list()[0] == 55 else [("850", None)])
+        [(label, Point(398, 200))] if roi.to_list()[0] == 55 else [("8|5|0", None)])
     host._ensure_speedup = Mock(return_value=True)
     host._apply_recipe = Mock()
     recipe = [700]*4
@@ -183,6 +184,19 @@ def test_event_checkbox_and_recipe_readback(checked):
     assert recipe == [850]*4
     assert host.device.click.call_count == int(not checked)
     host._apply_recipe.assert_not_called()
+
+
+@pytest.mark.parametrize("last", ["zlolo", "700", "50"])
+def test_event_rejects_unreadable_or_changed_second_frame(last):
+    host = SmithMixin()
+    host.device = Mock()
+    host._event_recipe_control = Mock(return_value=((953, 157), True))
+    host._ensure_speedup = Mock(return_value=True)
+    host.device.ocr_all.side_effect = [[("850", None)]] * 7 + [[(last, None)]]
+    recipe = [700] * 4
+    assert not host._prepare_forge(recipe, True, False, 1)
+    assert recipe == [700] * 4
+    host.device.click.assert_not_called()
 
 
 def test_event_setting_discards_hidden_recipe_and_refuses_failed_toggle():
