@@ -15,6 +15,25 @@ DAY = Battlefield(4, "昼", "屋外", "晴")
 ORDER = list("123456")
 
 
+@pytest.mark.parametrize("fallback", [[], [9, 9]])
+def test_bows_go_to_heishi_when_guard_can_still_shoot(monkeypatch, fallback):
+    monkeypatch.setattr(sword_db, "find_game_sword", lambda n: (
+        n, dict(name_zh="丙子椒林剑" if n == 2 else "骨喰藤四郎",
+                type="剑" if n == 2 else "脇差", slots=n+1), "normal"))
+    swords = {"1": member(1), "2": member(2)}
+    items = [gear(i, code) for i, code in enumerate([27]*3 + [3]*2 + fallback, 1)]
+    actions, missing, notes = plan_gear(swords, items, ["1", "2"], [], DAY)
+    assert not missing and len(actions) == 5
+    assert all(a.name == ("投石兵·特上" if a.slot == 1 else "弓兵·特上") for a in actions)
+    assert "让弓" in notes[0]
+    # 不拆已经穿好的弓，也不能把护卫的远战换成步兵。
+    swords["1"] = member(1, 1)
+    items = [gear(i, code) for i, code in enumerate([27]*3 + [9]*2, 1)]
+    actions, missing, _ = plan_gear(swords, items, ["1", "2"], [], DAY)
+    assert not missing
+    assert [(a.position, a.name) for a in actions if a.slot == 1] == [(2, "弓兵·特上")]
+
+
 def gear(serial, code, soldier=10):
     return dict(serial_id=str(serial), equip_id=str(code), soldier=soldier)
 

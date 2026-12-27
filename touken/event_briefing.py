@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 from .battlefield import Battlefield, RANGED
-from .flower_control import flower_forecast
+from .flower_control import lineup_forecasts
 from .carry_advice import carry_advice
 
 _RULES_PATH = Path(__file__).resolve().parent / "data" / "event_briefing_rules.json"
@@ -422,11 +422,7 @@ def build_briefing(event: dict, roster: list[dict], *,
                 field, formation["candidates"], fast_spear=enemy_fast_spear or raw.get("enemy_fast_spear"),
                 check_kebi=raw.get("kind") == "map" and raw.get("id") != "map-1-1") + "出阵前另核对伤势和刀装。"
     flower = list(flower)
-    for slot, member in enumerate(formation["candidates"], 1):
-        forecast = flower_forecast(member["name"], member["fatigue"], rules["fatigue"],
-                                   captain=slot == 1)
-        if forecast:
-            flower.append(forecast)
+    flower.extend(lineup_forecasts(formation["candidates"], rules["fatigue"]))
     disabled = [kind for kind in RANGED if field.ranged(kind) is False]
     if disabled:
         warnings.append("、".join(disabled) + "不能发动远战，刀装仍能提供防护。")

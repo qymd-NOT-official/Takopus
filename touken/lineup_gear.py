@@ -56,6 +56,41 @@ def _assets(swords, equipment):
     return names, stock
 
 
+def _reserve_bows(jobs, rows, actions, pending, stock, field):
+    """只重排本次准备填的空格。护卫能改用其他有效远战时，才把弓让给丙子。"""
+    bow = "弓兵·特上"
+    if not field.ranged(bow):
+        return
+    choices = {(slot, pos): options for slot, pos, options, _ in jobs}
+    assigned = {(a.slot, a.position): i for i, a in enumerate(actions)}
+    # 先处理仍然空着的格子，再考虑把已有候选替换成弓。
+    for job in sorted(jobs, key=lambda j: (j[0], j[1]) in assigned):
+        slot, pos, options, _ = job
+        if rows[slot][0] != "丙子椒林剑" or bow not in options:
+            continue
+        i = assigned.get((slot, pos))
+        previous = actions[i].name if i is not None else None
+        if previous == bow:
+            continue
+        for j, donor in enumerate(actions):
+            if donor.name != bow or rows[donor.slot][0] in ("丙子椒林剑", "七星剑"):
+                continue
+            alternate = next((item for item in choices[donor.slot, donor.position]
+                              if item != bow and field.ranged(item)
+                              and (stock[item] or item == previous)), None)
+            if alternate:
+                keeper = Fitting(slot, pos, bow, "优先给丙子配弓争誉保花")
+                if i is None:
+                    actions.append(keeper)
+                    pending.remove(job)
+                else:
+                    stock[previous] += 1
+                    actions[i] = keeper
+                stock[alternate] -= 1
+                actions[j] = Fitting(donor.slot, donor.position, alternate, "让弓给丙子，保留远战")
+                break
+
+
 def plan_gear(swords, equipment, order, targets, field, *, horses=False):
     """返回具体空格、缺口、每振说明。order 是换人后的序列号列表。"""
     names, stock = _assets(swords, equipment)
@@ -101,6 +136,7 @@ def plan_gear(swords, equipment, order, targets, field, *, horses=False):
             stock[name] -= 1
             actions.append(Fitting(slot, pos, name, why if not rank else f"{choices[0]}不足，改用库存"))
             pending.remove(job)
+    _reserve_bows(jobs, rows, actions, pending, stock, field)
     for slot, pos, _, _ in pending:
         missing.append(f"{rows[slot][0]}第{pos}格缺适配刀装")
     for _, slot in sorted(riders):
