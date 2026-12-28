@@ -1,4 +1,4 @@
-/* Shared console frame. Only the home page uses the dotted playfield. */
+/* Shared console frame. Home and planning share the dotted playfield. */
 .shell {
   --rail: clamp(160px, 15vw, 190px);
   --bar: 66px;
@@ -84,11 +84,11 @@ body .shell > .maamaru-frame, .shell > .workshop-nav { margin: 0; border-radius:
 .slot-return i::before { inset:6px 3px 8px; background:url('../../../launcher/assets/cartridge-cn.webp') center/cover; border:2px solid }
 .slot-return i.jp::before { background-image:url('../../../launcher/assets/cartridge-jp.webp') }
 .slot-return i::after { bottom:0; height:4px; left:8px; right:8px; background:repeating-linear-gradient(90deg,#223046 0 2px,#ffc92a 2px 4px) }
-body .shell .personal-home-page.single-layout { padding:0; border:0; background:var(--game-shell); box-shadow:none }
-body .shell .personal-home-page.single-layout > .maamaru-surface {
+body .shell :is(.personal-home-page,.plan-page).single-layout { padding:0; border:0; background:var(--game-shell); box-shadow:none }
+body .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface {
   padding:20px 24px 30px; background:radial-gradient(#d8cfb8 .8px,transparent 1px) 0 0 / 8px 8px,#f7f1dc;
 }
-body[data-theme='washi'] .shell .personal-home-page.single-layout > .maamaru-surface { background:var(--paper) }
+body[data-theme='washi'] .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface { background:var(--paper) }
 @media(max-width:1050px) {
   .shell { --rail:142px }
   .slot-return { gap:5px; font-size:14px }
@@ -98,7 +98,7 @@ body[data-theme='washi'] .shell .personal-home-page.single-layout > .maamaru-sur
   .rail-nav button::before { left:3px }
   .game-profile { padding-left:12px }
   .game-bar time span { display:none }
-  body .shell .personal-home-page.single-layout > .maamaru-surface { padding:14px }
+  body .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface { padding:14px }
 }
 @media(max-height:800px) {
   .shell { --bar:56px }
@@ -130,4 +130,31 @@ body[data-theme='washi'] .shell .personal-home-page.single-layout > .maamaru-sur
   .slot-return { margin:0 0 0 auto; gap:5px }
   .slot-return i { display:none }
   .slot-return small { display:inline; margin-left:6px; font-size:12px }
+}
+
+/* 分区标签直接接在桌面上。交接状态仍留在操作区上方。 */
+.plan-page .report-panel { background:transparent }
+.plan-page .report-content { padding:0 }
+.plan-page .planning-desk .desk-title:not(.handover-title) { display:none }
+.plan-page .planning-desk > nav { gap:5px; padding-left:0 }
+.plan-page .planning-desk > nav button {
+  border:2px solid var(--game-ink); border-bottom:0; border-radius:0;
+  color:var(--game-ink); background:var(--game-paper); font-size:16px;
+  min-height:40px; padding:6px 16px; box-shadow:inset 2px 2px white,inset -2px 0 #49392225;
+}
+.plan-page .planning-desk > nav button:hover { background:var(--game-gold) }
+.plan-page .planning-desk > nav button[aria-pressed=true] {
+  color:white; background:var(--game-ink); box-shadow:inset 0 3px var(--game-gold); padding-top:9px;
+}
+.plan-page .planning-desk > nav b { background:var(--game-gold); color:var(--game-ink) }
+.plan-page .planning-desk :is(.delegate,.folder) {
+  padding:14px; border:2px solid var(--game-ink); background:var(--game-paper);
+  box-shadow:var(--game-edge);
+}
+.plan-page .delegate .tools .start { background:var(--game-ink); color:white; box-shadow:var(--game-edge); border:2px solid var(--game-ink) }
+.plan-page .delegate .tools .start:enabled:hover { background:var(--game-gold); color:var(--game-ink) }
+@media(max-width:900px) {
+  .plan-page .planning-desk > nav { gap:2px }
+  .plan-page .planning-desk > nav button { padding:6px 3px; font-size:13px; flex:1 }
+  .plan-page .planning-desk :is(.delegate,.folder) { padding:9px }
 }

@@ -50,7 +50,7 @@ async function open(key: Goal, showBudget = false) {
 
 <template>
   <section v-if="host.enabled.value" class="delegate" aria-label="今日委托">
-    <DeskTitle title="今日委托" :status="held ? title : date" />
+    <DeskTitle :class="{ 'handover-title': held }" title="今日委托" :status="held ? title : date" />
     <div class="tools" v-if="preferences">
       <strong>日课偏好</strong>
       <button class="start" @click="preferences = false">返回委托</button>
