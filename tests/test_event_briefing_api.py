@@ -119,7 +119,7 @@ class EventBriefingApiTests(unittest.TestCase):
             saved["difficulty"] = "3"
             self.assertNotIn("target_team", self._post(body, entries).json()["formation"])
 
-    def test_ultra_trains_all_six_before_using_max_level_members(self):
+    def test_ultra_reserves_guard_and_prefers_one_who_can_train(self):
         body = dict(name="秘宝之里", battle="day", damage="virtual")
         team = dict(home=True, slots={str(i): i if i <= 2 else None for i in range(1, 7)})
         entries = [_entry(name_zh=f"刀{i}", serial_id=i, sword_type=kind, level=level,
@@ -134,9 +134,16 @@ class EventBriefingApiTests(unittest.TestCase):
                 patch("touken.game_sword_archive.read_archive", return_value={"formation": {"teams": {"3": team}}}):
             result = self._post(body, entries).json()
             self.assertEqual(result["battlefield"]["difficulty"], 7)
+            self.assertIn("练级 5 振", result["summary"])
+            self.assertEqual(result["formation"]["candidates"][-1]["name"], "刀1")
+            entries[5].update(level=78, fatigue=59)
+            self.assertIn("满级补位 1 振", self._post(body, entries).json()["summary"])
+            entries[5].update(fatigue=60)
+            result = self._post(body, entries).json()
+            self.assertIn("刀6（极短 78 级）做护卫，也能练级", result["formation"]["train_note"])
             self.assertIn("全队练级", result["summary"])
             rows = result["formation"]["candidates"]
-            self.assertEqual(sorted(r["level"] for r in rows), [51, 52, 54, 55, 58, 60])
+            self.assertEqual(sorted(r["level"] for r in rows), [51, 52, 54, 55, 60, 78])
             self.assertEqual(next(r for r in rows if r["name"] == "刀3")["empty_slots"], 3)
             self.assertEqual(next(r for r in result["troops"] if r["name"] == "刀3")["troop"], "投石兵")
             self.assertTrue(all(r["combat"] is None for r in rows))

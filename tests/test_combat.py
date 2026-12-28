@@ -102,7 +102,7 @@ def test_training_and_retention_first_then_single_target_comparison():
     teams = {"3": dict(home=True, slots=dict.fromkeys("123456"))}
     rows = []
     for n in range(8):
-        row = member("太刀" if n == 0 else "短刀", level=99 if n == 7 else 42,
+        row = member("太刀" if n == 0 else "短刀", level=99 if n == 7 else 50,
                      stats=(50, 50, 50) if n == 0 else (100, 120, 90))
         row.update(name=str(n), lineup=dict(serial_id=n+1, survival=50, survival_max=50,
                                             stats=row.pop("stats"), equipment_serials={}))

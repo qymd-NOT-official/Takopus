@@ -60,9 +60,14 @@ class FlowerRun:
         return dict(team=self.team, battles=self.battles, clear=clear, members=self.members)
 
 
+def _full_clear(review):
+    return review["clear"] and not any(m["missed"] for m in review["members"].values())
+
+
 def latest_review(store, archive, target, now=None):
     """只复用同一活动、同难度、同一组实例的最近一圈，允许轮换队长。"""
     now = time.time() if now is None else now
+    latest = None
     try:
         slots = archive["formation"]["teams"][str(target)]["slots"]
         team = signature({k: archive["swords"][str(s)] for k, s in slots.items()})
@@ -74,6 +79,8 @@ def latest_review(store, archive, target, now=None):
         periods = {str(e["event_id"]): _parse_server_time(e.get("start_at"))
                    for e in calendar["events"] if isinstance(e, dict) and e.get("event_id")
                    and (_parse_server_time(e.get("end_at")) or 0) > now}
+        current = {v[0] for v in team.values()}
+        tried = set()
         for ts, payload in store._conn().execute(
                 "SELECT ts,payload FROM events WHERE event_type='enemy.observed' AND ts<=? "
                 "ORDER BY ts DESC,id DESC LIMIT 500", (now,)):
@@ -86,8 +93,31 @@ def latest_review(store, archive, target, now=None):
                     or location.get("mode") != "event" or location.get("field") != 4):
                 continue
             review = data.get("hanafuda")
-            if (review and sorted(review["team"].values()) == sorted(team.values())
-                    and set(review["members"]) == {v[0] for v in team.values()}):
-                return review
+            if not review:
+                continue
+            if latest is None:
+                if sorted(review["team"].values()) != sorted(team.values()) or set(review["members"]) != current:
+                    continue
+                if _full_clear(review):
+                    return review
+                latest = review
+                event = location["event_id"]
+                continue
+            # 只回看同一期、只换一振且今天仍能原装复现的队。每套以最近一次为准。
+            ids = frozenset(review["members"])
+            if location["event_id"] != event or len(ids) != 6 or len(ids & current) != 5:
+                continue
+            added, = ids - current
+            if ids in tried or added not in archive["swords"]:
+                continue
+            past = review["team"]
+            if {v[0] for v in past.values()} != ids or signature(
+                    {k: archive["swords"][v[0]] for k, v in past.items()}) != past:
+                continue
+            tried.add(ids)
+            if _full_clear(review):
+                removed, = current - ids
+                return dict(latest, restore=(removed, added))
     except (KeyError, TypeError, ValueError, AttributeError, sqlite3.Error):
-        return None
+        return latest
+    return latest

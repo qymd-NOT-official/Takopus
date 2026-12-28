@@ -37,23 +37,23 @@ def scenario(tmp_path, *, missed=False, defeat=False, incomplete=False):
     return store, state
 
 
-def preview(state, review):
+def preview(state, review, levels=None):
     roster = [dict(name=f"刀{i}", type="短刀", form="kiwame", level=lv, fatigue=59 if i == 2 else 90,
                    lineup=dict(serial_id=i, survival=50, survival_max=50))
-              for i, lv in enumerate([53, 52, 87, 52, 99, 99, 48, 45], 1)]
+              for i, lv in enumerate(levels or [53, 52, 87, 52, 99, 99, 48, 45], 1)]
     return build_briefing(dict(name="秘宝之里", battle="day", damage="virtual"), roster,
                           ultra=(3, state["formation"]["teams"]), flower_review=review)
 
 
-def test_last_hit_one_hp_still_full_training_and_only_one_change(tmp_path):
+def test_last_hit_one_hp_counts_but_does_not_promote_underlevel_member(tmp_path):
     store, state = scenario(tmp_path)
     review = latest_review(store, state, 3, 20)
     result = preview(state, review)
-    assert "练级 5 振" in result["summary"]
+    assert "练级 4 振" in result["summary"]
     assert "1,200" in result["formation"]["train_note"]
     names = [r["name"] for r in result["formation"]["candidates"]]
-    assert names == ["刀2", "刀1", "刀3", "刀4", "刀7", "刀5"]
-    assert "满级护卫刀5排在队尾" in "".join(result["flower"])
+    assert names == ["刀2", "刀1", "刀3", "刀4", "刀5", "刀6"]
+    assert "满级护卫刀5、刀6排在队尾" in "".join(result["flower"])
     assert names == [r["name"] for r in result["troops"]]
     assert "补花" in "".join(result["flower"])
     assert "_sid" not in str(result)
@@ -67,6 +67,39 @@ def test_missing_one_battle_then_returning_costs_experience(tmp_path):
     review = latest_review(store, state, 3, 20)
     assert review["members"]["4"]["missed"] == 1
     assert "练级 4 振" in preview(state, review)["summary"]
+
+
+def test_restore_only_available_same_equipment_clear_after_loss(tmp_path):
+    store, state = scenario(tmp_path, defeat=True)
+    levels = [53, 52, 87, 52, 48, 41, 99]
+    state["swords"]["7"] = dict(state["swords"]["6"], serial_id=7, sword_id=17, equip_serial_id1=37)
+    with store._conn() as db:
+        data = json.loads(db.execute(
+            "SELECT payload FROM events WHERE event_type='enemy.observed' ORDER BY ts DESC LIMIT 1"
+        ).fetchone()[0])
+        past = data["hanafuda"]
+        past["team"]["6"][:3] = ["7", "17", "37"]
+        past["members"]["7"] = past["members"].pop("6")
+        past["clear"] = True
+        db.execute("INSERT INTO events(ts,script,event_type,payload) VALUES(5,'test','enemy.observed',?)",
+                   (json.dumps(data),))
+    review = latest_review(store, state, 3, 20)
+    assert review["restore"] == ("6", "7")
+    result = preview(state, review, levels)
+    assert "把刀6换回刀7" in result["formation"]["train_note"]
+    assert [r["name"] for r in result["formation"]["candidates"]][-2:] == ["刀5", "刀7"]
+    teams = state["formation"]["teams"]
+    teams["2"] = dict(home=True, slots=dict.fromkeys("123456"))
+    teams["2"]["slots"]["1"] = 7
+    assert "刀7" not in str(preview(state, review, levels)["formation"])
+    state["swords"]["7"]["equip_serial_id1"] = 777
+    assert "restore" not in latest_review(store, state, 3, 20)
+    state["swords"]["7"]["equip_serial_id1"] = 37
+    past["clear"] = False
+    with store._conn() as db:
+        db.execute("INSERT INTO events(ts,script,event_type,payload) VALUES(7,'test','enemy.observed',?)",
+                   (json.dumps(data),))
+    assert "restore" not in latest_review(store, state, 3, 20)
 
 
 def test_defeat_or_incomplete_records_do_not_promote(tmp_path):

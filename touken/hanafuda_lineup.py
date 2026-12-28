@@ -7,6 +7,7 @@ from .combat import compare_event
 
 ULTRA_DIFFICULTY = 7
 ENTRY_COST = 10
+GUARD_LEVEL = 70  # 花札试排偏好，不是通关门槛。
 TROOPS = {
     "短刀": "投石兵 / 弓兵 / 铳兵", "胁差": "弓兵 / 投石兵", "打刀": "投石兵",
     "太刀": "重骑兵 / 重步兵", "大太刀": "重骑兵 / 重步兵",
@@ -98,6 +99,14 @@ def _explain(rows, field):
         p["note"] = " · ".join(tags + ([trait] if trait else []))
 
 
+def _guard(pool):
+    ready = [r for r in pool if r["type"] == "短刀" and r["level"] >= GUARD_LEVEL
+             and r["fatigue"] >= 50 + ENTRY_COST]
+    return min(ready, key=lambda r: (r["level"] >= 99, not r["retained"],
+                                     r["empty_slots"] if r["empty_slots"] is not None else 4,
+                                     -(r["combat"] or {}).get("speed", 0), -r["level"]), default=None)
+
+
 def _trial(pool, review, reference):
     if not review:
         return None, ""
@@ -106,28 +115,24 @@ def _trial(pool, review, reference):
     if len(current) != 6 or {r["_sid"] for r in current} != set(members):
         return None, ""
     missed = sum(m["missed"] for m in members.values())
-    gained = sum(m["exp"] for m in members.values() if m["level"] < 99)
     note = f"上次同阵容打了 {review['battles']} 战，"
     if not review["clear"] or missed:
         note += "通关" if review["clear"] else "未通关"
-        return None, note + f"，少吃经验 {missed} 人次，先不减少护卫。"
+        note += f"，少吃经验 {missed} 人次。" if missed else "。"
+        if review.get("restore"):
+            removed, added = review["restore"]
+            old = next(r for r in current if r["_sid"] == removed)
+            new = next((r for r in pool if r["_sid"] == added), None)
+            if new and _guard([new]) and all(r["name"] != new["name"] for r in current if r is not old):
+                new["_replaces"] = removed
+                return [new if r is old else r for r in current], (
+                    note + f"把{old['name']}换回{new['name']}，这六振用现有装备打通过，全员每战都拿到了经验。")
+        return None, note
+    gained = sum(m["exp"] for m in members.values() if m["level"] < 99)
     note += f"全员每战都拿到经验并通关，未满级成员合计获得 {gained:,} 经验。"
-    guards = [r for r in current if r["level"] == 99]
     if any(r["level"] < reference for r in current):
-        return current, note + "这套已打通，先保留原班。"
-    if len(guards) < 2:
-        return None, note
-    names = {r["name"] for r in current}
-    new = next((r for r in pool if r["name"] not in names and r["level"] < 99
-                and r["fatigue"] >= 50 + ENTRY_COST), None)
-    if not new:
-        return None, note
-    if new["level"] >= reference:
-        return None, note
-    old = min(guards, key=lambda r: (members[r["_sid"]]["honors"], r["fatigue"]))
-    new["_replaces"] = old["_sid"]
-    return [r if r is not old else new for r in current], (
-        note + f"试把{old['name']}换成{new['name']}（极 {new['level']}），只换一振，新阵容还没实测。")
+        return current, note + "先保留原班。"
+    return None, note
 
 
 def suggest_ultra(roster, teams, target, field, *, review=None):
@@ -146,7 +151,8 @@ def suggest_ultra(roster, teams, target, field, *, review=None):
                              -r["fatigue"], r["name"]))
     rows, note = _trial(pool, review, reference)
     if not rows:
-        picks = {}
+        guard = _guard(pool)
+        picks = {guard["name"]: guard} if guard else {}
         for row in pool:
             if row["level"] < reference:
                 break
@@ -154,10 +160,12 @@ def suggest_ultra(roster, teams, target, field, *, review=None):
             if len(picks) == 6:
                 break
         rows = list(picks.values())
+    guard = _guard(rows)
     # 同伤时靠前者优先拿誉。满级护卫压后，同组保留原站位顺序。
     slots = teams.get(str(target), {}).get("slots") or {}
     positions = {str(sid): i for i in range(1, 7) if (sid := slots.get(str(i)))}
-    rows.sort(key=lambda row: (row["level"] >= 99,
+    learners = sum(r["level"] < 99 for r in rows)
+    rows.sort(key=lambda row: (row["level"] >= 99, bool(learners) and row is guard and row["level"] >= 99,
                                positions.get(row.get("_replaces", row["_sid"]), 7)))
     for row in rows:
         row.pop("_sid")
@@ -168,8 +176,12 @@ def suggest_ultra(roster, teams, target, field, *, review=None):
     if len(rows) < 6:
         head += problem or f"达到参考等级的只有 {len(rows)} 振，还差 {6-len(rows)} 振，先试难度·难。"
     else:
-        learners = sum(r["level"] < 99 for r in rows)
         head += "全队练级。" if learners == 6 else f"练级 {learners} 振，满级补位 {6-learners} 振。"
+        if guard:
+            note += f"{guard['name']}（极短 {guard['level']} 级）做护卫"
+            note += "，也能练级。" if guard["level"] < 99 else "。"
+        else:
+            note += f"队内没有进场仍带花的极 {GUARD_LEVEL} 级以上短刀，按现有练度试排。"
         head += f"保留 {retained} 振，调入 {6-retained} 振。"
         if all(r["empty_slots"] is not None for r in rows):
             empty = sum(r["empty_slots"] for r in rows)
@@ -178,7 +190,7 @@ def suggest_ultra(roster, teams, target, field, *, review=None):
             head += "刀装数量待核对。"
     formation = {
         "target_team": target, "candidates": rows, "wanted_types": list(dict.fromkeys(r["type"] for r in rows)) or list(TROOPS),
-        "template_note": f"强度 {field.difficulty} 格，通关参考极 {reference} 级。优先练达标的未满级刀，只选满血成员，不借其他队的刀。",
+        "template_note": f"强度 {field.difficulty} 格，通关参考极 {reference} 级。优先留一振极 {GUARD_LEVEL} 级以上、进场仍带花的短刀做护卫，能兼练优先，只选满血成员，不借其他队的刀。",
         "train_note": note + "套用预设只换人，空位要另补刀装。",
     }
     troops = []
