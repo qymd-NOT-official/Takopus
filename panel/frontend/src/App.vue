@@ -24,6 +24,9 @@ import NotificationCenter from './components/NotificationCenter.vue'
 import Onigiri from './components/Onigiri.vue'
 import ImmediateExpeditionFields from './components/ImmediateExpeditionFields.vue'
 import InboxWatchTaskInfo from './components/InboxWatchTaskInfo.vue'
+import GameBar from './components/GameBar.vue'
+import GameIcon from './components/GameIcon.vue'
+import type { HonmaruProfile } from './types'
 import HonmaruHome from './components/HonmaruHome.vue'
 import SwordArchivePanel from './components/SwordArchivePanel.vue'
 import { appServer } from './server'
@@ -112,6 +115,14 @@ const message = ref('')
 type AppTab = 'home' | 'planning' | 'swords' | 'office' | 'tasks' | 'workflow' | 'devtools' | 'report' | 'archive' | 'system'
 type WorkshopTab = Extract<AppTab, 'office' | 'tasks' | 'workflow' | 'devtools'>
 const tab = ref<AppTab>('home')
+const homeProfile = ref<HonmaruProfile>()
+const homeView = ref<InstanceType<typeof HonmaruHome>>()
+const serverLabel = computed(() => jpMode ? '日服本丸' : ledgerMode.value ? '纯净账房' : '国服本丸')
+async function openProfile() {
+  tab.value = 'home'
+  await nextTick()
+  homeView.value?.openProfile()
+}
 const raidRecoveryRunId = ref('')
 function openRaidRecovery(runId: string) {
   raidRecoveryRunId.value = runId
@@ -652,17 +663,20 @@ watch(tab, value => {
 
 <template>
   <div class="shell" :class="{ 'ledger-mode': ledgerMode, 'workshop-open': workshopActive }">
-    <header class="rail">
-      <div class="rail-brand">Takopus<small>{{ jpMode ? '日服本丸' : ledgerMode ? '纯净账房' : '国服本丸' }}</small></div>
+    <GameBar :profile="homeProfile" :ledger="ledgerMode" :server-label="serverLabel" @profile="openProfile">
+        <NotificationCenter v-if="!ledgerMode && !jpMode" @open-entry="openIncidentEntry" />
+        <button class="theme-button" :title="theme === 'washi' ? '切换像素主题' : '切换和纸主题'" :aria-label="theme === 'washi' ? '切换像素主题' : '切换和纸主题'" @click="toggleTheme"><GameIcon name="sun" /></button>
+    </GameBar>
+    <aside class="rail">
       <nav class="rail-nav" aria-label="主导航">
-        <button v-if="ledgerMode" class="nav-report active">本丸账房</button>
+        <button v-if="ledgerMode" class="nav-report active"><GameIcon name="chest" />本丸账房</button>
         <template v-else>
-          <button class="nav-home" :class="{ active: tab === 'home' }" @click="tab = 'home'">我的本丸</button>
-          <button class="nav-planning" :class="{ active: tab === 'planning' }" @click="tab = 'planning'">规划</button>
-          <button class="nav-workshop" :class="{ active: workshopActive }" @click="openWorkshop">功能</button>
-          <button class="nav-report" :class="{ active: tab === 'report' }" @click="tab = 'report'">仓库</button>
-          <button class="nav-swords" :class="{ active: tab === 'swords' || tab === 'archive' }" @click="tab = 'swords'">刀剑</button>
-          <button class="nav-system" :class="{ active: tab === 'system' }" @click="tab = 'system'">设置</button>
+          <button class="nav-home" :class="{ active: tab === 'home' }" @click="tab = 'home'"><GameIcon name="home" />我的本丸</button>
+          <button class="nav-planning" :class="{ active: tab === 'planning' }" @click="tab = 'planning'"><GameIcon name="expedition" />规划</button>
+          <button class="nav-workshop" :class="{ active: workshopActive }" @click="openWorkshop"><GameIcon name="overview" />功能</button>
+          <button class="nav-report" :class="{ active: tab === 'report' }" @click="tab = 'report'"><GameIcon name="chest" />仓库</button>
+          <button class="nav-swords" :class="{ active: tab === 'swords' || tab === 'archive' }" @click="tab = 'swords'"><GameIcon name="training" />刀剑</button>
+          <button class="nav-system" :class="{ active: tab === 'system' }" @click="tab = 'system'"><GameIcon name="gear" />设置</button>
         </template>
       </nav>
       <div class="rail-control" :title="[stagePlace, stageFlavor, stageSub].join(' · ')">
@@ -674,15 +688,14 @@ watch(tab, value => {
           :title="control === 'auto' ? '等当前步骤或本圈安全结束，再暂停国服任务和远征排班' : control === 'yielding' ? '请等到出现交还按钮后再操作' : '恢复国服排班和等待中的任务'"
           @click="handover">{{ changingControl ? '确认中…' : control === 'player' ? '交还麻麻露' : control === 'yielding' ? '正在交接…' : '我要玩' }}</button>
       </div>
-      <div class="rail-tools">
-        <NotificationCenter v-if="!ledgerMode && !jpMode" @open-entry="openIncidentEntry" />
-        <button v-if="launcherAvailable" class="launcher-return" type="button" :aria-label="returningToLauncher ? '正在返回…' : '返回启动器'" title="返回启动器，不会停止正在运行的任务" :disabled="returningToLauncher" @click="returnToLauncher"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M2 1h12v14H2v-2h10V3H2zM4 4h2v3h4v2H6v3H4v-2H2V9H1V7h1V6h2z"/></svg></button>
-        <button class="theme-button" :title="theme === 'washi' ? '切换像素主题' : '切换和纸主题'" :aria-label="theme === 'washi' ? '切换像素主题' : '切换和纸主题'" @click="toggleTheme"></button>
-      </div>
       <div v-if="tab !== 'home'" class="rail-garden">
         <Onigiri :mood="stageMood" />
       </div>
-    </header>
+      <button v-if="launcherAvailable" class="slot-return" type="button" title="返回启动器，不会停止正在运行的任务"
+        :disabled="returningToLauncher" @click="returnToLauncher">
+        <i :class="{ jp: jpMode }"></i><span>{{ serverLabel }}<small>{{ returningToLauncher ? '正在返回…' : '返回启动器' }}</small></span>
+      </button>
+    </aside>
     <nav v-if="!ledgerMode && workshopActive" class="workshop-nav" aria-label="功能">
       <div class="workshop-title"><strong>功能</strong><small>看实况、搭流程，需要时再调玩法</small></div>
       <div class="workshop-tabs">
@@ -767,7 +780,7 @@ watch(tab, value => {
         <p v-if="message" class="toast" @click="message = ''">{{ message }}</p>
       </section>
     </MaamaruFrame>
-    <MaamaruFrame v-else-if="!loading && tab === 'home'" variant="single" page-class="single-layout personal-home-page"><HonmaruHome :mood="stageMood" :server="appServer" :activity="jpMode ? null : dashboardRun" :busy="jpMode ? false : running" @office="tab = 'office'" @report="tab = 'report'" @records="reportEntry = 'records'; tab = 'report'" @planning="tab = 'planning'" @resume-raid="openRaidRecovery" /></MaamaruFrame>
+    <MaamaruFrame v-else-if="!loading && tab === 'home'" variant="single" page-class="single-layout personal-home-page"><HonmaruHome ref="homeView" @profile="homeProfile = $event" :mood="stageMood" :server="appServer" :activity="jpMode ? null : dashboardRun" :busy="jpMode ? false : running" @office="tab = 'office'" @report="tab = 'report'" @records="reportEntry = 'records'; tab = 'report'" @planning="tab = 'planning'" @resume-raid="openRaidRecovery" /></MaamaruFrame>
     <MaamaruFrame v-else-if="!loading && tab === 'office'" variant="overview" page-class="overview-layout">
       <aside class="home-functions" :class="{ editing: editingHome }">
         <div class="home-functions-head">

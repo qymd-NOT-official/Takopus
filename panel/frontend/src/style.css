@@ -65,25 +65,6 @@ button { cursor: pointer; }
 .bubble-rice { right: 9%; }
 .bubble-rice::after { right: 20px; }
 @keyframes stage-bubble-pop { from { transform: translateY(4px); opacity: 0; } to { transform: none; opacity: 1; } }
-.rail-nav button::before, .theme-button::before { content: ''; display: inline-block; width: 16px; height: 16px; margin-right: 8px; vertical-align: -3px; background: currentColor; -webkit-mask: var(--nav-icon) center / contain no-repeat; mask: var(--nav-icon) center / contain no-repeat; image-rendering: pixelated; }
-.rail-nav .nav-home { --nav-icon: url('/static/img/ui/home.png'); }
-.rail-nav .nav-swords { --nav-icon: url('/static/img/ui/sword.svg'); }
-.rail-nav .nav-office { --nav-icon: url('/static/img/ui/office.svg'); }
-.rail-nav .nav-tasks { --nav-icon: url('/static/img/ui/gear.png'); }
-.rail-nav .nav-report { --nav-icon: url('/static/img/ui/menuList.png'); }
-.rail-nav .nav-planning { --nav-icon: url('/static/img/ui/scrollVertical.png'); }
-.rail-nav .nav-lists { --nav-icon: url('/static/img/ui/menuList.png'); }
-.rail-nav .nav-schedule { --nav-icon: url('/static/img/ui/expedition.png'); }
-.rail-nav .nav-workflow { --nav-icon: url('/static/img/ui/workflow.svg'); }
-.rail-nav .nav-workshop { --nav-icon: url('/static/img/ui/workflow.svg'); }
-.rail-nav .nav-archive { --nav-icon: url('/static/img/ui/scrollVertical.png'); }
-.rail-nav .nav-system { --nav-icon: url('/static/img/ui/wrench.png'); }
-.launcher-return { height: 30px; padding: 0 10px; color: var(--fox-gold-deep); background: var(--paper-card); border: 1px solid var(--paper-line); border-radius: 6px; font-size: 11px; }
-.launcher-return:hover { color: var(--ink); border-color: var(--fox-gold); }
-.launcher-return:disabled { cursor: wait; opacity: .6; }
-.theme-button { --nav-icon: url('/static/img/ui/contrast.png'); display: grid; width: 34px; min-width: 34px; height: 34px; padding: 0; place-items: center; color: var(--ink-dim); background: var(--paper-card); border: 1px solid var(--paper-line); border-radius: 6px; }
-.theme-button::before { margin: 0; }
-
 /* 自动执行退到「流程工房」里：顶栏只留一个入口，运行、搭建和玩法设置在这里分层。 */
 .workshop-nav {
   flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 18px;

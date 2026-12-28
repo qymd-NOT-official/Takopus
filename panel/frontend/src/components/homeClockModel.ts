@@ -15,6 +15,22 @@ export function homeMoments(state: HonmaruSituation | null, now: number) {
     .sort((a, b) => Number(b.done) - Number(a.done) || gameStamp(a.time) - gameStamp(b.time))
 }
 
+// Keep individual finish times for the clock and the detailed view.
+export function homeBrief(state: HonmaruSituation | null, now: number) {
+  const moments = homeMoments(state, now)
+  const finished = moments.filter(m => m.done && m.key.startsWith('forge-'))
+  const rows = moments.filter(m => !finished.includes(m) || m === finished[0])
+  return rows.map(m => {
+    const group = m === finished[0] && finished.length > 1
+    return {
+      ...m,
+      label: group ? '锻刀' : m.label.replace(/完成$/, ''),
+      status: group ? `预计完成 ${finished.length} 炉` : remainingTime(m.time, now),
+      details: group ? finished : [m],
+    }
+  })
+}
+
 export function remainingTime(time: string, now: number) {
   const seconds = Math.ceil((gameStamp(time) - now) / 1000)
   if (!Number.isFinite(seconds)) return '时间待确认'

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GameIcon from './GameIcon.vue'
 // 异常与通知中心：顶栏铃铛 + 事故单抽屉。
 // 每张事故单按统一格式展示——发生了什么 / 可能原因 / 现在该做什么 /
 // 是否必须人工接管 / 对应任务入口 / 去重编号。
@@ -64,7 +65,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
       :aria-label="unread ? `通知中心，${unread} 张事故单待处理` : '通知中心'"
       @click="open = !open"
     >
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M7 1h2v2h2v1h1v5h1v1h1v2H2v-2h1V9h1V4h1V3h2zM6 13h4v2H6z"/></svg>
+      <GameIcon name="bell" />
       <i v-if="unread">{{ unread > 99 ? '99+' : unread }}</i></button>
 
     <section v-if="open" class="notice-drawer" aria-label="异常与通知中心">

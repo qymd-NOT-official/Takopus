@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DayTimeline, HonmaruSituation } from '../types'
-import { clockSegments, homeMoments, remainingTime, situationSegments } from './homeClockModel'
+import { clockSegments, homeBrief, homeMoments, remainingTime, situationSegments } from './homeClockModel'
 
 const now = Date.parse('2026-10-03T23:00:00+08:00')
 describe('home countdowns and clock', () => {
@@ -24,6 +24,15 @@ describe('home countdowns and clock', () => {
     expect(remainingTime(moments[1]!.time, now)).toBe('2:00:00')
     expect(remainingTime('2026-10-03 23:00:01', now)).toBe('00:01')
     expect(homeMoments(null, now)).toEqual([])
+  })
+  it('groups only elapsed forge timers and keeps each timestamp', () => {
+    const state = { parties: [], kiwame_return: [], forge_slots: [22, 21, 23].map((hour, i) => ({
+      slot_no: i + 1, finished_at: `2026-10-03 ${hour}:10:00`,
+    })) } as unknown as HonmaruSituation
+    const rows = homeBrief(state, now)
+    expect(rows.map(m => [m.label, m.status])).toEqual([['锻刀', '预计完成 2 炉'], ['三号炉', '10:00']])
+    expect(rows[0]?.details.map(m => m.key)).toEqual(['forge-2', 'forge-1'])
+    expect(homeMoments(state, now)).toHaveLength(3)
   })
   it('uses actual run duration across midnight and leaves unknown task duration as a point', () => {
     const data = { day_start: now / 1000 - 23 * 3600, expeditions: [],

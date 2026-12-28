@@ -18,6 +18,7 @@ type ChatLine = { who: 'rice' | 'kogi'; text: string }
 const phase = ref<Phase>('idle')
 const riceLine = ref('')
 const kogiLine = ref('')
+const greeting = computed(() => isHasebe.value ? '主，欢迎回来。' : '欢迎回到本丸。')
 const clickLines = {
   rice: ['米饭压实啦！', '海苔贴得好好的！', '要一起喝茶吗？'],
   kogi: ['哦呀，叫我吗？', '毛发可要轻些摸。', '来杯茶，再配些油豆腐吧。'],
@@ -166,6 +167,7 @@ onBeforeUnmount(() => { disposed = true; clearTimers(); bounces.forEach(animatio
   <div class="stage-actors" :class="`phase-${phase}`">
     <button type="button" class="stage-kogi" :aria-label="isHasebe ? '和压切长谷部打招呼' : '和小狐丸打招呼'" :style="isHasebe ? { backgroundImage: `url('/static/img/hasebe_frames/v1/idle.png')` } : undefined" @click="poke('kogi', $event)"></button>
     <Onigiri :mood="mood" @pet="poke('rice')" />
+    <div v-if="phase === 'idle' && mood === 'idle' && !kogiLine && !riceLine" class="stage-bubble bubble-kogi">{{ greeting }}</div>
     <div v-if="kogiLine" class="stage-bubble bubble-kogi" role="status">{{ kogiLine }}</div>
     <div v-if="riceLine" class="stage-bubble bubble-rice" role="status">{{ riceLine }}</div>
   </div>

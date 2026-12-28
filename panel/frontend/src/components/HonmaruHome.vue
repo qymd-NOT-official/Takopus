@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import GameIcon from './GameIcon.vue'
+import HanafudaScene from './report/HanafudaScene.vue'
+import { currentScene, sceneryOptions } from '../scenery'
 import StageActors from './StageActors.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, shallowRef, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import { startJpBrowser } from '../jpListener'
 import { buildJournalPosts, workStory } from '../honmaruJournal'
@@ -9,14 +12,25 @@ import type { DayTimeline, EventTimelineEntry, EventTimelineReport, HonmaruNote,
 import PaperCard from './PaperCard.vue'
 import HonmaruClock from './HonmaruClock.vue'
 import HonmaruStatus from './HonmaruStatus.vue'
-import { homeMoments, remainingTime } from './homeClockModel'
+import { homeBrief } from './homeClockModel'
 import { activityTitle, activityStep, eventTime, runStatusLabel, shanghaiDate, signed } from './report/reportModel'
 
 const props = defineProps<{ mood: 'idle' | 'run' | 'think' | 'done' | 'error'; activity: any; busy: boolean; server?: string }>()
 const isJp = computed(() => props.server === 'jp')
-const emit = defineEmits<{ office: []; report: []; records: []; planning: []; resumeRaid: [runId: string] }>()
+const emit = defineEmits<{ profile: [value: HonmaruProfile]; office: []; report: []; records: []; planning: []; resumeRaid: [runId: string] }>()
 const emptyProfile = (): HonmaruProfile => ({ honmaru_name: '', saniwa_name: '', province: '', attendant: '', motto: '', joined_on: '', avatar: '' })
 const profile = ref<HonmaruProfile>(emptyProfile())
+watch(profile, value => emit('profile', value))
+const profileDialog = ref<HTMLDialogElement>()
+function openProfile() { profileDialog.value?.showModal() }
+defineExpose({ openProfile })
+
+// The stage switch is a local preview. Permanent scenery stays in Settings.
+const scene = shallowRef(currentScene.value)
+watch(currentScene, value => { scene.value = value })
+function nextScene() {
+  scene.value = sceneryOptions[(sceneryOptions.indexOf(scene.value) + 1) % sceneryOptions.length]
+}
 const draft = ref<HonmaruProfile>(emptyProfile())
 const notes = ref<HonmaruNote[]>([])
 const runs = ref<any[]>([])
@@ -74,13 +88,11 @@ watch(() => editingProfile.value || writing.value, async open => {
   editor.value?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:not([type="file"]), textarea')?.focus()
 })
 const today = computed(() => shanghaiDate(now.value / 1000))
-const todayLabel = computed(() => new Date(`${today.value}T12:00:00+08:00`).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long', timeZone: 'Asia/Shanghai' }))
 const daysTogether = computed(() => {
   if (!profile.value.joined_on) return null
   const days = Math.floor((Date.parse(`${today.value}T00:00:00+08:00`) - Date.parse(`${profile.value.joined_on}T00:00:00+08:00`)) / 86400000) + 1
   return Number.isFinite(days) && days > 0 ? days.toLocaleString() : null
 })
-const welcome = computed(() => profile.value.saniwa_name ? `${profile.value.saniwa_name}，欢迎回来。` : '欢迎回到本丸。')
 const active = computed(() => props.busy || props.activity?.active)
 const currentActivityTitle = computed(() => activityTitle(props.activity))
 const currentActivityStep = computed(() => activityStep(props.activity))
@@ -114,7 +126,7 @@ const activityPlan = computed(() => {
   const activity = dayPlan.value?.activity
   return activity && activity.name === nearestEvent.value?.name ? activity : null
 })
-const situationMoments = computed(() => homeMoments(situation.value, now.value))
+const situationMoments = computed(() => homeBrief(situation.value, now.value))
 const resourceNames = ['小判', '木炭', '玉钢', '冷却材', '砥石', '委托符', '加速符']
 function fmt(value: number | null | undefined) { return value == null ? '尚未记录' : Math.round(value).toLocaleString() }
 function resource(name: string) {
@@ -300,36 +312,28 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
   <div class="honmaru-home">
     <p v-if="loadErrors.length" class="home-load-error" role="alert">{{ loadErrors.join('、') }}暂时没读到。<button type="button" :disabled="loading" @click="refresh">重新读取</button></p>
     <p v-if="notice" class="home-notice" role="status">{{ notice }}</p>
-    <header class="honmaru-stage garden-home">
-      <div class="garden-greeting">
-        <time>{{ todayLabel }}</time>
-        <h2>{{ welcome }}</h2>
-        <div class="garden-status">
-          <strong>{{ active ? currentActivityTitle : isJp ? '日服本丸 · 数据自动更新' : '麻麻露待命中' }}</strong>
-          <small v-if="active && currentActivityStep">{{ currentActivityStep }}</small>
-        </div>
-        <div class="garden-actions">
-          <button v-if="isJp" type="button" :disabled="launchingGame" @click="launchGame">{{ launchingGame ? '启动中…' : '启动游戏' }}</button>
-          <button v-else type="button" :disabled="!homeReady" @click="writeNote()">＋ 写小记</button>
-          <button v-if="active" type="button" @click="emit('office')">去执务台 →</button>
-          <button v-else-if="!isJp" type="button" @click="emit('planning')">查看今日委托</button>
-        </div>
-      </div>
+    <header class="honmaru-stage garden-home" :style="{ backgroundImage: `url('/static/img/${scene.image}')` }">
+      <button class="scene-next" title="临时切换景趣，常用景趣可在设置里更改" @click="nextScene">{{ scene.label }}　▸</button>
       <StageActors :mood="mood" />
     </header>
-    <aside class="honmaru-profile" aria-label="审神者档案">
-      <div class="profile-portrait"><img v-if="profile.avatar" :src="profile.avatar" alt="我的头像"><span v-else aria-hidden="true">{{ (profile.saniwa_name || profile.honmaru_name || '丸').slice(0, 1) }}</span></div>
-      <h1>{{ homeName }}</h1>
-      <p class="profile-motto">{{ profile.motto || '留一句喜欢的话，给每次回来的自己。' }}</p>
-      <div v-if="daysTogether" class="profile-anniversary"><small>就任第</small><strong>{{ daysTogether }}<span> 天</span></strong></div>
-      <dl class="profile-facts">
-        <div><dt>审神者</dt><dd>{{ profile.saniwa_name || '还没留名' }}</dd></div>
-        <div><dt>属国</dt><dd>{{ profile.province || '待填写' }}</dd></div>
-        <div><dt>近侍</dt><dd :title="situation?.secretary.observed_at ? situationTime(situation.secretary.observed_at) : ''">{{ situation?.secretary.name || profile.attendant || '待同步' }}</dd></div>
-        <div><dt>就任日</dt><dd>{{ profile.joined_on?.replaceAll('-', '.') || '待填写' }}</dd></div>
-      </dl>
-      <button type="button" class="home-text-button profile-edit" :disabled="!homeReady" @click="editProfile">{{ profile.saniwa_name ? '整理我的档案' : '写下我的档案' }} <span aria-hidden="true">↗</span></button>
-    </aside>
+    <dialog ref="profileDialog" class="home-dialog-shell" aria-label="本丸档案">
+      <section class="home-dialog">
+        <header><h2>本丸档案</h2><button type="button" aria-label="关闭" @click="profileDialog?.close()">×</button></header>
+        <aside class="honmaru-profile" aria-label="审神者档案">
+          <div class="profile-portrait"><img v-if="profile.avatar" :src="profile.avatar" alt="我的头像"><GameIcon v-else name="fish" /></div>
+          <h1>{{ homeName }}</h1>
+          <p class="profile-motto">{{ profile.motto || '留一句喜欢的话，给每次回来的自己。' }}</p>
+          <div v-if="daysTogether" class="profile-anniversary"><small>就任第</small><strong>{{ daysTogether }}<span> 天</span></strong></div>
+          <dl class="profile-facts">
+            <div><dt>审神者</dt><dd>{{ profile.saniwa_name || '还没留名' }}</dd></div>
+            <div><dt>属国</dt><dd>{{ profile.province || '待填写' }}</dd></div>
+            <div><dt>近侍</dt><dd :title="situation?.secretary.observed_at ? situationTime(situation.secretary.observed_at) : ''">{{ situation?.secretary.name || profile.attendant || '待同步' }}</dd></div>
+            <div><dt>就任日</dt><dd>{{ profile.joined_on?.replaceAll('-', '.') || '待填写' }}</dd></div>
+          </dl>
+          <button type="button" class="home-text-button profile-edit" :disabled="!homeReady" @click="profileDialog?.close(); editProfile()">{{ profile.saniwa_name ? '整理我的档案' : '写下我的档案' }} <span aria-hidden="true">↗</span></button>
+        </aside>
+      </section>
+    </dialog>
 
     <section class="honmaru-journal" aria-label="本丸动态">
       <div v-for="block in interruptedRaids" :key="block.run_id" class="home-raid-reminder" role="status">
@@ -337,13 +341,17 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
         <button type="button" class="home-text-button" @click="emit('resumeRaid', block.run_id!)">去继续 →</button>
       </div>
 
-      <div class="journal-filter" aria-label="记录筛选"><button type="button" :class="{ selected: filter === 'all' }" :aria-pressed="filter === 'all'" @click="filter = 'all'; limit = 8">本丸动态</button><button type="button" :class="{ selected: filter === 'notes' }" :aria-pressed="filter === 'notes'" @click="filter = 'notes'; limit = 8">我的小记 <span>{{ notes.length }}</span></button><button type="button" class="journal-refresh" :disabled="loading" @click="refresh">{{ loading ? '整理中…' : '刷新' }}</button></div>
-      <button v-if="isJp && filter === 'notes'" type="button" class="home-text-button" :disabled="!homeReady" @click="writeNote()">＋ 写小记</button>
+      <div class="journal-filter" aria-label="记录筛选">
+        <button type="button" :class="{ selected: filter === 'all' }" :aria-pressed="filter === 'all'" @click="filter = 'all'; limit = 8"><GameIcon name="book" />本丸手账</button>
+        <button type="button" :class="{ selected: filter === 'notes' }" :aria-pressed="filter === 'notes'" @click="filter = 'notes'; limit = 8">我的小记</button>
+        <button type="button" class="journal-refresh" title="刷新" aria-label="刷新" :disabled="loading" @click="refresh"><GameIcon name="refresh" /></button>
+        <button type="button" class="game-key" :disabled="!homeReady" @click="writeNote()"><GameIcon name="edit" />写小记</button>
+      </div>
       <div v-if="!entries.length" class="journal-empty"><span aria-hidden="true">✿</span><h3>{{ loading ? '正在翻看本丸记录…' : '日子还长，慢慢记。' }}</h3><p>{{ filter === 'notes' ? '今天的碎念、喜欢的一刻，都可以写在这里。' : '你写下的小记和最近的执务记录，会按日期留在这里。' }}</p><button v-if="!loading" type="button" class="home-text-button" :disabled="!homeReady" @click="writeNote()">写下第一笔 →</button></div>
       <section v-for="group in groups" :key="group.date" class="journal-day">
         <h3 class="journal-date">{{ dateLabel(group.date) }}<span v-if="group.date === today">{{ today.replaceAll('-', '.') }}</span></h3>
         <article v-for="entry in group.entries" :key="entry.key" class="journal-entry" :class="{ 'personal-entry': entry.note, 'attention-entry': attention(entry.run), 'new-sword-entry': entry.post?.firstObtained || entry.post?.milestone }">
-          <template v-if="entry.note"><header class="entry-head"><span class="entry-avatar personal-avatar"><img v-if="profile.avatar" :src="profile.avatar" alt=""><span v-else aria-hidden="true">{{ (profile.saniwa_name || '审').slice(0, 1) }}</span></span><span class="entry-identity"><strong>{{ profile.saniwa_name || '审神者' }}</strong><small>我的小记 · <time>{{ eventTime(entry.ts) }}</time></small></span><button type="button" class="home-text-button" @click="writeNote(entry.note)">修改</button></header><p class="entry-body">{{ entry.note.body }}</p><small v-if="entry.note.updated_at" class="entry-updated">修改于 {{ eventTime(entry.note.updated_at) }}</small></template>
+          <template v-if="entry.note"><header class="entry-head"><span class="entry-avatar personal-avatar"><img v-if="profile.avatar" :src="profile.avatar" alt=""><GameIcon v-else name="fish" /></span><span class="entry-identity"><strong>{{ profile.saniwa_name || '审神者' }}</strong><small>我的小记 · <time>{{ eventTime(entry.ts) }}</time></small></span><button type="button" class="home-text-button" @click="writeNote(entry.note)">修改</button></header><p class="entry-body">{{ entry.note.body }}</p><small v-if="entry.note.updated_at" class="entry-updated">修改于 {{ eventTime(entry.note.updated_at) }}</small></template>
           <template v-else-if="entry.post"><header class="entry-head"><span class="entry-avatar" :class="entry.post.avatar ? 'author-avatar' : 'fox-avatar'"><img :src="entry.post.avatar || '/static/img/fox_frames/v2/idle/transparent/frame_01.png'" @error.once="($event.target as HTMLImageElement).src = '/static/img/ui/' + entry.post.icon" alt=""></span><span class="entry-identity"><strong>{{ entry.post.author }}</strong><small>{{ entry.post.label }} · <time>{{ eventTime(entry.ts) }}</time></small></span></header><div class="entry-story"><h4>{{ entry.post.title }}</h4><p>{{ entry.post.text }}</p><div v-if="entry.post.facts.length" class="entry-facts"><span v-for="fact in entry.post.facts" :key="fact">{{ fact }}</span></div></div><footer v-if="entry.post.label !== '刀剑手记'"><button type="button" class="home-text-button" @click="emit('records')">去账房翻记录 →</button></footer></template>
           <template v-else>
             <header class="entry-head">
@@ -367,27 +375,40 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
     </section>
 
     <aside class="honmaru-keepsakes" aria-label="小报与账房">
-      <HonmaruClock :timeline="dayPlan" :now="now" :situation="isJp ? situation : null" :read-only="isJp" @open="isJp ? emit('report') : emit('planning')" />
       <PaperCard variant="dashboard" class="home-brief" aria-label="本丸近况">
-        <header class="brief-meta"><span>狐之助小报</span><button type="button" class="home-text-button" :disabled="syncingSituation || active" @click="syncSituation">{{ syncingSituation ? '读取中…' : '同步近况' }}</button></header>
+        <header class="brief-meta"><span><GameIcon name="daily" />本丸近况</span><button type="button" class="home-text-button" :disabled="syncingSituation || active" @click="syncSituation">{{ syncingSituation ? '读取中…' : '同步近况' }}</button></header>
         <p v-if="situationError" class="home-load-error" role="alert">{{ situationError }}</p>
         <p v-if="isJp && situation" class="home-muted">近况读取于 {{ situation.parties_observed_at || situation.secretary.observed_at || '时间待确认' }}</p>
         <p v-if="!situation" class="home-muted">{{ isJp ? '打开日服浏览器，进入本丸后更新近况。' : '进入本丸后，同步近况。' }}</p>
         <div v-else-if="situationMoments.length" class="situation-moments">
-          <div v-for="moment in situationMoments" :key="moment.key" class="situation-moment" :title="`${gameTime(moment.time)} · ${situationTime(moment.observedAt)}`"><strong>{{ moment.label }}</strong><span :class="{ 'moment-done': moment.done }">{{ remainingTime(moment.time, now) }}</span></div>
+          <div v-for="moment in situationMoments" :key="moment.key" class="situation-moment"
+            :title="moment.details.map(m => `${m.label} ${gameTime(m.time)} · ${situationTime(m.observedAt)}`).join('\n')">
+            <strong><GameIcon :name="moment.key.startsWith('forge') ? 'forge' : moment.key === 'duty' ? 'leaf' : moment.key.startsWith('party') ? 'expedition' : 'schedule'" />{{ moment.label }}</strong>
+            <span :class="{ 'moment-done': moment.done }">{{ moment.status }}</span>
+          </div>
         </div>
         <p v-else class="home-muted">已同步记录中没有远征、锻刀或手入倒计时。</p>
+        <div v-if="active" class="work-status">{{ currentActivityTitle }} {{ currentActivityStep }}</div>
+        <button v-if="active" class="game-key action" @click="emit('office')">去执务台　▸</button>
+        <button v-else-if="!isJp" class="game-key action" @click="emit('planning')">查看今日委托　▸</button>
+        <button v-if="isJp" class="game-key action" :disabled="launchingGame" @click="launchGame">{{ launchingGame ? '启动中…' : '启动游戏' }}</button>
         <HonmaruStatus v-if="isJp" :situation="situation" :now="now" />
       </PaperCard>
       <section class="home-planning-card home-event-card">
-        <p class="home-eyebrow">近期活动</p>
+        <div v-if="nearestEvent" class="event-banner">
+          <HanafudaScene v-if="nearestEvent.name.includes('秘宝之里')" />
+          <span>{{ timeline?.ongoing.includes(nearestEvent) ? '活动中' : '即将开始' }}</span>
+          <h2>{{ nearestEvent.name }}</h2>
+        </div>
         <template v-if="nearestEvent">
-          <h2><span aria-hidden="true">⚑</span> {{ nearestEvent.name }}</h2>
+          <progress v-if="nearestEvent.budget?.tama_current != null && nearestEvent.budget.tama_target && nearestEvent.budget.tama_target > 0"
+            aria-label="活动进度" :value="nearestEvent.budget.tama_current" :max="nearestEvent.budget.tama_target" />
           <dl class="planning-rows"><div><dt>{{ eventMomentLabel(nearestEvent) }}</dt><dd><span class="pencil-mark">{{ eventMoment(nearestEvent) }}</span></dd></div><div><dt>预算</dt><dd :class="{ 'budget-ready': nearestEvent.budget?.sufficient === true }">{{ eventBudget(nearestEvent) }}</dd></div><div v-if="nearestEvent.budget?.tama_current != null"><dt>{{ nearestEvent.budget.currency || '活动点数' }}</dt><dd>{{ fmt(nearestEvent.budget.tama_current) }}{{ nearestEvent.budget.tama_target != null ? ` / ${fmt(nearestEvent.budget.tama_target)}` : '' }}</dd></div><div v-if="activityPlan"><dt>今天完成</dt><dd>{{ activityPlan.completed_today }} 圈</dd></div><div v-if="activityPlan"><dt>接下来建议</dt><dd>{{ activityPlan.target_runs }} 圈</dd></div></dl>
         </template>
         <template v-else><h2><span aria-hidden="true">⚑</span> {{ isJp ? '日服活动日程待同步' : '暂无近期活动' }}</h2><p class="planning-note">{{ isJp ? '这里只展示日服日程，不套用国服活动安排。' : '有新日程时，会在这里提醒你。' }}</p></template>
         <button type="button" class="home-text-button" @click="isJp ? emit('report') : emit('planning')">{{ isJp ? '去账房查看 →' : '去规划查看 →' }}</button>
       </section>
+      <HonmaruClock :timeline="dayPlan" :now="now" :situation="isJp ? situation : null" :read-only="isJp" @open="isJp ? emit('report') : emit('planning')" />
       <section class="home-planning-card home-finances">
         <h2>家底</h2>
         <p class="finance-lead">小判 <strong>{{ fmt(recentKoban) }}</strong></p>
@@ -408,7 +429,7 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 </template>
 
 <style scoped>
-.honmaru-home { --home-green: #536d55; display: grid; grid-template-columns: 210px minmax(0, 1fr) 230px; gap: 30px; align-items: start; color: var(--ink); max-width: 1300px; margin: auto; }
+.honmaru-home { --home-green: #28705b; display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(286px, 1fr); gap: 21px; align-items: start; font-size: 16px; color: var(--game-ink); max-width: 1300px; margin: auto; }
 .honmaru-home h1, .honmaru-home h2, .honmaru-home h3, .honmaru-home h4, .honmaru-home p { margin: 0; }
 .honmaru-home button { transition: background .15s, color .15s; }
 .honmaru-home button:disabled { cursor: default; opacity: .55; }
@@ -418,7 +439,7 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .home-text-button:hover { color: var(--ink); text-decoration: underline; }
 .home-primary { padding: 9px 16px; border: 1px solid var(--home-green); border-radius: 5px; color: #fffaf0; background: var(--home-green); font-weight: 600; white-space: nowrap; }
 .home-primary:hover { background: #405844; }
-.honmaru-profile { padding: 5px 22px 22px 0; border-right: 1px solid var(--paper-line); overflow-wrap: anywhere; }
+.honmaru-profile { padding: 5px; overflow-wrap: anywhere; }
 .profile-portrait { display: grid; place-items: center; width: 88px; height: 100px; padding: 6px 6px 16px; margin-bottom: 22px; border: 1px solid #c8bda6; background: #fbf8ee; box-shadow: 3px 4px 0 #d9ceba; transform: rotate(-3deg); }
 .profile-portrait img { width: 100%; height: 100%; object-fit: cover; }
 .profile-portrait > span { display: grid; place-items: center; width: 100%; height: 100%; font: 36px Georgia, 'Microsoft YaHei', serif; color: #65735d; background: #e2e7d6; }
@@ -435,67 +456,12 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .profile-edit { width: 100%; border-top: 1px dashed #c8bda6; padding-top: 15px; display: flex; justify-content: space-between; }
 .honmaru-profile .profile-footnote { color: var(--ink-dim); font-size: 11px; margin-top: 32px; line-height: 1.9; }
 .honmaru-journal { min-width: 0; }
-.honmaru-home .garden-home {
-  grid-column: 1/-1;
-  margin: 0;
-  height: auto;
-  min-height: 184px;
-  border: 1px solid #51452d;
-  border-radius: 0;
-  background-position: center 70%;
-  isolation: isolate;
-}
-.garden-greeting {
-  background: linear-gradient(90deg, #142333ed, #172339cf 54%, transparent);
-  width: 53%;
-  padding: 20px 16% 20px 24px;
-  color: #fff9e3;
-  overflow-wrap: anywhere;
-  min-height: inherit;
-}
-.garden-greeting time { font-size: 12px; color: #ffdfa1; letter-spacing: 1px }
-.garden-greeting h2 { font-size: 22px; line-height: 1.4; margin: 6px 0 }
-.garden-status { font-size: 13px; display: grid }
-.garden-status strong { font-weight: normal }
-.garden-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px }
-.garden-actions button {
-  color: #25384a;
-  background: #fff7de;
-  border: 1px solid #443927;
-  padding: 5px 11px;
-  font-size: 13px;
-  box-shadow: inset 1px 1px white, inset -2px -2px #c8b998;
-}
-.garden-actions button:hover { background: #ffdc8e }
-.garden-actions button:active { box-shadow: inset 2px 2px #c8b998 }
-.garden-home :deep(.stage-actors) { left: 34% }
-@media (max-width: 920px) {
-  .garden-greeting { width: 65%; padding: 16px 14% 16px 14px }
-  .garden-home :deep(.stage-actors) { left: 48% }
-}
-@media (max-width: 720px) {
-  .honmaru-home .garden-home { min-height: 0; padding-bottom: 94px }
-  .garden-greeting { width: 100%; background: linear-gradient(#142333ed, #172339bd 78%, transparent); padding-bottom: 26px }
-  .garden-greeting h2 { font-size: 18px }
-  .garden-home :deep(.stage-actors) { left: 0; top: auto; height: 92px }
-}
-.journal-filter { display: flex; align-items: center; gap: 22px; border-bottom: 1px solid var(--paper-line); }
-.journal-filter button { padding: 0 0 11px; background: transparent; color: var(--ink-dim); border: 0; border-bottom: 2px solid transparent; font-size: 13px; }
-.journal-filter button.selected { color: var(--ink); border-color: var(--home-green); font-weight: 600; }
-.journal-filter span { font-size: 10px; margin-left: 5px; }
-.journal-filter .journal-refresh { margin-left: auto; font-size: 11px; }
-.journal-day { margin-top: 24px; }
-.honmaru-home .journal-date { font-size: 13px; display: flex; align-items: center; gap: 10px; margin-bottom: 13px; color: var(--home-green); }
+.honmaru-home .journal-date { font-size: 15px; display: flex; align-items: center; gap: 10px; margin-bottom: 0; color: #716047; font-weight: 400; }
 .journal-date::after { content: ""; flex: 1; border-top: 1px dotted var(--ink-dim); }
 .journal-date span { font-size: 10px; color: var(--ink-dim); font-weight: 400; }
-.journal-entry { padding: 15px 17px; margin-bottom: 16px; border: 1px solid var(--paper-line); background: var(--paper-card); border-radius: 0; box-shadow: 2px 2px #3d32291c; overflow: hidden; }
-.journal-entry.attention-entry { border-left: 4px solid #b35d3c; }
-.journal-entry.new-sword-entry { border: 1px solid #bc9241; box-shadow: inset 0 4px #efd587, 2px 2px #3d32291c; }
 .author-avatar img { object-position: center; }
-.journal-entry.personal-entry { position: relative; border-left: 3px solid #c6ae76; box-shadow: 0 2px 3px #3d322908; clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 3px), 97% 100%, 93% calc(100% - 2px), 88% 100%, 82% calc(100% - 2px), 76% 100%, 69% calc(100% - 2px), 62% 100%, 54% calc(100% - 2px), 47% 100%, 39% calc(100% - 2px), 31% 100%, 23% calc(100% - 2px), 15% 100%, 8% calc(100% - 2px), 0 100%); }
-.journal-entry.personal-entry::after { content: ''; position: absolute; top: 0; right: 0; width: 11px; height: 11px; background: linear-gradient(225deg, var(--paper) 0 47%, #c9bda7 50% 57%, #eee6d5 60%); }
 .journal-entry.personal-entry header button { margin-right: 8px; }
-.journal-entry .entry-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.journal-entry .entry-head { display: flex; align-items: center; gap: 10px; margin-bottom: 5px; }
 .entry-head > button, .entry-status { margin-left: auto; }
 .entry-avatar { flex: 0 0 36px; display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border-radius: 50%; background: #e8ecdf; }
 .journal-entry .rice-avatar { border-radius: 0; background: #e8ecdf; border: 1px solid #afbdac; box-shadow: inset 1px 1px #fff; }
@@ -510,12 +476,12 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .scene-stamp { position: absolute; right: 10px; bottom: -11px; display: grid; place-items: center; width: 32px; height: 32px; border: 2px solid var(--paper-card); border-radius: 50%; background: #e8ecdf; box-shadow: 0 2px 5px #3d32292b; }
 .scene-stamp img { width: 19px; height: 19px; object-fit: contain; }
 .entry-story { padding: 0 1px; }
-.entry-story p { margin-top: 7px; color: var(--ink-dim); font-size: 12px; line-height: 1.7; }
+.entry-story p { margin-top: 3px; color: var(--ink-dim); font-size: 15px; line-height: 1.5; }
 .entry-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
 .entry-facts span { padding: 4px 8px; color: var(--home-green); background: #e9eee5; border: 1px solid #c9d4bf; font-size: 11px; }
-.journal-entry footer { margin-top: 13px; padding-top: 7px; border-top: 1px solid var(--paper-line); }
+
 .honmaru-home .entry-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 28px; background: repeating-linear-gradient(transparent 0 27px, #bb9e6938 27px 28px); }
-.journal-entry h4 { font-size: 15px; font-weight: 600; }
+.journal-entry h4 { font-size: 18px; font-weight: 500; }
 .entry-updated { display: block; color: var(--ink-dim); font-size: 10px; margin-top: 12px; }
 .entry-status.needs-attention::before { content: "▲ "; }
 .entry-status.needs-attention { color: #a03f32; }
@@ -524,7 +490,7 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .journal-empty > span { color: #afbaa2; font-size: 34px; }
 .journal-empty h3 { margin: 14px 0 10px; font-size: 17px; font-weight: 500; }
 .journal-empty p { color: var(--ink-dim); line-height: 1.9; font-size: 12px; margin-bottom: 18px; }
-.honmaru-keepsakes { display: grid; gap: 25px; min-width: 0; }
+.honmaru-keepsakes { display: grid; gap: 19px; min-width: 0; }
 .home-situation { padding: 16px; border: 1px solid var(--paper-line); background: var(--paper-card); border-radius: 12px; min-width: 0; }
 .home-situation header { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
 .home-situation header h2 { margin: 2px 0 12px; }
@@ -550,7 +516,6 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .finance-details-caption { margin: 10px 0 0; color: var(--ink-dim); font-size: 10px; }
 .honmaru-keepsakes h2 { font-size: 15px; margin-bottom: 12px; }
 .home-brief { position: relative; padding: 20px 18px 17px; border: 1px solid #e3d5b7; background: #f3ecd9; border-radius: var(--r-md); box-shadow: 2px 3px 0 #e5dac4; }
-.home-brief::before { content: ''; width: 45px; height: 13px; position: absolute; top: -6px; left: calc(50% - 22px); background: #d3c79a88; transform: rotate(-4deg); }
 .brief-meta { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 12px; color: #806748; font-size: 10px; }
 .home-brief h2 { color: #173d6e; font-weight: 500; }
 .home-daily-fact { margin-top: 10px !important; font-size: 12px; line-height: 1.6; }
@@ -611,9 +576,10 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .avatar-picker img { width: 54px; height: 54px; object-fit: cover; border: 3px solid #e5dac4; }
 .avatar-picker small { display: block; color: var(--ink-dim); font-size: 10px; }
 .avatar-picker input { font-size: 12px; width: 100%; }
-@media (max-width: 1100px) { .honmaru-home { grid-template-columns: 175px minmax(0, 1fr); gap: 25px; } .honmaru-keepsakes { grid-column: 2; grid-template-columns: 1fr 1fr; gap: 20px; } }
-@media (max-width: 720px) { .honmaru-home { grid-template-columns: 1fr; gap: 25px; } .honmaru-profile { padding: 0 0 20px; border-right: 0; border-bottom: 1px solid var(--paper-line); display: grid; grid-template-columns: 66px minmax(0, 1fr); column-gap: 20px; } .profile-portrait { grid-row: 1 / 4; width: 66px; height: 74px; padding: 4px 4px 11px; margin: 3px 0 0; } .honmaru-profile .home-eyebrow { margin-bottom: 4px; } .honmaru-profile h1 { font-size: 21px; margin-bottom: 6px; } .profile-motto { grid-column: 2; } .profile-facts { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; margin: 20px 0 12px; gap: 12px; } .profile-anniversary { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; margin-top: 16px; padding-top: 12px; } .profile-anniversary strong { font-size: 24px; } .profile-edit { grid-column: 1 / -1; } .profile-footnote { display: none; } .home-primary { padding: 8px 12px; font-size: 12px; } .honmaru-keepsakes { grid-column: 1; grid-template-columns: 1fr; } .home-dialog { padding: 20px; } .home-dialog-backdrop { padding: 12px; } .journal-entry { padding: 14px; } }
-@media (prefers-reduced-motion: reduce) { .honmaru-home button { transition: none; } }
-.home-raid-reminder { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin: -12px 0 20px; padding: 10px 14px; border-left: 3px solid var(--fox-gold); color: var(--ink); background: var(--fox-gold-pale); font-size: 12px; }
-.home-raid-reminder button { flex-shrink: 0; }
+@media (max-width: 720px) {
+  .home-dialog { padding: 20px }
+  .home-primary { padding: 8px 12px; font-size: 12px }
+}
+@media (prefers-reduced-motion: reduce) { .honmaru-home button { transition: none } }
 </style>
+<style scoped src="./honmaruGame.css"></style>

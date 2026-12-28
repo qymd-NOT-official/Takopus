@@ -1,153 +1,133 @@
+/* Shared console frame. Only the home page uses the dotted playfield. */
 .shell {
-  --rail: clamp(132px, 12vw, 164px);
-  --rail-ink: #23483f;
-  --rail-paper: #edf0e5;
-  --rail-line: #abb9aa;
-  width: 100%;
-  padding: 0 0 0 var(--rail);
-  min-height: 100dvh;
+  --rail: clamp(160px, 15vw, 190px);
+  --bar: 66px;
+  --game-ink: #213651;
+  --game-paper: #fff9e8;
+  --game-shell: #ede6d1;
+  --game-gold: #ffda83;
+  --game-edge: inset 2px 2px #ffffff9e, inset -2px -2px #49392230, 0 2px var(--game-ink);
+  width: 100%; padding: var(--bar) 0 0 var(--rail); min-height: 100dvh;
 }
-body[data-theme='pixel'] .shell {
-  --rail-ink: #1a3055;
-  --rail-paper: #eee6d3;
-  --rail-line: #aa9978;
+body[data-theme='washi'] .shell {
+  --game-ink: #23483f; --game-shell: #edf0e5; --game-paper: #fffdf5;
 }
-body .shell > .maamaru-frame, .shell > .workshop-nav {
-  margin: 0;
-  border-radius: 0;
+body .shell > .maamaru-frame, .shell > .workshop-nav { margin: 0; border-radius: 0 }
+.rail,.game-bar {
+  position: fixed; left: 0; color:var(--game-ink); background:var(--game-shell);
+  z-index:25; display:flex; font-size:16px;
 }
+.game-bar {
+  inset:0 0 auto; height:var(--bar); align-items:center; padding-right:22px;
+  border-bottom:3px solid; box-shadow:inset 0 -3px #fffbe6; z-index:26;
+}
+.rail-brand { width:var(--rail); text-align:center }
+.rail-brand img { width:80%; max-width:150px; vertical-align:middle; filter:drop-shadow(0 2px white) }
+.game-profile,.game-bar time,.rail-tools,.slot-return,.rail-nav button {
+  display:flex; align-items:center; gap:12px;
+}
+.game-profile {
+  background:none; border:0; border-left:2px solid #bfb59c; padding:0 0 0 22px;
+  color:inherit; min-width:0; max-width:45%;
+}
+.game-profile strong { font-size:19px; font-weight:500; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.game-profile span { flex:none; background:var(--game-paper); border:2px solid; width:42px; height:42px; display:grid; place-items:center }
+.game-profile span img { width:38px; height:38px; object-fit:cover }
+.game-profile .game-icon { width:32px; height:32px }
+.game-profile small { background:var(--game-ink); color:#ffe59b; padding:1px 7px; white-space:nowrap }
+.game-profile:hover strong { text-decoration:underline }
+.game-bar time { margin-left:auto; margin-right:20px; font-size:19px; gap:8px }
+.game-bar time span { font-size:16px; margin-right:10px }
+.rail-tools { gap:9px }
+.rail-tools button:is(.notice-bell,.theme-button), .rail .player-control,.slot-return {
+  display:flex; align-items:center; justify-content:center; padding:5px;
+  color:inherit; background:var(--game-paper); border:2px solid var(--game-ink); border-radius:0;
+  box-shadow:var(--game-edge); font-size:inherit;
+}
+.rail-tools button:is(.notice-bell,.theme-button) { width:36px; height:36px }
+.rail-tools .notice-bell i { right:-5px; top:-7px }
+.rail-tools .notice-drawer { position:fixed; top:var(--bar); right:10px; max-height:calc(100dvh - var(--bar) - 10px) }
+.rail-tools button:is(.notice-bell,.theme-button):hover,.slot-return:hover { background:#ffe6aa }
 .rail {
-  position: fixed;
-  inset: 0 auto 0 0;
-  width: var(--rail);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 14px 10px 8px;
-  background: color-mix(in srgb, var(--rail-paper) 84%, var(--space-backdrop));
-  color: var(--rail-ink);
-  border-right: 1px solid var(--rail-line);
-  box-shadow: inset -2px 0 #fff9;
-  z-index: 25;
+  top:var(--bar); bottom:0; width:var(--rail); overflow-y:auto; flex-direction:column;
+  gap:20px; padding:20px 12px; border-right:3px solid; box-shadow:inset -3px 0 #fff9;
 }
-.rail-brand {
-  font: bold 23px/1.3 MaamaruPixel, monospace;
-  text-align: center;
-  letter-spacing: 1px;
+.rail-nav,.rail-control { display:grid; gap:6px }
+.rail-nav button {
+  position:relative; color:inherit; background:none; border:2px solid transparent;
+  white-space:nowrap; font-size:clamp(16px,1.48vw,19px); height:50px; padding:0 0 0 22px;
 }
-.rail-brand small { display: block; font: 12px/1.5 "Microsoft YaHei UI", sans-serif; margin-top: 4px }
-.rail-nav, .rail-control { display: grid; gap: 5px }
-.rail-nav button, .rail .player-control {
-  color: inherit;
-  border: 1px solid transparent;
-  background: transparent;
-  padding: 10px 0;
-  font-size: 15px;
-}
-.rail-nav button { text-align: left; padding-left: 12%; white-space: nowrap }
-.rail-nav button::before { margin-right: 11px }
-.rail-nav button:hover { background: #fffdf2 }
+.rail-nav .game-icon { width:28px; height:28px; flex:none }
+.rail-nav button:hover { background:#fff9e8; border-color:#bfb59c }
 .rail-nav button.active {
-  background: var(--rail-ink);
-  border-color: #17382d;
-  box-shadow: inset 1px 1px #ffffff66, inset -1px -1px #0003;
-  color: #fffdf1;
-  font-weight: bold;
+  color:#fff9e6; background:var(--game-ink); box-shadow:inset 2px 2px #ffffff36,inset -2px -2px #0003;
 }
-.rail-nav button.active::before { background: #ffda8e }
-.rail-control {
-  background: #fffdf585;
-  border: 1px solid var(--rail-line);
-  padding: 8px 5px 5px;
-  gap: 7px;
-  box-shadow: inset 1px 1px #fff, 1px 1px #0001;
-  text-align: center;
-  font-size: 13px;
+.rail-nav button::before {
+  content:''; display:none; position:absolute; left:7px; width:10px; height:16px; background:var(--game-gold);
+  clip-path:polygon(0 0,25% 0,25% 13%,50% 13%,50% 26%,75% 26%,75% 39%,100% 39%,100% 61%,75% 61%,75% 74%,50% 74%,50% 87%,25% 87%,25% 100%,0 100%);
 }
-.rail-state i {
-  display: inline-block;
-  margin-right: 8px;
-  width: 9px;
-  height: 9px;
-  background: #5ea473;
-  box-shadow: inset 1px 1px #fff8;
-  border: 1px solid #366548;
+.rail-nav button:is(.active,:hover)::before { display:block }
+.rail-control { padding:16px 3px 0; border-top:3px double #bdb49c; text-align:center; gap:10px }
+.rail-state i { display:inline-block; margin-right:9px; width:11px; height:11px; background:#67ad7d; border:1px solid; box-shadow:inset 2px 2px #fff6 }
+.rail-state i.running { background:#ffbf42 }
+.rail-control small { overflow-wrap:anywhere; font-size:13px }
+.rail .player-control { background:var(--game-gold); padding:7px 0; font-size:18px }
+.rail .player-control:hover { background:#ffedb8 }
+.rail-garden { flex:none; margin-top:auto; position:relative; height:75px; background:url('./assets/delegate-garden.svg') center bottom/contain no-repeat }
+.rail .rail-garden .stage-rice { width:55px; left:5%; bottom:0; border:0; padding:0; background:transparent }
+.slot-return { margin-top:auto; padding:9px 2px; text-align:left; gap:9px }
+.rail-garden + .slot-return { margin-top:0 }
+.slot-return small { display:block; font-size:14px }
+.slot-return i { flex:none; width:38px; height:40px; background:#ffcb73; position:relative; border:2px solid; box-shadow:inset -2px -2px #43293855,inset 2px 2px #fff9 }
+.slot-return i.jp { background:#9cb6df }
+.slot-return i::before,.slot-return i::after { content:''; position:absolute }
+.slot-return i::before { inset:6px 3px 8px; background:url('../../../launcher/assets/cartridge-cn.webp') center/cover; border:2px solid }
+.slot-return i.jp::before { background-image:url('../../../launcher/assets/cartridge-jp.webp') }
+.slot-return i::after { bottom:0; height:4px; left:8px; right:8px; background:repeating-linear-gradient(90deg,#223046 0 2px,#ffc92a 2px 4px) }
+body .shell .personal-home-page.single-layout { padding:0; border:0; background:var(--game-shell); box-shadow:none }
+body .shell .personal-home-page.single-layout > .maamaru-surface {
+  padding:20px 24px 30px; background:radial-gradient(#d8cfb8 .8px,transparent 1px) 0 0 / 8px 8px,#f7f1dc;
 }
-.rail-state i.running { background: #ffbf42; border-color: #866131 }
-.rail-control small { font-size: 12px; overflow-wrap: anywhere }
-.rail .player-control {
-  background: #f8e4ae;
-  border-color: #91723d;
-  color: #493814;
-  font-weight: bold;
-  padding: 6px;
-  box-shadow: inset 1px 1px #fff, inset -1px -1px #c7a66b;
+body[data-theme='washi'] .shell .personal-home-page.single-layout > .maamaru-surface { background:var(--paper) }
+@media(max-width:1050px) {
+  .shell { --rail:142px }
+  .slot-return { gap:5px; font-size:14px }
+  .slot-return small { font-size:12px }
+  .rail { padding-inline:6px }
+  .rail-nav button { padding-left:17px; gap:6px; font-size:16px }
+  .rail-nav button::before { left:3px }
+  .game-profile { padding-left:12px }
+  .game-bar time span { display:none }
+  body .shell .personal-home-page.single-layout > .maamaru-surface { padding:14px }
 }
-.rail .player-control:hover { background: #ffedc0 }
-.rail-tools { display: flex; align-items: center; justify-content: center; gap: 5px; flex-wrap: nowrap }
-.rail-tools button:is(.notice-bell,.theme-button,.launcher-return) {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  width: clamp(27px, 2.7vw, 36px);
-  min-width: 0;
-  height: 32px;
-  border-radius: 0;
-  border: 1px solid var(--rail-line);
-  color: inherit;
-  background-color: #fffdf6;
-  box-shadow: inset 1px 1px white, inset -1px -1px #0002;
+@media(max-height:800px) {
+  .shell { --bar:56px }
+  .rail { gap:12px; padding-block:12px }
+  .rail-nav button { height:clamp(34px,5.6vh,44px) }
+  .rail-garden { height:50px }
+  .rail-control { padding-top:10px }
 }
-.rail-tools .notice-bell i { right: -4px; top: -7px }
-.rail-tools button:is(.notice-bell,.theme-button,.launcher-return):hover { background: #ffe6aa }
-.rail-tools .notice-drawer {
-  position: fixed;
-  top: auto;
-  bottom: 12px;
-  left: calc(var(--rail) + 8px);
-  right: auto;
-  max-height: calc(100dvh - 24px);
-}
-.rail-garden {
-  flex: none;
-  margin-top: auto;
-  position: relative;
-  height: 88px;
-  background: url('./assets/delegate-garden.svg') center bottom / contain no-repeat;
-}
-.rail .rail-garden .stage-rice {
-  width: 64px;
-  left: 6%;
-  bottom: 0;
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
-@media (min-width: 721px) and (max-width: 1050px) {
-  .shell { --rail: 104px }
-  .rail { padding-inline: 5px }
-  .rail-nav button { padding-left: 6px; font-size: 14px }
-  .rail-nav button::before { margin-right: 5px }
-  .rail-brand { font-size: 18px }
-  .rail-tools { column-gap: 3px }
-  .rail .rail-garden .stage-rice { width: 52px }
-}
-@media (min-width: 721px) and (max-height: 735px) {
-  .rail { gap: 10px; padding-block: 8px }
-  .rail-nav button { padding-block: 6px }
-  .rail-garden { height: 55px }
-}
-@media (max-width: 720px) {
-  .shell { --rail: 0px }
-  .rail { position: static; width: 100%; flex: none; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 5px; gap: 6px; overflow: visible }
-  .rail-nav { width: 100%; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 1px }
-  .rail-nav button { font-size: 12px; text-align: center; padding: 7px 0 }
-  .rail-nav button:only-child { grid-column: 1/-1 }
-  .rail-nav button::before,.rail-brand,.rail-garden { display: none }
-  .rail-control,.rail-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0; border: 0 }
-  .rail-tools { margin-left: auto }
-  .rail-control { background: none; box-shadow: none }
-  .rail .player-control { font-size: 13px; padding: 5px }
-  .rail-tools .notice-drawer { top: 100px; bottom: auto; max-height: calc(100dvh - 116px) }
+@media(max-width:720px) {
+  .shell { --rail:0px; --bar:52px; padding:0 }
+  .game-bar { position:relative; flex:none; padding:0 9px; gap:8px }
+  .rail-brand { width:106px }
+  .rail-brand img { width:100% }
+  .game-profile { border:0; padding:0; gap:4px }
+  .game-profile span { width:32px; height:32px }
+  .game-profile span img,.game-profile .game-icon { width:28px; height:28px }
+  .game-profile strong,.game-profile small,.game-bar time svg { display:none }
+  .game-bar time { margin-right:0; font-size:16px }
+  .rail-tools { gap:6px }
+  .rail-tools button:is(.notice-bell,.theme-button) { padding:2px; width:30px; height:30px }
+  .rail { position:static; width:100%; flex:none; flex-direction:row; flex-wrap:wrap; align-items:center; padding:5px; gap:6px; overflow:visible; border:0; border-bottom:2px solid }
+  .rail-nav { width:100%; grid-template-columns:repeat(6,minmax(0,1fr)); gap:1px }
+  .rail-nav button { font-size:12px; padding:4px 0; flex-direction:column; height:auto; gap:2px; justify-content:center }
+  .rail-nav button:only-child { grid-column:1/-1 }
+  .rail-nav button:is(.active,:hover)::before,.rail-garden { display:none }
+  .rail-nav .game-icon { width:23px; height:23px }
+  .rail-control { display:flex; align-items:center; flex-wrap:wrap; padding:0; border:0; font-size:13px }
+  .rail .player-control,.slot-return { font-size:13px; padding:3px 7px }
+  .slot-return { margin:0 0 0 auto; gap:5px }
+  .slot-return i { display:none }
+  .slot-return small { display:inline; margin-left:6px; font-size:12px }
 }

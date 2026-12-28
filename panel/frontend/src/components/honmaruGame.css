@@ -1,0 +1,107 @@
+.profile-portrait .game-icon { width:100%; height:100% }
+.honmaru-home .garden-home {
+  --actor:clamp(78px,11vh,112px);
+  grid-column:1/-1;
+  height:clamp(202px,29vh,320px);
+  margin:0; isolation:isolate; background-position:center bottom;
+  border:3px solid; border-radius:0;
+  box-shadow:0 3px var(--game-ink),inset 0 0 0 3px #fff4cb55;
+}
+.scene-next {
+  position:absolute; z-index:2; top:12px; right:12px; padding:4px 10px;
+  font-size:15px; color:#fff9df; border:2px solid; background:#192843e6; box-shadow:2px 2px #152537;
+}
+.garden-home :deep(.stage-actors) { --left:46%; --right:41% }
+.garden-home :deep(.stage-actors .stage-kogi) {
+  left:calc(var(--left) - var(--actor) / 2); width:var(--actor); height:var(--actor); bottom:3px;
+}
+.garden-home :deep(.stage-actors .stage-rice) { right:calc(var(--right) - 34px); width:68px; bottom:0 }
+.garden-home :deep(.stage-actors .stage-bubble) {
+  display:block; bottom:calc(var(--actor) + 10px); width:max-content; max-width:min(240px,60%);
+  padding:7px 12px; background:var(--game-paper); border:2px solid; border-radius:0;
+  color:var(--game-ink); font-size:16px; font-weight:400;
+}
+.garden-home :deep(.stage-actors .bubble-kogi) { left:var(--left); translate:-50% 0 }
+.garden-home :deep(.stage-actors .bubble-rice) { right:var(--right); translate:50% 0; bottom:60px }
+.garden-home :deep(.stage-bubble::after) {
+  left:calc(50% - 7px); bottom:-14px; border:7px solid transparent; border-top-color:var(--game-ink);
+}
+.honmaru-home :is(.honmaru-journal,.home-brief,.home-planning-card) {
+  background:var(--game-paper); border:2px solid var(--game-ink);
+  border-radius:0; box-shadow:0 3px var(--game-ink);
+}
+.honmaru-home .game-key {
+  display:inline-flex; justify-content:center; align-items:center; gap:6px; background:var(--game-paper);
+  border:2px solid var(--game-ink); box-shadow:var(--game-edge); color:var(--game-ink); padding:3px 8px;
+}
+.game-key:hover,.scene-next:hover { filter:brightness(1.06) }
+.game-key:active { translate:0 2px }
+.honmaru-journal { position:relative; padding-bottom:14px }
+.honmaru-journal::before {
+  content:''; position:absolute; top:70px; bottom:10px; left:-7px; width:16px;
+  background:linear-gradient(to bottom,#213651 0 2px,#eae2ca 2px 5px,#9698a2 5px 7px,#213651 7px 9px,transparent 9px) 0 0/100% 35px;
+}
+.journal-filter {
+  display:flex; align-items:stretch; gap:15px; padding:0 13px; background:var(--game-shell);
+  box-shadow:inset 0 2px #fff; border-bottom:2px solid; min-height:52px;
+}
+.journal-filter button {
+  padding:0; background:transparent; color:var(--ink-dim); border:none; display:flex;
+  gap:6px; align-items:center; font-size:16px; white-space:nowrap;
+}
+.journal-filter button.selected { color:var(--game-ink); box-shadow:inset 0 -4px #c35a3b; font-size:18px }
+.journal-filter .journal-refresh { margin-left:auto }
+.journal-filter .game-key { align-self:center; font-size:15px }
+.honmaru-journal .journal-day { margin:0 0 0 19px; padding:14px 18px 0 14px; border-left:1px solid #e7b7a9 }
+.journal-day .journal-entry {
+  background:none; box-shadow:none; border:0; border-top:1px dashed #c5bda6;
+  margin:0; padding:14px 0; overflow-wrap:anywhere;
+}
+.journal-day .journal-entry:first-of-type { border-top:0 }
+.journal-day .new-sword-entry { background:#fcebb0 }
+.journal-day .attention-entry .entry-status { color:#a83d24; font-weight:bold }
+.journal-entry .entry-avatar { border-radius:0 }
+.journal-entry .entry-story,.journal-entry footer { margin:0 0 0 46px; border:none; padding:0 }
+.journal-entry .entry-facts { margin-top:5px }
+.journal-entry .entry-facts span { font-size:14px; padding:0; background:none; border:none }
+.journal-entry footer { text-align:right }
+.honmaru-home .home-brief { padding:0 15px 15px }
+.home-brief .brief-meta {
+  display:flex; align-items:center; padding:9px 14px; margin:0 -15px 6px;
+  background:var(--game-ink); color:var(--game-paper); font-size:19px;
+}
+.brief-meta span,.situation-moment strong { display:flex; align-items:center; gap:8px }
+.brief-meta .home-text-button { color:var(--game-gold); font-size:14px }
+.home-brief .situation-moment { font-size:15px; align-items:center; padding:7px 0 }
+.situation-moment strong { font-weight:400 }
+.situation-moment .game-icon { flex:none; width:20px; height:20px }
+.work-status { overflow-wrap:anywhere }
+.home-brief .action { margin-top:9px; width:100%; padding:7px; font-size:18px; background:var(--game-gold) }
+.event-banner {
+  position:relative; isolation:isolate; padding:16px; margin:-17px -16px 12px;
+  background:#344d69; color:#ffe594; font-size:15px;
+}
+.event-banner canvas,.event-banner::before { position:absolute; inset:0; z-index:-2 }
+.event-banner::before { content:''; background:linear-gradient(90deg,#1b304ef7,#1a2e4999 33%,transparent 65%); z-index:-1 }
+.honmaru-keepsakes .home-event-card .event-banner h2 { color:white; font-size:23px; margin:0; text-shadow:2px 2px #172238 }
+.home-event-card progress { width:100%; accent-color:var(--home-green); height:12px }
+@media(max-width:1060px) {
+  .honmaru-home { gap:15px; grid-template-columns:minmax(0,1fr) minmax(258px,34%) }
+  .journal-filter { gap:9px; padding-inline:9px }
+}
+@media(max-width:880px) {
+  .honmaru-home { grid-template-columns:1fr }
+  .honmaru-home .honmaru-keepsakes { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start }
+  .honmaru-home .garden-home { height:202px; --actor:78px }
+  .garden-home :deep(.stage-actors) { --left:40%; --right:34% }
+}
+@media(max-width:720px) {
+  .honmaru-home .honmaru-keepsakes { grid-template-columns:1fr }
+  .scene-next { top:6px; right:6px; font-size:13px }
+  .journal-filter button,.journal-filter button.selected,.journal-filter .game-key { font-size:14px }
+  .journal-filter .game-icon { display:none }
+  .journal-filter .journal-refresh .game-icon { display:block; width:17px }
+  .journal-entry .entry-story,.journal-entry footer { margin-left:0 }
+  .garden-home :deep(.stage-actors .stage-bubble) { font-size:13px; padding:5px }
+  .honmaru-journal .journal-day { padding:10px }
+}

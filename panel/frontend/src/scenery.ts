@@ -1,3 +1,5 @@
+import { shallowRef } from 'vue'
+
 export const sceneryOptions = [
   { value: 'spring', label: '春日庭院', image: 'honmaru_garden_stage.png' },
   { value: 'autumn', label: '秋日庭院', image: 'honmaru_garden_autumn.png' },
@@ -10,10 +12,12 @@ export const sceneryOptions = [
   { value: 'osaka_hall', label: '大阪城风 · 大广间', image: 'honmaru_osaka_hall.png' },
 ] as const
 
+export const currentScene = shallowRef<typeof sceneryOptions[number]>(sceneryOptions[0])
 let randomScene: typeof sceneryOptions[number] | undefined
 export function applyScenery(value?: string) {
   const scene = value === 'random'
     ? (randomScene ??= sceneryOptions[Math.floor(Math.random() * sceneryOptions.length)])
     : sceneryOptions.find(option => option.value === value) ?? sceneryOptions[0]
+  currentScene.value = scene
   document.body.style.setProperty('--stage-scenery', `url('/static/img/${scene.image}')`)
 }
