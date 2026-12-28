@@ -676,11 +676,10 @@ watch(tab, value => {
       </div>
       <div class="rail-tools">
         <NotificationCenter v-if="!ledgerMode && !jpMode" @open-entry="openIncidentEntry" />
-        <button v-if="launcherAvailable" class="launcher-return" type="button" title="返回启动器，不会停止正在运行的任务" :disabled="returningToLauncher" @click="returnToLauncher">{{ returningToLauncher ? '正在返回…' : '返回启动器' }}</button>
+        <button v-if="launcherAvailable" class="launcher-return" type="button" :aria-label="returningToLauncher ? '正在返回…' : '返回启动器'" title="返回启动器，不会停止正在运行的任务" :disabled="returningToLauncher" @click="returnToLauncher"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M2 1h12v14H2v-2h10V3H2zM4 4h2v3h4v2H6v3H4v-2H2V9H1V7h1V6h2z"/></svg></button>
         <button class="theme-button" :title="theme === 'washi' ? '切换像素主题' : '切换和纸主题'" :aria-label="theme === 'washi' ? '切换像素主题' : '切换和纸主题'" @click="toggleTheme"></button>
-        <a v-if="!ledgerMode && !jpMode" href="/legacy">旧版备用</a>
       </div>
-      <div class="rail-garden">
+      <div v-if="tab !== 'home'" class="rail-garden">
         <Onigiri :mood="stageMood" />
       </div>
     </header>
@@ -768,7 +767,7 @@ watch(tab, value => {
         <p v-if="message" class="toast" @click="message = ''">{{ message }}</p>
       </section>
     </MaamaruFrame>
-    <MaamaruFrame v-else-if="!loading && tab === 'home'" variant="single" page-class="single-layout personal-home-page"><HonmaruHome :server="appServer" :activity="jpMode ? null : dashboardRun" :busy="jpMode ? false : running" @office="tab = 'office'" @report="tab = 'report'" @records="reportEntry = 'records'; tab = 'report'" @planning="tab = 'planning'" @resume-raid="openRaidRecovery" /></MaamaruFrame>
+    <MaamaruFrame v-else-if="!loading && tab === 'home'" variant="single" page-class="single-layout personal-home-page"><HonmaruHome :mood="stageMood" :server="appServer" :activity="jpMode ? null : dashboardRun" :busy="jpMode ? false : running" @office="tab = 'office'" @report="tab = 'report'" @records="reportEntry = 'records'; tab = 'report'" @planning="tab = 'planning'" @resume-raid="openRaidRecovery" /></MaamaruFrame>
     <MaamaruFrame v-else-if="!loading && tab === 'office'" variant="overview" page-class="overview-layout">
       <aside class="home-functions" :class="{ editing: editingHome }">
         <div class="home-functions-head">

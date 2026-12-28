@@ -63,7 +63,9 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
       :title="unread ? `${unread} 张事故单待处理` : '通知中心'"
       :aria-label="unread ? `通知中心，${unread} 张事故单待处理` : '通知中心'"
       @click="open = !open"
-    >🔔<i v-if="unread">{{ unread > 99 ? '99+' : unread }}</i></button>
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M7 1h2v2h2v1h1v5h1v1h1v2H2v-2h1V9h1V4h1V3h2zM6 13h4v2H6z"/></svg>
+      <i v-if="unread">{{ unread > 99 ? '99+' : unread }}</i></button>
 
     <section v-if="open" class="notice-drawer" aria-label="异常与通知中心">
       <header class="notice-head">

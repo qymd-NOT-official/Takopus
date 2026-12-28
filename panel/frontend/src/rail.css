@@ -47,7 +47,7 @@ body .shell > .maamaru-frame, .shell > .workshop-nav {
 }
 .rail-nav button { text-align: left; padding-left: 12%; white-space: nowrap }
 .rail-nav button::before { margin-right: 11px }
-.rail-nav button:hover, .rail-tools button:hover { background: #fffdf2 }
+.rail-nav button:hover { background: #fffdf2 }
 .rail-nav button.active {
   background: var(--rail-ink);
   border-color: #17382d;
@@ -57,9 +57,11 @@ body .shell > .maamaru-frame, .shell > .workshop-nav {
 }
 .rail-nav button.active::before { background: #ffda8e }
 .rail-control {
-  border-top: 1px solid var(--rail-line);
-  padding-top: 14px;
-  gap: 8px;
+  background: #fffdf585;
+  border: 1px solid var(--rail-line);
+  padding: 8px 5px 5px;
+  gap: 7px;
+  box-shadow: inset 1px 1px #fff, 1px 1px #0001;
   text-align: center;
   font-size: 13px;
 }
@@ -83,16 +85,22 @@ body .shell > .maamaru-frame, .shell > .workshop-nav {
   box-shadow: inset 1px 1px #fff, inset -1px -1px #c7a66b;
 }
 .rail .player-control:hover { background: #ffedc0 }
-.rail-tools { display: flex; align-items: center; justify-content: center; gap: 10px 16px; flex-wrap: wrap }
+.rail-tools { display: flex; align-items: center; justify-content: center; gap: 5px; flex-wrap: nowrap }
 .rail-tools button:is(.notice-bell,.theme-button,.launcher-return) {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: clamp(27px, 2.7vw, 36px);
+  min-width: 0;
+  height: 32px;
   border-radius: 0;
   border: 1px solid var(--rail-line);
   color: inherit;
   background-color: #fffdf6;
   box-shadow: inset 1px 1px white, inset -1px -1px #0002;
 }
-.rail-tools .launcher-return { order: 1; width: 100%; font-size: 12px }
-.rail-tools a { order: 2; color: inherit; font-size: 12px }
+.rail-tools .notice-bell i { right: -4px; top: -7px }
+.rail-tools button:is(.notice-bell,.theme-button,.launcher-return):hover { background: #ffe6aa }
 .rail-tools .notice-drawer {
   position: fixed;
   top: auto;
@@ -122,7 +130,7 @@ body .shell > .maamaru-frame, .shell > .workshop-nav {
   .rail-nav button { padding-left: 6px; font-size: 14px }
   .rail-nav button::before { margin-right: 5px }
   .rail-brand { font-size: 18px }
-  .rail-tools { column-gap: 10px }
+  .rail-tools { column-gap: 3px }
   .rail .rail-garden .stage-rice { width: 52px }
 }
 @media (min-width: 721px) and (max-height: 735px) {
@@ -139,7 +147,7 @@ body .shell > .maamaru-frame, .shell > .workshop-nav {
   .rail-nav button::before,.rail-brand,.rail-garden { display: none }
   .rail-control,.rail-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0; border: 0 }
   .rail-tools { margin-left: auto }
-  .rail-tools .launcher-return { width: auto; padding-inline: 3px }
+  .rail-control { background: none; box-shadow: none }
   .rail .player-control { font-size: 13px; padding: 5px }
   .rail-tools .notice-drawer { top: 100px; bottom: auto; max-height: calc(100dvh - 116px) }
 }

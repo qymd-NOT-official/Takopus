@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StageActors from './StageActors.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import { startJpBrowser } from '../jpListener'
@@ -11,7 +12,7 @@ import HonmaruStatus from './HonmaruStatus.vue'
 import { homeMoments, remainingTime } from './homeClockModel'
 import { activityTitle, activityStep, eventTime, runTitle, runStatusLabel, shanghaiDate, signed } from './report/reportModel'
 
-const props = defineProps<{ activity: any; busy: boolean; server?: string }>()
+const props = defineProps<{ mood: 'idle' | 'run' | 'think' | 'done' | 'error'; activity: any; busy: boolean; server?: string }>()
 const isJp = computed(() => props.server === 'jp')
 const emit = defineEmits<{ office: []; report: []; records: []; planning: []; resumeRaid: [runId: string] }>()
 const emptyProfile = (): HonmaruProfile => ({ honmaru_name: '', saniwa_name: '', province: '', attendant: '', motto: '', joined_on: '', avatar: '' })
@@ -302,6 +303,23 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
   <div class="honmaru-home">
     <p v-if="loadErrors.length" class="home-load-error" role="alert">{{ loadErrors.join('、') }}暂时没读到。<button type="button" :disabled="loading" @click="refresh">重新读取</button></p>
     <p v-if="notice" class="home-notice" role="status">{{ notice }}</p>
+    <header class="honmaru-stage garden-home">
+      <div class="garden-greeting">
+        <time>{{ todayLabel }}</time>
+        <h2>{{ welcome }}</h2>
+        <div class="garden-status">
+          <strong>{{ active ? currentActivityTitle : isJp ? '日服本丸 · 数据自动更新' : '麻麻露待命中' }}</strong>
+          <small v-if="active && currentActivityStep">{{ currentActivityStep }}</small>
+        </div>
+        <div class="garden-actions">
+          <button v-if="isJp" type="button" :disabled="launchingGame" @click="launchGame">{{ launchingGame ? '启动中…' : '启动游戏' }}</button>
+          <button v-else type="button" :disabled="!homeReady" @click="writeNote()">＋ 写小记</button>
+          <button v-if="active" type="button" @click="emit('office')">去执务台 →</button>
+          <button v-else-if="!isJp" type="button" @click="emit('planning')">查看今日委托</button>
+        </div>
+      </div>
+      <StageActors :mood="mood" />
+    </header>
     <aside class="honmaru-profile" aria-label="审神者档案">
       <div class="profile-portrait"><img v-if="profile.avatar" :src="profile.avatar" alt="我的头像"><span v-else aria-hidden="true">{{ (profile.saniwa_name || profile.honmaru_name || '丸').slice(0, 1) }}</span></div>
       <h1>{{ homeName }}</h1>
@@ -317,8 +335,6 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
     </aside>
 
     <section class="honmaru-journal" aria-label="本丸动态">
-      <header class="journal-heading"><div><p class="home-eyebrow">{{ todayLabel }}</p><h2>{{ welcome }}</h2></div><button v-if="isJp" type="button" class="home-primary" :disabled="launchingGame" @click="launchGame">{{ launchingGame ? '启动中…' : '启动游戏' }}</button><button v-else type="button" class="home-primary" :disabled="!homeReady" @click="writeNote()">＋ 写小记</button></header>
-      <div class="home-office-link"><div><span class="office-dot" :class="{ active }"></span><p><strong>{{ active ? currentActivityTitle : isJp ? '日服本丸 · 数据自动更新' : '麻麻露待命中' }}</strong><small v-if="active && currentActivityStep">{{ currentActivityStep }}</small></p></div><div class="home-office-actions"><button v-if="!active && !isJp" type="button" class="home-primary" @click="emit('planning')">查看今日委托</button><button v-if="active" type="button" class="home-text-button" @click="emit('office')">去执务台 →</button></div></div>
       <div v-for="block in interruptedRaids" :key="block.run_id" class="home-raid-reminder" role="status">
         <span>联队战中断了 · 已完成 {{ block.recovery!.completed }}/{{ block.runs }} 圈</span>
         <button type="button" class="home-text-button" @click="emit('resumeRaid', block.run_id!)">去继续 →</button>
@@ -408,17 +424,50 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .profile-edit { width: 100%; border-top: 1px dashed #c8bda6; padding-top: 15px; display: flex; justify-content: space-between; }
 .honmaru-profile .profile-footnote { color: var(--ink-dim); font-size: 11px; margin-top: 32px; line-height: 1.9; }
 .honmaru-journal { min-width: 0; }
-.journal-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 22px; }
-.journal-heading h2 { font-size: 22px; line-height: 1.5; overflow-wrap: anywhere; }
-.journal-heading div > p:last-child { color: var(--ink-dim); margin-top: 5px; font-size: 12px; }
-.home-office-link { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 15px; background: #e8ecdf; border-left: 3px solid #a7b79b; margin-bottom: 24px; }
-.home-office-link > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.home-office-link p { display: grid; gap: 3px; overflow-wrap: anywhere; }
-.home-office-link strong { font-weight: 500; font-size: 12px; }
-.home-office-link small { color: var(--ink-dim); font-size: 11px; }
-.home-office-link button { flex-shrink: 0; }
-.office-dot { width: 7px; height: 7px; background: #8ea082; border-radius: 50%; flex-shrink: 0; }
-.office-dot.active { background: #c99430; }
+.honmaru-home .garden-home {
+  grid-column: 1/-1;
+  margin: 0;
+  height: auto;
+  min-height: 184px;
+  border: 1px solid #51452d;
+  border-radius: 0;
+  background-position: center 70%;
+  isolation: isolate;
+}
+.garden-greeting {
+  background: linear-gradient(90deg, #142333ed, #172339cf 54%, transparent);
+  width: 53%;
+  padding: 20px 16% 20px 24px;
+  color: #fff9e3;
+  overflow-wrap: anywhere;
+  min-height: inherit;
+}
+.garden-greeting time { font-size: 12px; color: #ffdfa1; letter-spacing: 1px }
+.garden-greeting h2 { font-size: 22px; line-height: 1.4; margin: 6px 0 }
+.garden-status { font-size: 13px; display: grid }
+.garden-status strong { font-weight: normal }
+.garden-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px }
+.garden-actions button {
+  color: #25384a;
+  background: #fff7de;
+  border: 1px solid #443927;
+  padding: 5px 11px;
+  font-size: 13px;
+  box-shadow: inset 1px 1px white, inset -2px -2px #c8b998;
+}
+.garden-actions button:hover { background: #ffdc8e }
+.garden-actions button:active { box-shadow: inset 2px 2px #c8b998 }
+.garden-home :deep(.stage-actors) { left: 34% }
+@media (max-width: 920px) {
+  .garden-greeting { width: 65%; padding: 16px 14% 16px 14px }
+  .garden-home :deep(.stage-actors) { left: 48% }
+}
+@media (max-width: 720px) {
+  .honmaru-home .garden-home { min-height: 0; padding-bottom: 94px }
+  .garden-greeting { width: 100%; background: linear-gradient(#142333ed, #172339bd 78%, transparent); padding-bottom: 26px }
+  .garden-greeting h2 { font-size: 18px }
+  .garden-home :deep(.stage-actors) { left: 0; top: auto; height: 92px }
+}
 .journal-filter { display: flex; align-items: center; gap: 22px; border-bottom: 1px solid var(--paper-line); }
 .journal-filter button { padding: 0 0 11px; background: transparent; color: var(--ink-dim); border: 0; border-bottom: 2px solid transparent; font-size: 13px; }
 .journal-filter button.selected { color: var(--ink); border-color: var(--home-green); font-weight: 600; }
@@ -548,11 +597,8 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .avatar-picker small { display: block; color: var(--ink-dim); font-size: 10px; }
 .avatar-picker input { font-size: 12px; width: 100%; }
 @media (max-width: 1100px) { .honmaru-home { grid-template-columns: 175px minmax(0, 1fr); gap: 25px; } .honmaru-keepsakes { grid-column: 2; grid-template-columns: 1fr 1fr; gap: 20px; } }
-@media (max-width: 720px) { .honmaru-home { grid-template-columns: 1fr; gap: 25px; } .honmaru-profile { padding: 0 0 20px; border-right: 0; border-bottom: 1px solid var(--paper-line); display: grid; grid-template-columns: 66px minmax(0, 1fr); column-gap: 20px; } .profile-portrait { grid-row: 1 / 4; width: 66px; height: 74px; padding: 4px 4px 11px; margin: 3px 0 0; } .honmaru-profile .home-eyebrow { margin-bottom: 4px; } .honmaru-profile h1 { font-size: 21px; margin-bottom: 6px; } .profile-motto { grid-column: 2; } .profile-facts { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; margin: 20px 0 12px; gap: 12px; } .profile-anniversary { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; margin-top: 16px; padding-top: 12px; } .profile-anniversary strong { font-size: 24px; } .profile-edit { grid-column: 1 / -1; } .profile-footnote { display: none; } .journal-heading h2 { font-size: 20px; } .journal-heading { gap: 10px; } .home-primary { padding: 8px 12px; font-size: 12px; } .honmaru-keepsakes { grid-column: 1; grid-template-columns: 1fr; } .home-dialog { padding: 20px; } .home-dialog-backdrop { padding: 12px; } .journal-entry { padding: 14px; } }
+@media (max-width: 720px) { .honmaru-home { grid-template-columns: 1fr; gap: 25px; } .honmaru-profile { padding: 0 0 20px; border-right: 0; border-bottom: 1px solid var(--paper-line); display: grid; grid-template-columns: 66px minmax(0, 1fr); column-gap: 20px; } .profile-portrait { grid-row: 1 / 4; width: 66px; height: 74px; padding: 4px 4px 11px; margin: 3px 0 0; } .honmaru-profile .home-eyebrow { margin-bottom: 4px; } .honmaru-profile h1 { font-size: 21px; margin-bottom: 6px; } .profile-motto { grid-column: 2; } .profile-facts { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; margin: 20px 0 12px; gap: 12px; } .profile-anniversary { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; margin-top: 16px; padding-top: 12px; } .profile-anniversary strong { font-size: 24px; } .profile-edit { grid-column: 1 / -1; } .profile-footnote { display: none; } .home-primary { padding: 8px 12px; font-size: 12px; } .honmaru-keepsakes { grid-column: 1; grid-template-columns: 1fr; } .home-dialog { padding: 20px; } .home-dialog-backdrop { padding: 12px; } .journal-entry { padding: 14px; } }
 @media (prefers-reduced-motion: reduce) { .honmaru-home button { transition: none; } }
-.home-office-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.home-office-link .home-office-actions { flex-shrink: 0; }
-@media (max-width: 600px) { .home-office-link { flex-wrap: wrap; gap: 12px; } .home-office-actions { width: 100%; } }
 .home-raid-reminder { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin: -12px 0 20px; padding: 10px 14px; border-left: 3px solid var(--fox-gold); color: var(--ink); background: var(--fox-gold-pale); font-size: 12px; }
 .home-raid-reminder button { flex-shrink: 0; }
 </style>

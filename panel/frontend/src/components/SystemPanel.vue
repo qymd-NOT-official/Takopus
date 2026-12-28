@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import StageActors from './StageActors.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import type { InboxWatchStatus } from '../types'
@@ -154,11 +153,11 @@ const qqBroadcastEnabled = computed({
     <PanelHeader variant="page" title="系统设置" :subtitle="isJp ? '外观与连接' : '播报、外观与连接'"><template #actions><button v-if="selected !== 'connection'" class="primary" :disabled="selected === 'inbox' && (inboxBusy || !inbox)" @click="save">保存设置</button></template></PanelHeader>
     <div class="system-layout"><nav class="system-nav"><template v-if="ready"><SideNavItem v-if="!isJp" :active="selected === 'broadcast'" @click="selected = 'broadcast'">播报</SideNavItem><SideNavItem v-if="!isJp" :active="selected === 'inbox'" @click="openInbox">收件箱体检</SideNavItem><SideNavItem :active="selected === 'appearance'" @click="selected = 'appearance'">外观</SideNavItem><SideNavItem v-if="!isJp" :active="selected === 'emulator'" @click="selected = 'emulator'">模拟器</SideNavItem><SideNavItem v-if="isJp" :active="selected === 'connection'" @click="selected = 'connection'">连接</SideNavItem></template></nav>
       <div class="system-form" :class="`${selected}-form`">
-        <template v-if="selected === 'appearance'"><h3>庭院预览</h3>
-          <div class="honmaru-stage" style="flex: none; margin: 0; border-bottom: 1px solid var(--paper-line)">
-            <StageActors mood="idle" />
-          </div>
-          <label>景趣<PixelControl v-model="scenery" as="select" @update:model-value="value => applyScenery(String(value))"><option v-for="option in sceneryOptions" :key="option.value" :value="option.value">{{ option.label }}</option><option value="random">随机景趣</option></PixelControl></label><p>选择后立刻预览，点「保存设置」记住选择。随机景趣每次打开面板选一张，使用期间保持不变。</p><h3>庭院近侍</h3><label>刀剑男士<PixelControl :model-value="companion" as="select" @update:model-value="value => applyCompanion(String(value))"><option v-for="option in companionOptions" :key="option.value" :value="option.value">{{ option.label }}</option></PixelControl></label><p>仅在庭院预览中出场，点「保存设置」记住选择。饭团会在一旁陪着他，按住就能摸摸。</p><h3>侧栏底色</h3><div class="swatch-row"><button v-for="preset in backdropPresets" :key="preset.value" type="button" class="swatch" :class="{ active: backdrop === preset.value }" :style="{ background: preset.value }" :title="preset.name" :aria-label="preset.name" @click="pickBackdrop(preset.value)"></button><label class="swatch-custom"><input v-model="backdrop" type="color" @input="pickBackdrop(backdrop)" />自定义</label></div><p>选择颜色后，导航底色会随主题淡化。点「保存设置」记住选择。</p></template>
+        <template v-if="selected === 'appearance'"><h3>本丸庭院</h3>
+          <div class="scenery-sample" aria-hidden="true"></div>
+          <label>景趣<PixelControl v-model="scenery" as="select" @update:model-value="value => applyScenery(String(value))"><option v-for="option in sceneryOptions" :key="option.value" :value="option.value">{{ option.label }}</option><option value="random">随机景趣</option></PixelControl></label><p>选择后立刻预览，点「保存设置」记住选择。随机景趣每次打开面板选一张，使用期间保持不变。</p><h3>庭院近侍</h3><label>刀剑男士<PixelControl :model-value="companion" as="select" @update:model-value="value => applyCompanion(String(value))"><option v-for="option in companionOptions" :key="option.value" :value="option.value">{{ option.label }}</option></PixelControl></label><p>回到「我的本丸」就能看到近侍，点「保存设置」记住选择。饭团会在一旁陪着他，按住就能摸摸。</p><h3>侧栏底色</h3><div class="swatch-row"><button v-for="preset in backdropPresets" :key="preset.value" type="button" class="swatch" :class="{ active: backdrop === preset.value }" :style="{ background: preset.value }" :title="preset.name" :aria-label="preset.name" @click="pickBackdrop(preset.value)"></button><label class="swatch-custom"><input v-model="backdrop" type="color" @input="pickBackdrop(backdrop)" />自定义</label></div><p>选择颜色后，导航底色会随主题淡化。点「保存设置」记住选择。</p>
+          <a v-if="!isJp" href="/legacy">旧版备用</a>
+        </template>
         <template v-else-if="selected === 'emulator'"><h3>模拟器</h3><label>ADB 地址<PixelControl v-model="emu.adb_address" :placeholder="emu.default_address" /></label><p>留空表示自动探测；手动填写后脚本会固定连接这个地址。MuMu 多开时端口是 16384 + 32 × 实例号（例如二号实例是 16416）。改动在下次运行脚本时生效。</p>
           <h3>性能档位</h3>
           <label class="check-label"><input v-model="emu.performance_mode" type="radio" value="eco" />省着点跑（默认）</label>
@@ -247,5 +246,13 @@ const qqBroadcastEnabled = computed({
   .broadcast-channel-settings { margin-left: 0; padding: 14px; }
   .inbox-controls { grid-template-columns: minmax(0, 1fr); }
   .system-nav :deep(button) { min-width: max-content; white-space: nowrap; }
+}
+</style>
+
+<style scoped>
+.scenery-sample {
+  height: 90px;
+  background: var(--stage-scenery, url('/static/img/honmaru_garden_stage.png')) center 72% / cover;
+  image-rendering: pixelated;
 }
 </style>
