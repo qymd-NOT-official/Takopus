@@ -98,6 +98,21 @@ def test_whole_batch_and_restore_after_verified_rotation(party, ending):
     assert calls == ["234567", "六圈"] + ([] if ending == "manual" else ["123456"])
 
 
+@pytest.mark.parametrize("location, message", [("本丸", "未能打开编队页"), ("编队", "未能核对部队3")])
+def test_unavailable_formation_is_not_a_roster_change(party, monkeypatch, location, message):
+    agent, expected, _, calls = party
+
+    def unavailable(agent, team):
+        agent.current_location = location
+        yield "核对"
+        return None
+
+    monkeypatch.setattr(loan, "fresh_body_stream", unavailable)
+    result = finish(flower_party.run(agent, {}, "", expected, None))
+    assert not result.ok and message in result.status and "有变化" not in result.status
+    assert not calls and not loan._pending()
+
+
 @pytest.mark.parametrize("change", ["injury", "busy", "unlock", "empty", "changed", "different"])
 def test_changed_conditions_do_not_dispatch_or_edit(party, change):
     agent, expected, body, calls = party
@@ -111,6 +126,8 @@ def test_changed_conditions_do_not_dispatch_or_edit(party, change):
         body["sword"]["7"][field] = value
     result = finish(flower_party.run(agent, {}, "", expected, None))
     assert not result.ok and not calls and not loan._pending()
+    if change == "changed":
+        assert "有变化" in result.status
 
 
 def test_only_opt_in_and_preserve_preview_during_verification(party, monkeypatch):

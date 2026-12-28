@@ -102,6 +102,10 @@ def run(agent, params, path, expected, dispatch):
             or team in scheduler.managed_teams() or loan._pending() or held()):
         raise FlowAborted("花札委托状态已变化，未换队")
     body = yield from loan.fresh_body_stream(agent, team)
+    if not body and getattr(agent, "current_location", None) != "编队":
+        return Verdict(False, "⚠ 未能打开编队页，未换队、未出阵")
+    if not body or not (body.get("party") or {}).get(str(team)) or not body.get("sword"):
+        return Verdict(False, f"⚠ 未能核对部队{team}的最新编队，未换队、未出阵")
     plan = _live_plan(body, team, expected)
     if not plan:
         return Verdict(False, "⚠ 花札成员、状态或部队占用有变化，保留现状，未出阵")
