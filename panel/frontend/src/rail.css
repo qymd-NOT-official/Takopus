@@ -85,9 +85,12 @@ body .shell > .maamaru-frame, .shell > .workshop-nav { margin: 0; border-radius:
 .slot-return i.jp::before { background-image:url('../../../launcher/assets/cartridge-jp.webp') }
 .slot-return i::after { bottom:0; height:4px; left:8px; right:8px; background:repeating-linear-gradient(90deg,#223046 0 2px,#ffc92a 2px 4px) }
 body .shell :is(.personal-home-page,.plan-page).single-layout { padding:0; border:0; background:var(--game-shell); box-shadow:none }
-body .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface {
-  padding:20px 24px 30px; background:radial-gradient(#d8cfb8 .8px,transparent 1px) 0 0 / 8px 8px,#f7f1dc;
+body .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface { padding:20px 24px 30px }
+body .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface,
+body .shell.workshop-open {
+  background:radial-gradient(#d8cfb8 .8px,transparent 1px) 0 0 / 8px 8px,#f7f1dc;
 }
+body[data-theme='washi'] .shell.workshop-open,
 body[data-theme='washi'] .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface { background:var(--paper) }
 @media(max-width:1050px) {
   .shell { --rail:142px }
@@ -136,17 +139,18 @@ body[data-theme='washi'] .shell :is(.personal-home-page,.plan-page).single-layou
 .plan-page .report-panel { background:transparent }
 .plan-page .report-content { padding:0 }
 .plan-page .planning-desk .desk-title:not(.handover-title) { display:none }
-.plan-page .planning-desk > nav { gap:5px; padding-left:0 }
-.plan-page .planning-desk > nav button {
+.shell .game-tabs { display:flex; gap:5px; padding-left:0 }
+.shell .game-tabs button {
+  display:flex; align-items:center; justify-content:center; gap:7px; font-weight:600; cursor:pointer;
   border:2px solid var(--game-ink); border-bottom:0; border-radius:0;
   color:var(--game-ink); background:var(--game-paper); font-size:16px;
   min-height:40px; padding:6px 16px; box-shadow:inset 2px 2px white,inset -2px 0 #49392225;
 }
-.plan-page .planning-desk > nav button:hover { background:var(--game-gold) }
-.plan-page .planning-desk > nav button[aria-pressed=true] {
+.shell .game-tabs button:hover { background:var(--game-gold) }
+.shell .game-tabs button[aria-pressed=true] {
   color:white; background:var(--game-ink); box-shadow:inset 0 3px var(--game-gold); padding-top:9px;
 }
-.plan-page .planning-desk > nav b { background:var(--game-gold); color:var(--game-ink) }
+.shell .game-tabs b { background:var(--game-gold); color:var(--game-ink) }
 .plan-page .planning-desk :is(.delegate,.folder) {
   padding:14px; border:2px solid var(--game-ink); background:var(--game-paper);
   box-shadow:var(--game-edge);
@@ -154,7 +158,38 @@ body[data-theme='washi'] .shell :is(.personal-home-page,.plan-page).single-layou
 .plan-page .delegate .tools .start { background:var(--game-ink); color:white; box-shadow:var(--game-edge); border:2px solid var(--game-ink) }
 .plan-page .delegate .tools .start:enabled:hover { background:var(--game-gold); color:var(--game-ink) }
 @media(max-width:900px) {
-  .plan-page .planning-desk > nav { gap:2px }
-  .plan-page .planning-desk > nav button { padding:6px 3px; font-size:13px; flex:1 }
+  .shell .game-tabs { gap:2px }
+  .shell .game-tabs button { padding:6px 3px; font-size:13px; flex:1 }
   .plan-page .planning-desk :is(.delegate,.folder) { padding:9px }
 }
+
+.shell.workshop-open { --work-inset:24px }
+.shell.workshop-open > .workshop-nav {
+  display:block; border:0; min-height:0; background:transparent; padding:20px var(--work-inset) 0;
+}
+body .shell.workshop-open > .maamaru-frame {
+  margin:0 var(--work-inset) 20px; padding:0; border:2px solid var(--game-ink);
+  box-shadow:var(--game-edge); outline:0; background:var(--game-paper);
+}
+body .shell.workshop-open .maamaru-frame > .maamaru-surface { background:var(--game-paper); padding:12px; gap:12px }
+body .workshop-open :is(.home-center,.home-functions,.task-directory) {
+  color:var(--game-ink); background:var(--game-paper); border:1px solid #a9aa99; box-shadow:none; border-radius:0;
+}
+body .workshop-open :is(.home-functions nav,.task-directory) button:not(:where(.home-entry-tools button)) {
+  color:var(--game-ink); background:#fffdf6; border:1px solid #c3bfa9; border-radius:0; font-size:14px; box-shadow:0 1px #c3bfa9;
+}
+body .workshop-open :is(.home-functions nav,.task-directory) button:enabled:hover:not(:where(.active)) { background:#fff0bd }
+body .shell.workshop-open :is(.home-functions nav,.task-directory) button.active {
+  background:var(--game-gold); border-color:var(--game-ink); box-shadow:inset 3px 0 var(--game-ink);
+}
+body .workshop-open .task-directory h3 { color:var(--game-ink) }
+@media(max-width:900px) {
+  .shell.workshop-open { --work-inset:14px }
+  .shell.workshop-open > .workshop-nav { padding-top:14px }
+  body .shell.workshop-open .maamaru-frame > .maamaru-surface { padding:7px; gap:7px }
+}
+@media(max-width:700px) {
+  .shell .game-tabs button { min-width:0; flex-direction:column; gap:3px; font-size:12px; line-height:1.3 }
+}
+body .workshop-open .tasks-frame .content { padding:0 6px 6px 0 }
+body .workshop-open .tasks-frame .task-card { padding:14px }

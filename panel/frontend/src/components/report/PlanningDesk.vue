@@ -26,7 +26,7 @@ defineExpose({ show })
 
 <template>
   <div class="planning-desk">
-    <nav aria-label="规划分区">
+    <nav class="game-tabs" aria-label="规划分区">
       <button v-for="key in pages" :key="key" type="button" :aria-pressed="current === key" @click="show(key)">
         <DeskIcon :icon="icons[key]" />
         <span>{{ names[key] }}</span>

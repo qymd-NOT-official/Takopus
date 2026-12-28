@@ -5,7 +5,7 @@ import { matchResult, type DelegateResult } from './components/report/delegation
 import { activityTitle } from './components/report/reportModel'
 import { provide, computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from './api'
-import { groupScripts, serverFeatures } from './serverFeatures'
+import { serverFeatures } from './serverFeatures'
 import TaskForm from './components/TaskForm.vue'
 import ReportPanel from './components/ReportPanel.vue'
 import LogPanel from './components/LogPanel.vue'
@@ -19,7 +19,7 @@ import OverviewTaskCard from './components/OverviewTaskCard.vue'
 import AdvancedSettingLink from './components/AdvancedSettingLink.vue'
 import SwordListDrawer from './components/SwordListDrawer.vue'
 import MaamaruFrame from './components/MaamaruFrame.vue'
-import SideNavItem from './components/SideNavItem.vue'
+import TaskDirectory from './components/TaskDirectory.vue'
 import NotificationCenter from './components/NotificationCenter.vue'
 import Onigiri from './components/Onigiri.vue'
 import ImmediateExpeditionFields from './components/ImmediateExpeditionFields.vue'
@@ -343,7 +343,6 @@ function openWishlist() {
   selected.value = '$wishlist'
   tab.value = 'tasks'
 }
-const scriptGroups = computed(() => groupScripts(scripts.value))
 const selectedList = computed(() => features.lists.find(item => item.key === selected.value))
 const pumpkinTargets = computed({
   get: () => {
@@ -697,12 +696,11 @@ watch(tab, value => {
       </button>
     </aside>
     <nav v-if="!ledgerMode && workshopActive" class="workshop-nav" aria-label="功能">
-      <div class="workshop-title"><strong>功能</strong><small>看实况、搭流程，需要时再调玩法</small></div>
-      <div class="workshop-tabs">
-        <button type="button" :class="{ active: tab === 'office' }" @click="openWorkshopTab('office')">执务台</button>
-        <button type="button" :class="{ active: tab === 'workflow' }" @click="openWorkshopTab('workflow')">流程搭建</button>
-        <button type="button" :class="{ active: tab === 'tasks' }" @click="selected === 'daily' && (selected = 'sortie'); openWorkshopTab('tasks')">玩法设置</button>
-        <button v-if="!jpMode && devToolsEnabled" type="button" :class="{ active: tab === 'devtools' }" @click="openWorkshopTab('devtools')">开发工具</button>
+      <div class="workshop-tabs game-tabs">
+        <button type="button" :aria-pressed="tab === 'office'" @click="openWorkshopTab('office')"><GameIcon name="overview" />执务台</button>
+        <button type="button" :aria-pressed="tab === 'tasks'" @click="openWorkshopTab('tasks')"><GameIcon name="book" />功能总览</button>
+        <button type="button" :aria-pressed="tab === 'workflow'" @click="openWorkshopTab('workflow')"><GameIcon name="edit" />流程搭建</button>
+        <button v-if="!jpMode && devToolsEnabled" type="button" :aria-pressed="tab === 'devtools'" @click="openWorkshopTab('devtools')"><GameIcon name="gear" />开发工具</button>
       </div>
     </nav>
     <nav v-if="!ledgerMode && (tab === 'swords' || tab === 'archive')" class="workshop-nav swords-nav" aria-label="刀剑">
@@ -713,31 +711,8 @@ watch(tab, value => {
       </div>
     </nav>
     <MaamaruFrame v-if="!loading && tab === 'tasks'" variant="tasks" page-class="layout">
-      <nav class="sidebar">
-        <template v-for="group in scriptGroups" :key="group.label">
-          <details class="task-nav-group" open>
-            <summary>{{ group.label }}</summary>
-            <h3>{{ group.label }}</h3>
-            <SideNavItem v-for="([key, info]) in group.entries" :key="key" :active="selected === key" :running="running && current === key" @click="key === dailyKey ? openDailyWorkflow() : selected = key">
-              <span><img class="task-menu-icon" :src="taskIcon(key)" alt="">{{ info.label }}</span><small v-if="running && current === key">运行中</small>
-            </SideNavItem>
-          </details>
-        </template>
-        <details class="task-nav-group" open>
-          <summary>队伍</summary>
-          <h3>队伍</h3>
-          <SideNavItem :active="false" @click="swordView = 'formation'; tab = 'swords'">
-            <span><img class="task-menu-icon" :src="'/static/img/ui/formation.svg'" alt="">部队预设 <span class="task-menu-jump">→刀剑页</span></span>
-          </SideNavItem>
-        </details>
-        <details class="task-nav-group" open>
-          <summary>名单设置</summary>
-          <h3>名单设置</h3>
-          <SideNavItem v-for="item in features.lists" :key="item.key" :active="selected === item.key" @click="selected = item.key">
-            <span><img class="task-menu-icon" :src="'/static/img/ui/' + item.icon" alt="">{{ item.label }}</span>
-          </SideNavItem>
-        </details>
-      </nav>
+      <TaskDirectory :scripts="scripts" :features="features" :selected="selected" :current="running ? current : null"
+        :task-icon="taskIcon" @select="selected = $event" @daily="openDailyWorkflow" @formation="swordView = 'formation'; tab = 'swords'" />
       <section ref="contentEl" class="content">
         <TaskForm
           v-if="selectedInfo && selected !== dailyKey"
