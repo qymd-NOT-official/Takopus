@@ -5,7 +5,12 @@ import { eventTime, resourceLabel } from './reportModel'
 
 defineProps<{ stock: ClientInventory | null; jp: boolean; readAt: number; reading: boolean; busy: boolean; showBalances: boolean }>()
 defineEmits<{ read: [] }>()
-const icons = { 小判: 'coin', 甲州金: 'gold', 委托符: 'seal', 加速符: 'wing', 木炭: 'coal', 玉钢: 'ingot', 冷却材: 'drop', 砥石: 'stone' } as const
+const icons = {
+  小判: { pixel: 'koban' }, 甲州金: { file: 'koushu-gold.png' },
+  委托符: { file: 'request-token.png' }, 加速符: { file: 'speed-token.png' },
+  木炭: { pixel: 'charcoal' }, 玉钢: { pixel: 'tamahagane' },
+  冷却材: { pixel: 'waterTray' }, 砥石: { pixel: 'whetstone' },
+} as const
 </script>
 
 <template>
@@ -17,7 +22,8 @@ const icons = { 小判: 'coin', 甲州金: 'gold', 委托符: 'seal', 加速符:
   <template v-if="showBalances">
     <div class="stock-grid">
       <article v-for="(icon, name) in icons" :key="name">
-        <GameIcon :name="icon" />
+        <GameIcon v-if="'pixel' in icon" :name="icon.pixel" />
+        <img v-else class="game-icon" :src="'/static/img/ui/' + icon.file" alt="">
         <span>{{ jp ? name : resourceLabel(name) }}</span>
         <strong :class="{ missing: !stock?.resources[name] }">{{ stock?.resources[name]?.count.toLocaleString() ?? '未读取' }}</strong>
         <small v-if="stock?.resources[name]" :title="eventTime(stock.resources[name].observed_at)">
@@ -43,7 +49,7 @@ const icons = { 小判: 'coin', 甲州金: 'gold', 委托符: 'seal', 加速符:
 .stock-head button:disabled { opacity:.65; cursor:default }
 .stock-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px }
 article { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:3px 10px; padding:12px; background:#fffdf6; border:1px solid #bdb59f; box-shadow:0 2px #49392226 }
-article .game-icon { grid-row:1/3; width:36px; height:36px }
+article .game-icon { grid-row:1/3; width:32px; height:32px; image-rendering:pixelated }
 article span { font-size:14px }
 article strong { font-size:clamp(18px,1.8vw,25px); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 article:first-child { background:#fff1c6; border-color:#bf954f }
@@ -55,7 +61,7 @@ small:empty { display:none }
 @media(max-width:1050px) {
   .stock-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
   article { padding:8px; column-gap:6px }
-  article .game-icon { width:26px; height:26px }
+  article .game-icon { width:24px; height:24px }
 }
 @media(max-width:540px) {
   .stock-head div { display:grid; gap:3px }
