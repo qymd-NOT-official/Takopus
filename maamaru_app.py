@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-まあ丸 客户端 —— pywebview 套壳面板
+Takopus 客户端 —— pywebview 套壳面板
 
 原理：后台线程起 FastAPI 面板服务，原生窗口（Edge WebView2）打开它。
 就是「换个地方看网页」，但有图标有标题栏，没有浏览器边框。
@@ -68,7 +68,7 @@ def main(ledger_mode: bool = False):
     url = f"http://{HOST}:{port}"
     if _port_alive(HOST, port):
         # 已经有面板在跑（比如开了终端版），直接开窗看现成的
-        _log("[まあ丸] 检测到面板已在运行，直接开窗")
+        _log("[Takopus] 检测到面板已在运行，直接开窗")
     else:
         t = threading.Thread(
             target=_run_server,
@@ -82,12 +82,12 @@ def main(ledger_mode: bool = False):
                 break
             time.sleep(0.1)
         else:
-            _log("[まあ丸] 面板服务起不来，看看 8080 端口是不是被占了")
+            _log("[Takopus] 面板服务起不来，看看 8080 端口是不是被占了")
             return
 
     import webview
     webview.create_window(
-        "まあ丸 — 纯净本丸账房" if ledger_mode else "まあ丸 — 本丸近侍面板",
+        "Takopus — 纯净本丸账房" if ledger_mode else "Takopus — 本丸近侍面板",
         url,
         width=1100,
         height=800,

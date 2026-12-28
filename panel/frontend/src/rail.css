@@ -34,7 +34,7 @@ body .shell > .maamaru-frame, .shell > .workshop-nav {
 .rail-brand {
   font: bold 23px/1.3 MaamaruPixel, monospace;
   text-align: center;
-  letter-spacing: 2px;
+  letter-spacing: 1px;
 }
 .rail-brand small { display: block; font: 12px/1.5 "Microsoft YaHei UI", sans-serif; margin-top: 4px }
 .rail-nav, .rail-control { display: grid; gap: 5px }

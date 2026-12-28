@@ -55,7 +55,7 @@ function clearDraft() {
             <small v-else>现有库存够用</small>
           </p>
         </div>
-        <p v-if="estimate.talismans" class="pity-hint">还需御札 {{ fmt(estimate.talismans) }} 张；まあ丸尚未记录御札库存，请另行核对。</p>
+        <p v-if="estimate.talismans" class="pity-hint">还需御札 {{ fmt(estimate.talismans) }} 张；麻麻露尚未记录御札库存，请另行核对。</p>
         <p v-if="estimate.trackedCostsCovered" class="pity-hint">已记录的六项资源够这轮试算；刀位、御札和本期配方仍要在游戏里核对。</p>
       </template>
     </template>

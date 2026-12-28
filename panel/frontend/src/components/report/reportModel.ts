@@ -42,9 +42,9 @@ export function recordOrigin(item: LedgerAttribution, runs: any[] = []): string 
   const run = runs.find(run => run.run_id === item.run_id)
   const name = item.run_label?.trim() || run?.label?.trim() || scriptNames[item.execution_script || item.script || ''] || ''
   if (item.script === 'youzu_log') {
-    return item.execution_script || item.run_label || run?.label ? `游戏记录 · まあ丸执行${name}` : '游戏记录'
+    return item.execution_script || item.run_label || run?.label ? `游戏记录 · 麻麻露执行${name}` : '游戏记录'
   }
-  return `まあ丸${name ? ` · ${name}` : ''}`
+  return `麻麻露${name ? ` · ${name}` : ''}`
 }
 
 export function linkReceiptRuns(receipts: LedgerAttribution[], events: any[], runs: any[]): LedgerAttribution[] {

@@ -41,7 +41,7 @@ const groupedAttributions = computed(() => {
 const attributedTotal = computed(() => props.attributions.reduce((sum, item) => sum + Number(item.delta || 0), 0))
 const needsRecall = computed(() => Boolean(props.unexplained || props.gaps.length))
 
-interface RecallClue { key: string; owner: '你' | 'まあ丸'; title: string; detail: string }
+interface RecallClue { key: string; owner: '你' | '麻麻露'; title: string; detail: string }
 
 function reportSource(report: HumanReport): string {
   return report.activities?.find(value => !['暂不说明', '记不清了', '没有其他操作'].includes(value)) || '没写来源'
@@ -77,7 +77,7 @@ const recallClues = computed<RecallClue[]>(() => {
     })
   }
   if (props.runs.length) clues.push({
-    key: 'runs', owner: 'まあ丸', title: 'まあ丸当天跑过这些任务', detail: runSummary(),
+    key: 'runs', owner: '麻麻露', title: '麻麻露当天跑过这些任务', detail: runSummary(),
   })
   return clues.slice(0, 4)
 })

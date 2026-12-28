@@ -556,7 +556,7 @@ watch(() => props.selectedDate, () => { timelineLimit.value = 20 })
     <section class="records-day">
       <header class="records-day-header">
         <div><small>{{ selectedDate }}</small><h3>{{ selectedDateLabel }}</h3></div>
-        <p><b>{{ selectedRunCount }}</b> 次まあ丸任务<template v-if="selectedManualCount"> · 你手动 {{ selectedManualCount }} 段</template><template v-if="selectedActivityCount"> · {{ selectedActivityCount }} 条单独记录</template></p>
+        <p><b>{{ selectedRunCount }}</b> 次麻麻露任务<template v-if="selectedManualCount"> · 你手动 {{ selectedManualCount }} 段</template><template v-if="selectedActivityCount"> · {{ selectedActivityCount }} 条单独记录</template></p>
       </header>
       <p v-if="attachError" class="report-error">{{ attachError }}</p>
       <p v-if="loading" class="report-empty">狐之助正在翻这一天的档案……</p>

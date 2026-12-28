@@ -127,7 +127,7 @@ async function save() {
           <label>开工时间 <input v-model="schedule.time" type="time" required></label>
         </div>
         <p v-if="schedule.last_started_day">上次定时日课 {{ schedule.last_started_day }}</p>
-        <p class="expedition">日服远征到点会在本丸自动归来。需要まあ丸开游戏收取时，再选下面的时间。</p>
+        <p class="expedition">日服远征到点会在本丸自动归来。需要麻麻露开游戏收取时，再选下面的时间。</p>
         <div class="row triggers">
           <label><input v-model="schedule.expedition.enabled" type="checkbox" @change="toggleExpedition">每天定时开游戏</label>
           <label><input v-model="schedule.expedition.on_return" type="checkbox">按归来时间开游戏</label>

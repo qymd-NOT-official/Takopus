@@ -86,7 +86,7 @@ main{width:min(1120px,calc(100% - 44px));margin:0 auto;padding:14px 0 12px}
 .note{margin:auto 2px 0;padding-top:8px;color:#918579;font-size:11px}
 @media(max-width:940px){header{padding-inline:24px}main{width:calc(100% - 30px)}.board{grid-template-columns:1fr}.garden{height:150px}.garden-scene{object-position:center bottom}.panel{grid-template-columns:1fr}.checks{border-right:0;border-bottom:1px dashed #e2d7c5}.progress-row{grid-template-columns:1fr}.start-actions .start{width:190px}}
 </style></head><body>
-<header><div class="brand"><img src="__ICON_URI__" alt=""><div class="brand-copy"><h1>まあ丸</h1><p>本丸近侍启动器 · 狐之助已经替你看过一遍</p></div><span class="version">v__VERSION__</span></div></header>
+<header><div class="brand"><img src="__ICON_URI__" alt=""><div class="brand-copy"><h1>Takopus</h1><p>本丸近侍启动器 · 狐之助已经替你看过一遍</p></div><span class="version">v__VERSION__</span></div></header>
 <main>
 <div class="board">
 <div class="garden"><img class="garden-scene" src="__GARDEN_URI__" alt="雨后放晴的像素庭院"><img class="garden-fox" src="__GARDEN_FOX_URI__" alt="在缘侧等候的狐之助"></div>
@@ -156,7 +156,7 @@ async function startApp(mode){
 }
 async function repair(){setState('','正在修复环境','狐之助正在补齐可以自动恢复的项目。','…');const r=await pywebview.api.repair();alert(r.message);await refresh()}
 async function update(full=false){
- setState('','正在检查更新','正在向まあ丸的 GitHub 发布页确认最新版。','…');const r=await pywebview.api.check_update(full);
+ setState('','正在检查更新','正在向 Takopus 的 GitHub 发布页确认最新版。','…');const r=await pywebview.api.check_update(full);
  if(r.update_available&&r.download_ready){
   if(confirm(r.message+'\n\n要现在安全下载到更新暂存区吗？')){
    setState('','正在下载更新','安装包下载后还会校验大小和 SHA-256。','…');setProgress(0);
@@ -171,7 +171,7 @@ async function update(full=false){
    }
    d=d.result||{ok:false,message:'下载没有完成，请重试。'};
    alert(d.message);
-   if(d.ok&&confirm('更新文件已经校验完成。\n\n要关闭まあ丸并开始更新吗？轻量更新会在检查通过后重新打开，完整更新会打开安装向导。')){const a=await pywebview.api.apply_update();if(!a.ok)alert(a.message)}
+   if(d.ok&&confirm('更新文件已经校验完成。\n\n要关闭 Takopus 并开始更新吗？轻量更新会在检查通过后重新打开，完整更新会打开安装向导。')){const a=await pywebview.api.apply_update();if(!a.ok)alert(a.message)}
    if(!d.ok&&r.light_update&&confirm('轻量更新下载未完成。要改用完整安装包吗？'))await update(true)
   }
  }else if(r.update_available&&r.url){if(confirm(r.message+'\n\n暂时无法自动下载，要打开发布页面吗？'))await pywebview.api.open_url(r.url)}else{alert(r.message)}
@@ -181,7 +181,7 @@ async function exportFeedback(button){if(button.disabled)return;button.disabled=
 async function openIssue(){await pywebview.api.open_url(issueUrl)}
 async function openData(){await pywebview.api.open_data()}
 async function chooseEmulator(button){button.disabled=true;const r=await pywebview.api.choose_emulator();if(r.message)alert(r.message);button.disabled=false;if(r.ok)await refresh()}
-async function migrateData(button){button.disabled=true;let chosen;try{chosen=await pywebview.api.choose_data_location()}catch(_){chosen={ok:false,message:'没能打开目录选择器'}}if(!chosen.ok){button.disabled=false;if(chosen.message)alert(chosen.message);return}if(!confirm(`まあ丸会先完整复制并校验用户数据，再让下次启动改用：\n\n${chosen.target}\n\n原目录暂时保留，确认新目录可用后可在启动器清理。现在开始吗？`)){button.disabled=false;return}setToolLabel(button,'正在迁移…');setState('','正在迁移数据','狐之助正在搬运家当，搬完会点一遍数。','…');const r=await pywebview.api.migrate_data(chosen.selected);alert(r.message);button.disabled=false;setToolLabel(button,'迁移数据');await refresh();if(r.ok){alert('请关闭并重新打开まあ丸。新目录通过启动检查后，会出现“清理旧副本”按钮。')}}
+async function migrateData(button){button.disabled=true;let chosen;try{chosen=await pywebview.api.choose_data_location()}catch(_){chosen={ok:false,message:'没能打开目录选择器'}}if(!chosen.ok){button.disabled=false;if(chosen.message)alert(chosen.message);return}if(!confirm(`Takopus 会先完整复制并校验用户数据，再让下次启动改用：\n\n${chosen.target}\n\n原目录暂时保留，确认新目录可用后可在启动器清理。现在开始吗？`)){button.disabled=false;return}setToolLabel(button,'正在迁移…');setState('','正在迁移数据','狐之助正在搬运家当，搬完会点一遍数。','…');const r=await pywebview.api.migrate_data(chosen.selected);alert(r.message);button.disabled=false;setToolLabel(button,'迁移数据');await refresh();if(r.ok){alert('请关闭并重新打开 Takopus。新目录通过启动检查后，会出现“清理旧副本”按钮。')}}
 async function cleanupOldData(button){const source=button.dataset.source;if(!confirm(`新目录已经通过校验。确定永久删除旧数据副本吗？\n\n${source}\n\n此操作无法撤销。`))return;button.disabled=true;const r=await pywebview.api.cleanup_old_data(button.dataset.token);alert(r.message);if(r.ok){button.style.display='none'}else{button.disabled=false}}
 window.addEventListener('pywebviewready',refresh);
 </script></body></html>
@@ -232,7 +232,7 @@ class Api:
 
     def start(self, mode="automation"):
         if mode == "ledger":
-            return {"ok": False, "message": "独立账房入口已暂停，请启动まあ丸后打开仓库。"}
+            return {"ok": False, "message": "独立账房入口已暂停，请启动 Takopus 后打开仓库。"}
         if mode not in ("automation", "jp"):
             return {"ok": False, "message": "没有这个本丸入口。"}
         with self._panel_lock:
@@ -293,7 +293,7 @@ class Api:
             self._panel_ports[mode] = port
             url = f"http://127.0.0.1:{port}" + ("/?server=jp" if jp_mode else "")
             self._panel_windows[mode] = webview.create_window(
-                f"まあ丸 — {title}", url, js_api=PanelWindowApi(self),
+                f"Takopus — {title}", url, js_api=PanelWindowApi(self),
                 width=1280, height=860, min_size=(420, 600), resizable=True)
             return {"ok": True, "message": f"{title}已打开"}
         except Exception as exc:
@@ -315,7 +315,7 @@ class Api:
 
     def _create_launcher_window(self):
         self._launcher_window = webview.create_window(
-            "まあ丸启动器", html=_launcher_html(), js_api=self,
+            "Takopus 启动器", html=_launcher_html(), js_api=self,
             width=1080, height=720, min_size=(860, 660), resizable=True)
 
     def repair(self):
@@ -465,7 +465,7 @@ class Api:
                     window.destroy()
 
             threading.Thread(target=close_windows, daemon=True).start()
-            return {"ok": True, "message": "まあ丸即将退出并开始更新。"}
+            return {"ok": True, "message": "Takopus 即将退出并开始更新。"}
         except Exception as exc:
             _write_launcher_log(traceback.format_exc())
             return {"ok": False, "message": f"无法开始安装：{exc}"}
@@ -531,7 +531,7 @@ class Api:
                 "message": (
                     f"用户数据已复制并校验完成：{result['files']} 个文件，"
                     f"约 {size_mb:.1f} MB。\n\n新目录：{result['target']}\n"
-                    "原目录尚未删除，重新启动まあ丸后再确认清理。"
+                    "原目录尚未删除，重新启动 Takopus 后再确认清理。"
                 ),
             }
         except Exception as exc:
@@ -643,7 +643,7 @@ def _port_alive(port: int = 8080) -> bool:
 
 
 def _panel_mode(port: int) -> str | None:
-    """端口有人不等于那是まあ丸；必须由模式接口验明正身。"""
+    """端口有人不等于那是Takopus；必须由模式接口验明正身。"""
     try:
         with urllib.request.urlopen(
                 f"http://127.0.0.1:{port}/api/app-mode", timeout=0.8) as response:

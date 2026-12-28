@@ -313,7 +313,7 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', protectDraft)
           <p v-if="!draft.id && draft.daily_mode" class="wf-tutorial">已复制日课步骤。顺序和参数可以单独改，保存后不会改变委托偏好或定时排班。</p>
           <div class="wf-list-heading"><h3>执行顺序 <span>{{ draft.nodes.length }} / {{ maxNodes }}</span></h3><small>从上往下依次执行</small></div>
           <div v-if="!draft.nodes.length" class="wf-empty">
-            <h3>今天想让まあ丸做些什么？</h3><p>先选一个任务，再按你的习惯往下安排。</p>
+            <h3>今天想让麻麻露做些什么？</h3><p>先选一个任务，再按你的习惯往下安排。</p>
             <button type="button" class="wf-button wf-primary" @click="openPicker(0)">添加第一个步骤</button>
           </div>
           <div v-else class="wf-steps">

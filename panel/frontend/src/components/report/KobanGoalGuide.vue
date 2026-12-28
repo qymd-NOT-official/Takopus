@@ -32,7 +32,7 @@ function fmt(value: number) {
           <p>三支部队完整跑完预设排班，计划值约 <b>{{ fmt(expeditionDaily) }} 小判／天</b>。</p>
           <p v-if="expeditionHelps" class="strategy-impact">若能完整执行，单靠这份远征底盘约需 {{ fmt(expeditionDays) }} 天；实际还会受漏班和其他收支影响。</p>
           <p v-else-if="recentDaily >= expeditionDaily" class="strategy-impact">你最近的净进账已经高于这份远征计划值；它适合守住日常，不应再和现有速度重复相加。</p>
-          <p v-else class="strategy-impact">这是排班表的计划收入，不是保证到账；启用后，まあ丸会继续按实际库存校正预测。</p>
+          <p v-else class="strategy-impact">这是排班表的计划收入，不是保证到账；启用后，麻麻露会继续按实际库存校正预测。</p>
         </div>
         <button type="button" class="primary" @click="emit('openExpedition')">去安排小判远征</button>
       </article>

@@ -871,7 +871,7 @@ async function saveManualSession() {
     else await api.addManualSession(payload)
     manualSessionFormOpen.value = false
     inventoryNotice.value = editingManualSessionId.value
-      ? '这段手动活动已修改。' : '已记下这段活动；不会算进まあ丸战绩。'
+      ? '这段手动活动已修改。' : '已记下这段活动；不会算进麻麻露战绩。'
     editingManualSessionId.value = null
     await load(days.value)
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '手动活动记录失败' }
@@ -1135,7 +1135,7 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
             <li :class="{ active: ledgerOnboarding.step === 3 }"><span>3</span>立目标</li>
           </ol>
           <div v-if="ledgerOnboarding.step === 1 && !props.ledgerMode" class="ledger-onboarding-copy">
-            <div><b>让まあ丸先认识你的本丸</b><p>打开模拟器并进入游戏本丸，再点「读取游戏家底」。优先读取游戏记录，缺少的数据才通过锻刀、所持道具画面补充；不会锻刀、出阵或花资源。读不到时可以重试，也可以手动记下家底。</p></div>
+            <div><b>让麻麻露先认识你的本丸</b><p>打开模拟器并进入游戏本丸，再点「读取游戏家底」。优先读取游戏记录，缺少的数据才通过锻刀、所持道具画面补充；不会锻刀、出阵或花资源。读不到时可以重试，也可以手动记下家底。</p></div>
             <div class="ledger-onboarding-actions"><button type="button" class="primary" :title="isJp ? '打开日服浏览器并更新家底' : '进入游戏本丸后，读取游戏记录并盘点资源。'" :disabled="gameInventoryBusy || jpListenerBusy || props.running" @click="readGameInventory">{{ gameInventoryBusy || jpListenerBusy ? '正在读取……' : '读取游戏家底' }}</button><button type="button" class="secondary" :disabled="gameInventoryBusy || !!ledgerOnboardingBusy" @click="beginLedgerOnboarding">改用手动录入</button></div>
           </div>
           <div v-else-if="ledgerOnboarding.step === 1" class="ledger-onboarding-copy">
@@ -1199,7 +1199,7 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
             <span v-if="wishlistHitTotal" class="wishlist">🎯 心愿命中 {{ wishlistFooter }}</span>
             <button v-if="swordDropTotal || swordWishlist.length" type="button" class="wishlist-manage" @click="emit('open-wishlist')">{{ swordWishlist.length ? `心愿名单 ${swordWishlist.length} 把` : '＋ 设置心愿刀' }} →</button>
             <span v-if="manualLoops" class="manual">你手动记了 {{ manualLoops }} 圈</span>
-            <span v-if="caretakerSummary.completed">まあ丸完成 {{ caretakerSummary.completed }} 次任务</span>
+            <span v-if="caretakerSummary.completed">麻麻露完成 {{ caretakerSummary.completed }} 次任务</span>
             <button v-if="caretakerSummary.failed" type="button" class="wishlist-manage" @click="followInsight({ key: 'failed', title: '', detail: '', tone: 'alert', score: 0, target: 'records', date: failedRun ? shanghaiDate(Number(failedRun.started_at)) : undefined, runId: failedRun?.run_id })">{{ caretakerSummary.failed }} 次没顺利收工 →</button>
           </footer>
         </section>
@@ -1241,7 +1241,7 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
           <input ref="ledgerImportInput" class="ledger-file-input" type="file" accept=".xlsx,.csv" @change="previewLedgerFile">
           <div v-if="manualActionsOpen" class="manual-action-picker">
             <button type="button" @click="openProactiveReport()"><b>记一笔收支</b><small>记下自己获得或花掉的资源</small></button>
-            <button type="button" @click="openManualSessionForm"><b>补记一段活动</b><small>记玩法、圈数和时间；与まあ丸分开计算</small></button>
+            <button type="button" @click="openManualSessionForm"><b>补记一段活动</b><small>记玩法、圈数和时间；与麻麻露分开计算</small></button>
             <button type="button" @click="openInventoryForm"><b>更新当前家底</b><small>把游戏里现在的资源数字抄下来</small></button>
           </div>
           <p v-if="inventoryNotice" class="inventory-notice" role="status">✓ {{ inventoryNotice }}</p>
@@ -1286,7 +1286,7 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
 </dialog>
 <dialog v-if="manualSessionFormOpen" ref="sessionEditor" class="ledger-editor-dialog" @cancel.prevent="!manualSessionSaving && (manualSessionFormOpen = false, editingManualSessionId = null)">
 <form class="manual-session-form" @submit.prevent="saveManualSession">
-          <header><div><h4>{{ editingManualSessionId ? '修改手动活动' : '补记一段活动' }}</h4><p>这里只记你自己打的，不会并进まあ丸完成的圈数。</p></div><button type="button" class="inventory-close" aria-label="关闭手动活动" @click="manualSessionFormOpen = false; editingManualSessionId = null">×</button></header>
+          <header><div><h4>{{ editingManualSessionId ? '修改手动活动' : '补记一段活动' }}</h4><p>这里只记你自己打的，不会并进麻麻露完成的圈数。</p></div><button type="button" class="inventory-close" aria-label="关闭手动活动" @click="manualSessionFormOpen = false; editingManualSessionId = null">×</button></header>
           <div class="manual-session-fields">
             <label>玩法<select v-model="manualSessionForm.script"><option value="osaka">大阪城</option><option value="raid">联队战</option><option value="edocastle">江户城</option><option value="hanafuda">秘宝之里</option><option value="sortie">合战场</option><option value="yosari">异去</option><option value="kyouka">强化训练</option><option value="pumpkin">季节活动</option></select></label>
             <label>圈数<input v-model.number="manualSessionForm.loops" type="number" min="1" max="100000" step="1" required></label>

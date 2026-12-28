@@ -185,7 +185,7 @@ function setPaceSource(entry: EventTimelineEntry, source: 'maamaru' | 'manual') 
 }
 
 function paceSourceLabel(source: 'maamaru' | 'manual') {
-  return source === 'maamaru' ? 'まあ丸实测' : '你手动记的'
+  return source === 'maamaru' ? '麻麻露实测' : '你手动记的'
 }
 
 function selectedPaceWindow(entry: EventTimelineEntry) {

@@ -653,7 +653,7 @@ watch(tab, value => {
 <template>
   <div class="shell" :class="{ 'ledger-mode': ledgerMode, 'workshop-open': workshopActive }">
     <header class="rail">
-      <div class="rail-brand">まあ丸<small>{{ jpMode ? '日服本丸' : ledgerMode ? '纯净账房' : '国服本丸' }}</small></div>
+      <div class="rail-brand">Takopus<small>{{ jpMode ? '日服本丸' : ledgerMode ? '纯净账房' : '国服本丸' }}</small></div>
       <nav class="rail-nav" aria-label="主导航">
         <button v-if="ledgerMode" class="nav-report active">本丸账房</button>
         <template v-else>
