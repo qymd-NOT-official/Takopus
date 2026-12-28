@@ -42,13 +42,13 @@ const dailyActivity = computed(() => focus.value === 'event' && !selected.value 
     <TrainingOptions v-if="focus === 'training'" />
     <ExpeditionOptions v-if="focus === 'expedition'" />
     <small v-if="selected && focus === 'daily' && plan?.choreNotes?.length" class="chore-hint">记录不全时，锻刀、刀解和合成先看游戏日常任务，仍无法确认就跳过。出阵圈数不明时只用现有免费票，可能超过今日目标。</small>
-    <ol v-if="selected && plan && actions.length">
+    <ol v-if="selected && focus !== 'training' && plan && actions.length">
       <li v-for="(line, index) in actions" :key="index">
         {{ line }}
         <small v-if="focus === 'daily' && plan.choreNotes?.[index]">{{ plan.choreNotes[index] }}</small>
       </li>
     </ol>
-    <div v-if="selected && advice.length" class="note">
+    <div v-if="selected && focus !== 'training' && advice.length" class="note">
       <b>供你参考 · 不会照建议自动调队</b>
       <div v-for="line in advice" :key="line">{{ line }}</div>
     </div>

@@ -3,21 +3,41 @@ import { useDelegate } from './useDelegate'
 import TrainingGuards from '../TrainingGuards.vue'
 import TrainingPicker from '../TrainingPicker.vue'
 import TeamStats from './TeamStats.vue'
-const { plan, choices, selected, busy, held, routes, loading, recordNumbers } = useDelegate()
+const { plan, choices, selected, busy, held, routes, loading, recordNumbers, notice } = useDelegate()
 </script>
 
 <template>
-  <TrainingPicker v-model="choices.trainIds" :disabled="busy" />
-  <div v-if="choices.trainIds.length && selected" class="suggest" aria-live="polite">
-    <b>{{ loading ? '正在重排…' : plan?.details.training[0] || '暂未排出带练队伍' }}</b>
-    <template v-if="choices.trainMode === 'full'">
-      <small v-if="!loading && plan?.guardMenu?.growing">
-        {{ plan.guardMenu.growing }} 振未满级 · {{ plan.guardMenu.retreat ? '王点前撤退' : '允许进王，留意检非违使进度' }}
-      </small>
-      <small v-if="!loading && plan?.guardMenu?.reason">{{ plan.guardMenu.reason }}</small>
-      <small v-else>护卫和刀装够用时，优先补刀帐、补乱舞，再看练度。</small>
+  <div class="request">
+    <label>刷 <input v-model.number="choices.loops" type="number" aria-label="练级圈数" min="1" max="99" :disabled="busy" /> 圈</label>
+    <TrainingPicker v-model="choices.trainIds" :disabled="busy" />
+  </div>
+  <small v-if="!choices.trainIds.length">不点名就用现成部队。点名后，麻麻露会试排地图、部队和护卫。</small>
+  <div v-if="selected" class="suggest" aria-live="polite">
+    <b v-if="loading">正在重排…</b>
+    <b v-else-if="notice || plan?.trainingIssue || !plan?.details.training.length" class="issue">{{ notice || plan?.trainingIssue || '暂未排出带练队伍' }}</b>
+    <template v-else>
+      <b>{{ plan.details.training[0] }}</b>
+      <small v-if="!choices.trainIds.length">沿用现有阵容，伤势和疲劳按合战场设置处理。</small>
+        <template v-else>
+        <template v-if="choices.trainMode === 'full'">
+          <small v-if="!loading && plan?.guardMenu?.growing">
+            {{ plan.guardMenu.growing }} 振未满级 · {{ plan.guardMenu.retreat ? '王点前撤退' : '允许进王，留意检非违使进度' }}
+          </small>
+          <small v-if="!loading && plan?.guardMenu?.reason">{{ plan.guardMenu.reason }}</small>
+          <small v-else>护卫和刀装够用时，优先补刀帐、补乱舞，再看练度。</small>
+        </template>
+        <small v-else>只带一振打 1-4，王点前撤退。临时拆队限初姿 25 级以下，护卫要有花和远战刀装。</small>
+        <div v-if="plan.guardMenu?.rows.length" class="escort">
+          <b>护卫</b>
+          <span v-for="row in plan.guardMenu.rows" :key="row.slot">{{ row.current.label }} {{ row.current.level }}级{{ choices.trainGuards?.slots[row.slot] ? '（指定）' : '' }}</span>
+      </div>
     </template>
-    <small v-else>只带一振打 1-4，王点前撤退。临时拆队限初姿 25 级以下，护卫要有花和远战刀装。</small>
+    </template>
+  </div>
+  <details v-if="choices.trainIds.length && selected" class="custom">
+    <summary>调整带练安排
+      <small>{{ choices.trainMode === 'pair' ? '双人带练 · 1-4' : '六人练级' }} · {{ choices.trainTeam ? '部队' + choices.trainTeam : '自动选队' }}{{ choices.trainMode === 'full' && choices.trainChapter ? ' · 指定 ' + choices.trainChapter + '-4' : '' }}{{ choices.trainGuards ? ' · 已指定护卫' : '' }}{{ choices.trainHorses ? ' · 配快马' : '' }}</small>
+    </summary>
     <label>带练方式
       <select v-model="choices.trainMode" class="team" :disabled="!!choices.trainGuards">
         <option value="full">六人练级</option>
@@ -45,18 +65,24 @@ const { plan, choices, selected, busy, held, routes, loading, recordNumbers } = 
     </label>
     <small v-if="choices.trainGuards">切换带练方式前，请先恢复自动选护卫。</small>
     <small v-if="choices.trainTeam || (choices.trainMode === 'full' && choices.trainChapter)">已指定的选项会保留。选回「自动推荐」即可解除。</small>
-  </div>
-  <label v-if="choices.trainIds.length" class="horses">
-    <input v-model="choices.trainHorses" type="checkbox" :disabled="busy" /> 自动补装时给护卫配空闲快马
-  </label>
-  <template v-else>
-  <p>用当前部队刷合战场，伤势和疲劳按合战场设置处理。</p>
-  <label>部队 <select v-model="choices.team"><option v-for="n in 5" :key="n" :value="n">{{ n }}</option></select></label>
-  <label>章节 <select v-model="choices.chapter"><option v-for="n in 8" :key="n" :value="n">{{ n }}</option></select></label>
-  <label>地图 <select v-model="choices.map"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select></label>
-  </template>
-  <details v-if="selected && routes" class="routes">
-    <summary>练级与捞刀参考 · {{ routes.rows.find(r => r.fits)?.stage || '查看条件' }}</summary>
+    <label class="horses">
+      <input v-model="choices.trainHorses" type="checkbox" :disabled="busy" /> 自动补装时给护卫配空闲快马
+    </label>
+    <TrainingGuards v-model="choices.trainGuards" :menu="loading || notice ? null : plan?.guardMenu" :disabled="loading || busy" />
+  </details>
+  <details v-else-if="!choices.trainIds.length" class="custom">
+    <summary>更换部队或地图 · 部队{{ choices.team }} / {{ choices.chapter }}-{{ choices.map }}</summary>
+    <label>部队 <select v-model="choices.team"><option v-for="n in 5" :key="n" :value="n">{{ n }}</option></select></label>
+    <label>章节 <select v-model="choices.chapter"><option v-for="n in 8" :key="n" :value="n">{{ n }}</option></select></label>
+    <label>地图 <select v-model="choices.map"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select></label>
+  </details>
+  <details v-if="selected && !notice && !loading && plan && plan.details.training.length > 1" class="custom">
+    <summary>{{ choices.trainIds.length ? '查看带练步骤与试算' : '查看原队评估与建议' }}</summary>
+    <small v-if="!choices.trainIds.length">仅供参考，不会按建议换队。</small>
+    <p v-for="line in plan.details.training.slice(1)" :key="line">{{ line }}</p>
+  </details>
+  <details v-if="selected && routes && !notice && !loading" class="routes">
+    <summary>其他路线与捞刀参考（不改本次安排）</summary>
     <small>{{ routes.planned ? '试排阵容' : '上次同步' }} · 部队{{ routes.team }}最低 {{ routes.lowest }} 级，{{ routes.flowers }}/6 飘花。仅供手动参考，不改变本次委托。</small>
     <p v-if="routes.caution">{{ routes.caution }}</p>
     <TeamStats v-if="routes.stats" :stats="routes.stats" :line="routes.line" />
@@ -77,8 +103,6 @@ const { plan, choices, selected, busy, held, routes, loading, recordNumbers } = 
     <small>点均按攻略的路线总经验除以总点数，特殊路线单独估算，未计耗时和战损。</small>
     <small>参考 <a href="https://www.taptap.cn/moment/280037516180981438" target="_blank" rel="noopener noreferrer">白月魔女的国服攻略</a>（2024）。按飘花、满合成估计，碰瓷路线另需全员中伤、满盾兵，请自行核对刀装，掉落以当期为准。未覆盖的混编、枪和薙刀不推算。</small>
   </details>
-  <TrainingGuards v-if="choices.trainIds.length && selected" v-model="choices.trainGuards"
-                  :menu="plan?.guardMenu" :disabled="loading || busy" />
   <details v-if="choices.trainIds.length" class="record-settings">
     <summary>游戏内部队记录 · {{ choices.trainRecords.length ? '允许使用 ' + choices.trainRecords.slice().sort().join('、') : '不使用' }}</summary>
     <div>
@@ -97,10 +121,20 @@ const { plan, choices, selected, busy, held, routes, loading, recordNumbers } = 
     <small>影响队外 {{ plan.releaseOption.swords }} 振，共 {{ plan.releaseOption.count }} 件，{{ plan.releaseOption.names }}。
       不动五队、马匹、御守和宝物。剩余刀装留在库存。</small>
   </div>
-  <label>刷 <input v-model.number="choices.loops" type="number" min="1" max="99" /> 圈</label>
 </template>
 
 <style scoped>
+.request { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px }
+.request>label { order:1; white-space:nowrap }
+.request :deep(.picker) { min-width:0; flex:1 1 310px; margin:4px 0 }
+.issue { color:#90401d }
+.suggest small { margin-top:4px }
+.escort { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:4px; align-items:center; margin-top:8px; font-size:13px }
+.escort b { grid-column:1/-1 }
+.escort span { padding:2px 5px; background:#fffefa; border:1px solid var(--rule) }
+.custom { margin-top:12px }
+.custom summary { cursor:pointer; font-weight:650; color:var(--accent); padding:6px 0 }
+.custom summary small { margin-left:16px }
 .routes { margin:10px 0; border-block:1px solid #d8e3d3; padding:9px 0 }
 .routes summary { cursor:pointer; font-weight:650 }
 .routes small { margin:5px 0 }

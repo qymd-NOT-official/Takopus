@@ -31,6 +31,7 @@ def test_pick_by_instance_and_no_silent_fallback(state):
     for ids in [["7", "8"], ["7", "7"], ["1"], ["5", "6", "7", "9"], ["500"]]:
         plan, summary = delegation.build(dict(goals=["training"], trainIds=ids))
         assert not summary["ready"] and summary["warnings"]
+        assert summary["trainingIssue"] in summary["warnings"]
         assert "sortie" not in [n["type"] for n in plan["nodes"]]
 
 

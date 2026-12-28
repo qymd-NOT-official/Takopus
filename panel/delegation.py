@@ -270,6 +270,7 @@ def build(options, *, approved=None, completed_expedition=None):
         warnings.append("暂时无法确认唯一可跑的活动。" +
                         ("请先取消活动勾选。" if "event" in goals else "日课会略过活动。"))
     release = {"approved": options.get("releaseBench")}
+    training_issue = None
     if "training" in goals:
         params = scheduled_gameplay.merged_params("sortie", saved.get("sortie", {}))
         params.update(team_no=number("team", 3, 5), chapter=number("chapter", 1, 8),
@@ -310,6 +311,7 @@ def build(options, *, approved=None, completed_expedition=None):
                     notes.append("路线允许进王，可能增加战损和检非违使进度。")
             except ValueError as exc:
                 blocked = True
+                training_issue = str(exc)
                 warnings.append(str(exc))
         elif approved is None:
             from .formation_preview import training_advice
@@ -467,6 +469,7 @@ def build(options, *, approved=None, completed_expedition=None):
     return preset, dict(signature=signature, details=details, warnings=warnings, advice=advice,
                         review=[dict(title=k, lines=v) for k, v in review if v],
                         guardMenu=guard_menu or None, routeAdvice=route_advice,
+                        trainingIssue=training_issue,
                         dispatchChoices=dispatch_choices, trainingMaps=training_maps, floorAdvice=floor_advice,
                         releaseOption=release.get("option"),
                         dailyYosari=daily_yosari, dailyEvent=daily_event,

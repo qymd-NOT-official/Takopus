@@ -78,6 +78,7 @@ export const api = {
       outlook?: { cash: string[]; routes: string[]; warning: string; fallback?: string } | null
     } | null
     trainingMaps: number[]
+    trainingIssue?: string | null
     guardMenu?: GuardMenu | null
     routeAdvice?: {
       team: number; planned: boolean; lowest: number; flowers: number; caution: string
