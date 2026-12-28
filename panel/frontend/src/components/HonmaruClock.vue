@@ -38,7 +38,7 @@ function arc(duration: number, radius: number) {
       <line x1="110" y1="110" :x2="point(minute, 89).x" :y2="point(minute, 89).y" class="hand" />
       <circle cx="110" cy="110" r="3" class="hand-center" />
     </svg>
-    <span class="clock-key">{{ readOnly ? '已同步倒计时 · 不含自动排班' : '外圈远征 · 内圈任务' }}</span>
+    <span class="clock-key">{{ readOnly ? '已同步倒计时 · 不含自动排班' : '外圈远征 · 内圈任务 · 04 时换日' }}</span>
   </button>
 </template>
 
@@ -51,8 +51,8 @@ svg { display: block; width: 100%; max-width: 300px; margin: 12px auto 8px; }
 .dial { fill: #f2ead5; stroke: #d3c7ac; stroke-width: 1.2; }
 .inner-dial { fill: none; stroke: #dfd2b4; stroke-width: .6; }
 .tick { stroke: #b4a78c; stroke-width: .7; }
-.hour { fill: #a3977e; font-size: 7px; text-anchor: middle; dominant-baseline: middle; }
-.segment.expedition { stroke: #b8bca7; }
+.hour { fill: #675a45; font-size: 9px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
+.segment.expedition { stroke: #56826c; }
 .segment.inactive { stroke: #cec5b0; opacity: .55; }
 .segment.task { stroke: #aa781c; }
 .segment.running { stroke: #315d43; }
@@ -61,5 +61,5 @@ circle.segment[stroke-dasharray] { fill: none; }
 .segment.failed { stroke: #a34435; }
 .hand, .hand-center { stroke: #a13e32; fill: #a13e32; stroke-width: 1.3; }
 .refresh-mark { stroke: #aa781c; stroke-width: 1.8; }
-.clock-key { display: block; color: var(--ink-dim); font-size: 10px; text-align: center; }
+.clock-key { display: block; color: var(--ink-dim); font-size: 12px; text-align: center; }
 </style>

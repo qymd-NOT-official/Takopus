@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildJournalPosts, runPostText } from './honmaruJournal'
+import { buildJournalPosts, runPostText, workStory } from './honmaruJournal'
 
 describe('Osaka return journal', () => {
   const session = { source: 'game_rewards', delta: 5250, floors: 5 }
@@ -113,4 +113,41 @@ it('uses receipt captains and separates changed captains in the same team', () =
   expect(posts[0]!.avatar).toBe('/api/journal/avatar/149')
   expect(posts[0]!.text).toContain('天下布武远征回来了')
   expect(posts[0]!.facts).toEqual(['砥石 +750'])
+})
+
+describe('本丸留言', () => {
+  const run = { run_id: 'a', label: '本次委托', loops: 2, status: 'completed' }
+  const flower = (run_no: number, tama?: number) => ({ run_id: 'a', event_type: 'hanafuda.run_completed', payload: { run_no, tama, team_no: 3, tama_total: 10977 } })
+  it('逐圈合计，不串别趟，不拿累计顶替缺失值', () => {
+    const rows = [flower(2,3498), flower(1,675), { ...flower(1,100), run_id: 'b' }]
+    expect(workStory(run, rows).title).toContain('4,173')
+    expect(workStory(run, rows).text).toContain('第3部队')
+    for (const partial of [[flower(1,675)], [flower(1,675), flower(1,675)], [flower(1,675), flower(2)]])
+      expect(workStory(run, partial).text).toContain('没核对齐')
+  })
+  it('异去与花札的圈数分开记', () => {
+    const sortie = { run_id: 'a', event_type: 'sortie.completed', payload: { mode: 'yosari', outcome: 'completed' } }
+    const story = workStory(run, [flower(1, 675), sortie])
+    expect(story.title).toContain('675 玉')
+    expect(story.text).toContain('异去打完了 1 圈')
+  })
+  it('部分完成可记已领到的奖励，不报全清', () => {
+    const story = workStory({ ...run, status: 'partial' }, [{ run_id: 'a', event_type: 'task_rewards.claimed', payload: { tab: '月常' } }])
+    expect(story.text).toContain('月常')
+    expect(story.text).toContain('没办完')
+  })
+  it('同一振修行归来只记一次，按编号取名', () => {
+    const event = { event_type: 'kiwame.returned', ts: 10, payload: { serial_id: 42 } }
+    const posts = buildJournalPosts([event, event], [], new Map([['42', { name: '前田藤四郎', observed: 50 }]]))
+    expect(posts).toHaveLength(1)
+    expect(posts[0].title).toContain('前田藤四郎')
+    expect(buildJournalPosts([event])).toEqual([])
+    const future = { ...event, payload: { serial_id: 42, finished_at: '2026-12-28 12:12:01' } }
+    expect(buildJournalPosts([future], [], new Map([['42', { name: '前田藤四郎', observed: 50 }]]))).toEqual([])
+  })
+  it('只有确实升到 99 的队员留下纪念', () => {
+    const members = [98,99,null].map((level_from,i) => ({ name: '队员' + i, serial_id: i+1, level_from, level_to: 99 }))
+    const posts = buildJournalPosts([{ id: 1, event_type: 'sortie.experience', ts: 10, payload: { server:'cn', members } }])
+    expect(posts.map(p => p.title)).toEqual(['队员0 练到 99 级啦！'])
+  })
 })

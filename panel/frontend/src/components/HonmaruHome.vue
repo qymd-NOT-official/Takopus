@@ -3,14 +3,14 @@ import StageActors from './StageActors.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import { startJpBrowser } from '../jpListener'
-import { buildJournalPosts, runPostText } from '../honmaruJournal'
+import { buildJournalPosts, workStory } from '../honmaruJournal'
 import type { JournalPost } from '../honmaruJournal'
 import type { DayTimeline, EventTimelineEntry, EventTimelineReport, HonmaruNote, HonmaruProfile, HonmaruSituation, PlanningReport } from '../types'
 import PaperCard from './PaperCard.vue'
 import HonmaruClock from './HonmaruClock.vue'
 import HonmaruStatus from './HonmaruStatus.vue'
 import { homeMoments, remainingTime } from './homeClockModel'
-import { activityTitle, activityStep, eventTime, runTitle, runStatusLabel, shanghaiDate, signed } from './report/reportModel'
+import { activityTitle, activityStep, eventTime, runStatusLabel, shanghaiDate, signed } from './report/reportModel'
 
 const props = defineProps<{ mood: 'idle' | 'run' | 'think' | 'done' | 'error'; activity: any; busy: boolean; server?: string }>()
 const isJp = computed(() => props.server === 'jp')
@@ -37,6 +37,16 @@ async function refreshDayPlan() {
 }
 const journalEvents = ref<any[]>([])
 const swordDepartures = ref<any[]>([])
+const confirmedKiwame = ref(new Map<string, { name: string; observed: number }>())
+async function loadJournalSwords() {
+  const archive = await api.swordArchive(isJp.value ? 'jp' : '')
+  swordDepartures.value = archive.sword_departures || []
+  confirmedKiwame.value = new Map(archive.entries.flatMap(s => {
+    const observed = s.observed_at ?? archive.observed_at
+    return s.serial_id && s.name_zh && s.form_status === 'kiwame' && observed
+      ? [[String(s.serial_id), { name: s.name_zh, observed }] as const] : []
+  }))
+}
 const situation = ref<HonmaruSituation | null>(null)
 const syncingSituation = ref(false)
 const launchingGame = ref(false)
@@ -77,8 +87,8 @@ const currentActivityStep = computed(() => activityStep(props.activity))
 const homeName = computed(() => profile.value.honmaru_name || (isJp.value ? '日服本丸' : '我的本丸'))
 const entries = computed(() => {
   const personal = notes.value.map(note => ({ key: `note-${note.id}`, ts: note.created_at, note, run: null as any, post: null as JournalPost | null }))
-  const work = filter.value === 'notes' ? [] : runs.value.map(run => ({ key: `run-${run.run_id}`, ts: Number(run.ended_at || run.started_at), note: null as HonmaruNote | null, run, post: null as JournalPost | null }))
-  const posts = filter.value === 'notes' ? [] : buildJournalPosts(journalEvents.value, swordDepartures.value)
+  const work = filter.value === 'notes' ? [] : runs.value.map(run => ({ key: `run-${run.run_id}`, ts: Number(run.ended_at || run.started_at), note: null as HonmaruNote | null, run: { ...run, story: workStory(run, journalEvents.value) }, post: null as JournalPost | null }))
+  const posts = filter.value === 'notes' ? [] : buildJournalPosts(journalEvents.value, swordDepartures.value, confirmedKiwame.value)
     .map(post => ({ key: post.key, ts: post.ts, note: null as HonmaruNote | null, run: null as any, post }))
   return [...personal, ...work, ...posts].sort((a, b) => b.ts - a.ts)
 })
@@ -142,21 +152,8 @@ async function launchGame() {
   } catch (error) { notice.value = errorMessage(error) }
   finally { launchingGame.value = false }
 }
-const runPostKinds: Record<string, { label: string; icon: string; scene: string }> = {
-  sortie: { label: '出阵手记', icon: 'sortie.png', scene: 'honmaru_sortie_stage.png' },
-  yosari: { label: '异去手记', icon: 'yosari.png', scene: 'honmaru_sortie_stage.png' },
-  kyouka: { label: '强化训练手记', icon: 'request-token.png', scene: 'honmaru_sortie_stage.png' },
-  osaka: { label: '大阪城手记', icon: 'digging.png', scene: 'honmaru_sortie_stage.png' },
-  edocastle: { label: '江户城手记', icon: 'edocastle.png', scene: 'honmaru_sortie_stage.png' },
-  hanafuda: { label: '秘宝之里手记', icon: 'hanafuda.png', scene: 'honmaru_sortie_stage.png' },
-  raid: { label: '联队战手记', icon: 'raid.png', scene: 'honmaru_sortie_stage.png' },
-  pumpkin: { label: '南瓜手记', icon: 'pumpkin.png', scene: 'honmaru_sortie_stage.png' },
-  expedition: { label: '远征来信', icon: 'expedition.png', scene: 'honmaru_garden_stage.png' },
-  smith: { label: '锻刀手记', icon: 'forge.png', scene: 'honmaru_forge_stage.png' },
-  daily: { label: '日课手记', icon: 'daily.png', scene: 'honmaru_garden_stage.png' },
-}
-function runPostKind(run: any) {
-  return runPostKinds[String(run.script)] || { label: '本丸执务', icon: 'office.svg', scene: 'honmaru_garden_stage.png' }
+function attention(run: any) {
+  return ['failed', 'partial', 'watchdog', 'interrupted'].includes(run?.status)
 }
 function runPostFacts(run: any) {
   const facts: string[] = []
@@ -166,7 +163,7 @@ function runPostFacts(run: any) {
   if (teams.length === 1) facts.push(`第 ${teams[0]} 部队`)
   const changes = Object.entries(run.attributed_resource_delta || {})
     .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value !== 0)
-    .slice(0, 2)
+    .sort(([a], [b]) => Number(b === '小判') - Number(a === '小判'))
   for (const [name, value] of changes) facts.push(`${name} ${signed(value as number)}`)
   return facts
 }
@@ -202,7 +199,7 @@ async function loadSummaries() {
       const from = Date.parse(`${today.value}T00:00:00+08:00`) / 1000
       journalEvents.value = (await api.dataEvents(1000, undefined, from - 6 * 86400, from + 86400, 'jp')).items
     } },
-    { label: '刀剑整理', run: async () => { swordDepartures.value = (await api.swordArchive('jp')).sword_departures || [] } },
+    { label: '刀剑整理', run: loadJournalSwords },
     { label: '家底', run: async () => {
       const stock = await api.clientInventory('jp')
       inventory.value = { resources: Object.fromEntries(Object.entries(stock.resources).map(([name, reading]) => [name, reading.count])) }
@@ -217,7 +214,7 @@ async function loadSummaries() {
       const data = await api.dataEvents(1000, undefined, from - 6 * 86400, from + 86400)
       journalEvents.value = data.items
     } },
-    { label: '刀剑整理', run: async () => { swordDepartures.value = (await api.swordArchive()).sword_departures || [] } },
+    { label: '刀剑整理', run: loadJournalSwords },
     { label: '近期活动', run: async () => { timeline.value = await api.eventsTimeline() } },
     { label: '家底', run: async () => { inventory.value = (await api.dashboard()).inventory } },
     { label: '游戏近况', run: async () => { situation.value = (await api.honmaruSituation()).situation } },
@@ -345,10 +342,24 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
       <div v-if="!entries.length" class="journal-empty"><span aria-hidden="true">✿</span><h3>{{ loading ? '正在翻看本丸记录…' : '日子还长，慢慢记。' }}</h3><p>{{ filter === 'notes' ? '今天的碎念、喜欢的一刻，都可以写在这里。' : '你写下的小记和最近的执务记录，会按日期留在这里。' }}</p><button v-if="!loading" type="button" class="home-text-button" :disabled="!homeReady" @click="writeNote()">写下第一笔 →</button></div>
       <section v-for="group in groups" :key="group.date" class="journal-day">
         <h3 class="journal-date">{{ dateLabel(group.date) }}<span v-if="group.date === today">{{ today.replaceAll('-', '.') }}</span></h3>
-        <article v-for="entry in group.entries" :key="entry.key" class="journal-entry" :class="{ 'personal-entry': entry.note, 'attention-entry': entry.run?.status === 'failed', 'new-sword-entry': entry.post?.firstObtained }">
+        <article v-for="entry in group.entries" :key="entry.key" class="journal-entry" :class="{ 'personal-entry': entry.note, 'attention-entry': attention(entry.run), 'new-sword-entry': entry.post?.firstObtained || entry.post?.milestone }">
           <template v-if="entry.note"><header class="entry-head"><span class="entry-avatar personal-avatar"><img v-if="profile.avatar" :src="profile.avatar" alt=""><span v-else aria-hidden="true">{{ (profile.saniwa_name || '审').slice(0, 1) }}</span></span><span class="entry-identity"><strong>{{ profile.saniwa_name || '审神者' }}</strong><small>我的小记 · <time>{{ eventTime(entry.ts) }}</time></small></span><button type="button" class="home-text-button" @click="writeNote(entry.note)">修改</button></header><p class="entry-body">{{ entry.note.body }}</p><small v-if="entry.note.updated_at" class="entry-updated">修改于 {{ eventTime(entry.note.updated_at) }}</small></template>
           <template v-else-if="entry.post"><header class="entry-head"><span class="entry-avatar" :class="entry.post.avatar ? 'author-avatar' : 'fox-avatar'"><img :src="entry.post.avatar || '/static/img/fox_frames/v2/idle/transparent/frame_01.png'" @error.once="($event.target as HTMLImageElement).src = '/static/img/ui/' + entry.post.icon" alt=""></span><span class="entry-identity"><strong>{{ entry.post.author }}</strong><small>{{ entry.post.label }} · <time>{{ eventTime(entry.ts) }}</time></small></span></header><div class="entry-story"><h4>{{ entry.post.title }}</h4><p>{{ entry.post.text }}</p><div v-if="entry.post.facts.length" class="entry-facts"><span v-for="fact in entry.post.facts" :key="fact">{{ fact }}</span></div></div><footer v-if="entry.post.label !== '刀剑手记'"><button type="button" class="home-text-button" @click="emit('records')">去账房翻记录 →</button></footer></template>
-          <template v-else><header class="entry-head"><span class="entry-avatar fox-avatar"><img :src="'/static/img/fox_frames/v2/idle/transparent/frame_01.png'" alt=""></span><span class="entry-identity"><strong>狐之助</strong><small>{{ runPostKind(entry.run).label }} · <time>{{ eventTime(entry.ts) }}</time></small></span><span class="entry-status" :class="{ 'needs-attention': entry.run.status === 'failed' }">{{ runStatusLabel(entry.run) }}</span></header><div class="entry-story"><h4>{{ runTitle(entry.run) }}</h4><p>{{ runPostText(entry.run) }}</p><div v-if="runPostFacts(entry.run).length" class="entry-facts"><span v-for="fact in runPostFacts(entry.run)" :key="fact">{{ fact }}</span></div></div><footer><button type="button" class="home-text-button" @click="emit('records')">翻开这趟记录 →</button></footer></template>
+          <template v-else>
+            <header class="entry-head">
+              <span class="entry-avatar rice-avatar"><img src="../assets/onigiri.svg" alt=""></span>
+              <span class="entry-identity"><strong>麻麻露</strong><small>执务留言 · <time>{{ eventTime(entry.ts) }}</time></small></span>
+              <span class="entry-status" :class="{ 'needs-attention': attention(entry.run) }">{{ runStatusLabel(entry.run) }}</span>
+            </header>
+            <div class="entry-story">
+              <h4>{{ entry.run.story.title }}</h4>
+              <p>{{ entry.run.story.text }}</p>
+              <div v-if="runPostFacts(entry.run).length" class="entry-facts">
+                <span v-for="fact in runPostFacts(entry.run)" :key="fact">{{ fact }}</span>
+              </div>
+            </div>
+            <footer><button type="button" class="home-text-button" @click="emit('records')">去账房翻记录 →</button></footer>
+          </template>
         </article>
       </section>
       <button v-if="entries.length > limit" class="journal-more home-text-button" type="button" @click="limit += 12">再翻一些记录 ↓</button>
@@ -475,10 +486,11 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .journal-filter .journal-refresh { margin-left: auto; font-size: 11px; }
 .journal-day { margin-top: 24px; }
 .honmaru-home .journal-date { font-size: 13px; display: flex; align-items: center; gap: 10px; margin-bottom: 13px; color: var(--home-green); }
+.journal-date::after { content: ""; flex: 1; border-top: 1px dotted var(--ink-dim); }
 .journal-date span { font-size: 10px; color: var(--ink-dim); font-weight: 400; }
-.journal-entry { padding: 15px 17px; margin-bottom: 16px; border: 1px solid var(--paper-line); background: var(--paper-card); border-radius: var(--r-md); box-shadow: 0 3px 12px #3d32290b; overflow: hidden; }
-.journal-entry.attention-entry { border-color: #d7aa9d; }
-.journal-entry.new-sword-entry { border-color: #c9a75d; }
+.journal-entry { padding: 15px 17px; margin-bottom: 16px; border: 1px solid var(--paper-line); background: var(--paper-card); border-radius: 0; box-shadow: 2px 2px #3d32291c; overflow: hidden; }
+.journal-entry.attention-entry { border-left: 4px solid #b35d3c; }
+.journal-entry.new-sword-entry { border: 1px solid #bc9241; box-shadow: inset 0 4px #efd587, 2px 2px #3d32291c; }
 .author-avatar img { object-position: center; }
 .journal-entry.personal-entry { position: relative; border-left: 3px solid #c6ae76; box-shadow: 0 2px 3px #3d322908; clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 3px), 97% 100%, 93% calc(100% - 2px), 88% 100%, 82% calc(100% - 2px), 76% 100%, 69% calc(100% - 2px), 62% 100%, 54% calc(100% - 2px), 47% 100%, 39% calc(100% - 2px), 31% 100%, 23% calc(100% - 2px), 15% 100%, 8% calc(100% - 2px), 0 100%); }
 .journal-entry.personal-entry::after { content: ''; position: absolute; top: 0; right: 0; width: 11px; height: 11px; background: linear-gradient(225deg, var(--paper) 0 47%, #c9bda7 50% 57%, #eee6d5 60%); }
@@ -486,6 +498,8 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .journal-entry .entry-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .entry-head > button, .entry-status { margin-left: auto; }
 .entry-avatar { flex: 0 0 36px; display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border-radius: 50%; background: #e8ecdf; }
+.journal-entry .rice-avatar { border-radius: 0; background: #e8ecdf; border: 1px solid #afbdac; box-shadow: inset 1px 1px #fff; }
+.journal-entry .rice-avatar img { width: 28px; height: auto; image-rendering: pixelated; }
 .entry-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .fox-avatar img { width: 42px; height: 42px; object-fit: cover; object-position: center 46%; image-rendering: pixelated; }
 .personal-avatar { color: #5e6d57; font-size: 16px; font-weight: 700; }
@@ -498,11 +512,12 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 .entry-story { padding: 0 1px; }
 .entry-story p { margin-top: 7px; color: var(--ink-dim); font-size: 12px; line-height: 1.7; }
 .entry-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
-.entry-facts span { padding: 4px 8px; color: var(--home-green); background: #e9eee5; border-radius: 4px; font-size: 10px; }
+.entry-facts span { padding: 4px 8px; color: var(--home-green); background: #e9eee5; border: 1px solid #c9d4bf; font-size: 11px; }
 .journal-entry footer { margin-top: 13px; padding-top: 7px; border-top: 1px solid var(--paper-line); }
-.honmaru-home .entry-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.9; }
+.honmaru-home .entry-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 28px; background: repeating-linear-gradient(transparent 0 27px, #bb9e6938 27px 28px); }
 .journal-entry h4 { font-size: 15px; font-weight: 600; }
 .entry-updated { display: block; color: var(--ink-dim); font-size: 10px; margin-top: 12px; }
+.entry-status.needs-attention::before { content: "▲ "; }
 .entry-status.needs-attention { color: #a03f32; }
 .journal-more { display: block; margin: 18px auto; text-align: center; }
 .journal-empty { padding: 50px 20px; text-align: center; }

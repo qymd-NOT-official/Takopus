@@ -1,4 +1,4 @@
-import { shanghaiDate, signed } from './components/report/reportModel'
+import { runTitle, shanghaiDate, signed } from './components/report/reportModel'
 import expeditionData from '../../../touken/data/expedition_maps.json'
 
 const expeditionMaps: Record<string, { name: string }> = expeditionData.maps
@@ -23,6 +23,8 @@ export function runPostText(run: any): string {
   const harvest = earned == null ? '' : `已确认捞到 ${earned.toLocaleString('zh-CN')} 小判。`
   if (run.status === 'failed') return `这趟没能顺利收工。${harvest}${loops > 0 ? `已确认的 ${loops} 圈照常记下；` : ''}停在哪里，留在详细记录里了。`
   if (run.status === 'stopped') return `这趟按你的意思停下了。${harvest}${loops > 0 ? `已确认走完 ${loops} 圈，` : ''}后面的安排不会算作完成。`
+  if (run.status === 'partial') return '还有事项没办完，详情留在这趟记录里。'
+  if (run.status === 'waiting') return '这趟还在等下一步，后续安排见时间表。'
   if (run.status !== 'completed') return '这趟的结果还没确认，先照原样留在记录里。'
   const inbox = run.inbox_scan ? inboxScanText(run.inbox_scan) : ''
   if (run.script === 'inbox_scan') return inbox || '这次没有留下待领邮件的明细。'
@@ -34,19 +36,79 @@ export function runPostText(run: any): string {
   return inbox || '这趟执务已经收工，完成了哪些事，可以翻开账房记录看看。'
 }
 
+// 只讲这一趟能核对的事。活动累计、库存差额都不能代替单圈收获。
+export function workStory(run: any, events: any[]) {
+  const rows = run.run_id ? events.filter(e => e.run_id === run.run_id && !e.payload?.dry_run) : []
+  const flowers = rows.filter(e => e.event_type === 'hanafuda.run_completed')
+  const wins = rows.filter(e => e.event_type === 'practice.result' && e.payload?.won === true).length
+  const yosari = rows.filter(e => e.event_type === 'sortie.completed' && e.payload?.mode === 'yosari' && e.payload.outcome === 'completed').length
+  const news: string[] = []
+  let title = runTitle(run)
+  const complete = run.status === 'completed'
+  if (flowers.length) {
+    const amounts = flowers.map(e => e.payload?.tama)
+    const rounds = new Set(flowers.map(e => e.payload?.run_no))
+    const exact = amounts.length + yosari === Number(run.loops) && rounds.size === amounts.length
+      && amounts.every((n, i) => Number.isSafeInteger(n) && n >= 0 && rounds.has(i + 1))
+    if (exact) {
+      const total = amounts.reduce((sum, n) => sum + n, 0)
+      title = '秘宝之里，带回了 ' + total.toLocaleString('zh-CN') + ' 玉'
+      const teams = new Set(flowers.map(e => e.payload.team_no))
+      const team = flowers[0].payload.team_no
+      const who = teams.size === 1 && [1,2,3,4,5].includes(team) ? '第' + team + '部队' : '这次'
+      news.push(who + '在秘宝之里跑了 ' + amounts.length + ' 圈。')
+    } else {
+      news.push('记下了秘宝之里的出阵，收玉总数还没核对齐。')
+    }
+  }
+  if (yosari) news.push('异去打完了 ' + yosari + ' 圈。')
+  if (wins) news.push('演练赢了 ' + wins + ' 场。')
+  const tabs = [...new Set(rows.filter(e => e.event_type === 'task_rewards.claimed' && e.payload?.tab).map(e => e.payload.tab))]
+  if (tabs.length) news.push('领到了' + tabs.join('、') + '任务奖励。')
+  if (!news.length || !complete || run.koban_session || run.inbox_scan) news.push(runPostText(run))
+  return { title, text: news.join('') }
+}
+
 export interface JournalPost {
   key: string; ts: number; title: string; text: string; label: string
   scene: string; icon: string; facts: string[]
-  author: string; avatar?: string; firstObtained?: boolean
+  author: string; avatar?: string; firstObtained?: boolean; milestone?: boolean
 }
 
 // 同类、同一来源的一小批操作合成一张小报；保留真实时间，不随机改写旧动态。
-export function buildJournalPosts(events: any[], departures: any[] = []): JournalPost[] {
+export function buildJournalPosts(events: any[], departures: any[] = [], confirmedKiwame = new Map<string, { name: string; observed: number }>()): JournalPost[] {
   const batches = new Map<string, Array<{ ts: number; key: string; payload: any }>>()
   const seen = new Set<string>()
   const posts: JournalPost[] = []
   for (const event of events) {
     const p = event.payload || {}
+    if (event.event_type === 'kiwame.returned' && p.serial_id && Number.isFinite(event.ts)) {
+      // 修行出发当天就可能写入预定归期。只用同一振后续的极化档案确认。
+      const sword = confirmedKiwame.get(String(p.serial_id))
+      if (!sword || !(sword.observed >= event.ts)) continue
+      const due = typeof p.finished_at === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(p.finished_at)
+        ? Date.parse(p.finished_at.replace(' ', 'T') + '+08:00') / 1000 : NaN
+      if (p.finished_at && (!Number.isFinite(due) || due > sword.observed)) continue
+      const key = 'return-' + p.serial_id
+      if (seen.has(key)) continue
+      seen.add(key)
+      posts.push({ key, ts: Math.max(event.ts, due || 0), title: sword.name + '，欢迎回来！',
+        label: '修行归来', text: due > event.ts ? '按预定归期记下这一天。刀帐里已经是极了。' : '修行结束，本丸又热闹了一点。', milestone: true,
+        author: '狐之助', icon: 'sword.svg', scene: 'honmaru_garden_stage.png', facts: [] })
+      continue
+    }
+    if (event.event_type === 'sortie.experience' && p.server === 'cn' && Array.isArray(p.members) && Number.isFinite(event.ts)) {
+      for (const member of p.members) {
+        const key = 'level99-' + member.serial_id + '-' + event.id
+        if (!member.name || !member.serial_id || !Number.isInteger(member.level_from) || member.level_from < 1 ||
+            member.level_from >= 99 || member.level_to !== 99 || seen.has(key)) continue
+        seen.add(key)
+        posts.push({ key, ts: event.ts, title: member.name + ' 练到 99 级啦！', text: '这一趟出阵，值得记一笔。',
+          label: '练级纪念', milestone: true, author: '狐之助', icon: 'sword.svg', scene: 'honmaru_sortie_stage.png',
+          facts: [member.level_from + ' 级 → 99 级'] })
+      }
+      continue
+    }
     if (event.event_type === 'inbox.scan_completed' && p.server === 'jp'
       && Number.isFinite(event.ts) && Number.isSafeInteger(p.pending_count)) {
       const key = `journal-inbox-scan-${event.id}`
