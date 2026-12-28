@@ -55,7 +55,7 @@ const { plan, choices, selected, busy, flower, focus, budget, staleBudget } = us
     </template>
     <small v-else>需要有效目标、小判库存和票费估值才能试算。</small>
   </details>
-  <template v-if="focus === 'event'">
+  <template v-if="focus === 'event' && selected">
     <p>{{ plan?.eventName || '没有确认到唯一开放的适配活动。可取消活动勾选，其他安排照常。' }}</p>
     <label v-if="plan?.canTotal || choices.eventMode === 'today'">活动目标
       <select v-model="choices.eventMode" class="team" aria-label="活动次数计算方式">

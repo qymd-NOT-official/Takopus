@@ -54,6 +54,7 @@ def build(options, *, approved=None, completed_expedition=None):
     disabled = {row["id"] for row in ((source or {}).get("daily_ui") or {}).get("rows", [])
                 if row.get("enabled") is False}
     daily_yosari = daily and "yosari" not in disabled
+    yosari_auto = False
     daily_event = daily and "activity" not in disabled
     chores = [dict(n, params=dict(n["params"])) for n in nodes if n["type"] in CHORES]
     matchup = options.get("autoPractice") == "matchup"
@@ -117,12 +118,18 @@ def build(options, *, approved=None, completed_expedition=None):
         y = {**y, "runs": 3, "auto_refill": False}
         y.pop("delegate_fallback", None)
         y.pop("delegate_reserved", None)
+        yosari_auto = not str(y.get("team_no", "")).startswith("preset:") and str(y.get("map_no")) in ("3", "4")
         if options.get("yosariTeam") is not None:
             y["team_no"] = number("yosariTeam", 3, 5)
-        elif not str(y.get("team_no", "")).startswith("preset:") and str(y.get("map_no")) in ("3", "4"):
+        elif yosari_auto:
             y["delegate_fallback"] = True
         battles.append({"type": "yosari", "params": y})
-        details["daily"].insert(len(chores), f"异去 1-{y.get('map_no', 1)} · {reserve(y, '异去')} · 今日目标 3 次")
+        team_label = reserve(y, "异去")
+        if options.get("yosariTeam") is not None:
+            team_label = "只用" + team_label
+        elif yosari_auto:
+            team_label = "优先" + team_label
+        details["daily"].insert(len(chores), f"异去 1-{y.get('map_no', 1)} · {team_label} · 今日目标 3 次")
 
     if approved is not None and not isinstance(approved, dict):
         raise ValueError("请刷新委托预览")
@@ -411,7 +418,7 @@ def build(options, *, approved=None, completed_expedition=None):
         from .formation_preview import _reserved
         reserved = _reserved(plan + battles[1:], False)
         y["delegate_reserved"] = sorted(reserved - {0})
-        details["daily"].insert(len(chores) + 1, "原队受阻时自动借队，临时换人后归还")
+        details["daily"][len(chores)] += " · 原队受阻时自动借队，临时换人后归还"
     if not koban and flower and goal_budget:
         busy = set(reservations) | {r["team_no"] for r in routes}
         if "expedition" in goals:
@@ -463,6 +470,8 @@ def build(options, *, approved=None, completed_expedition=None):
                         dispatchChoices=dispatch_choices, trainingMaps=training_maps, floorAdvice=floor_advice,
                         releaseOption=release.get("option"),
                         dailyYosari=daily_yosari, dailyEvent=daily_event,
+                        yosariAutoAvailable=yosari_auto,
+                        dailyKinds=[n["type"] for n in chores] + (["yosari"] if daily_yosari else []),
                         dailyPractice=any(n["type"] == "practice" for n in chores),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,
                         savedFlowerRotation=saved_rotation,

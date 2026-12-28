@@ -32,7 +32,11 @@ def test_explicit_team_or_preset_disables_switch(monkeypatch):
     monkeypatch.setattr(server, "_load_panel_settings", lambda: {})
     monkeypatch.setattr(delegation, "current_event", lambda: ("hyakki", "x"))
     def build(**kw):
-        plan, _ = delegation.build(dict(goals=["daily","training"], **kw))
+        plan, preview = delegation.build(dict(goals=["daily","training"], **kw))
+        line = preview["details"]["daily"][preview["dailyKinds"].index("yosari")]
+        assert ("自动借队" in line) == bool(plan["nodes"][2]["params"].get("delegate_fallback"))
+        assert ("只用部队" in line) == ("yosariTeam" in kw)
+        assert preview["yosariAutoAvailable"] == (saved["params"]["team_no"] == 2)
         return plan["nodes"][2]["params"]
     assert build()["delegate_reserved"] == [1, 3]
     assert not build(yosariTeam=2).get("delegate_fallback")

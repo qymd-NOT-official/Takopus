@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useDelegate } from './useDelegate'
 
+defineProps<{ readonly?: boolean }>()
 const { plan, choices, loading, busy, notice } = useDelegate()
 </script>
 
 <template>
   <div class="party">
-    <label>
+    <strong v-if="readonly">临时编队 · 出阵前站位</strong>
+    <label v-else>
       <input type="checkbox" v-model="choices.flowerLineup" :disabled="busy" />
       花札超难 · 本次临时编队
     </label>

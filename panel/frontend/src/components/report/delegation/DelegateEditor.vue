@@ -1,20 +1,23 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useDelegate, names } from './useDelegate'
 import FlowerParty from './FlowerParty.vue'
 import TrainingOptions from './TrainingOptions.vue'
 import EventOptions from './EventOptions.vue'
 import ExpeditionOptions from './ExpeditionOptions.vue'
 const { focus, choices, selected, plan, busy, advice, actions, editing } = useDelegate()
+const dailyActivity = computed(() => focus.value === 'event' && !selected.value &&
+  choices.goals.includes('daily') && plan.value?.dailyEvent && plan.value?.details.event.length)
 </script>
 
 <template>
   <section class="sheet main-plan" aria-label="调整安排">
     <div class="heading">
       <h3>{{ names[focus] }}</h3>
-      <button v-if="!selected" :disabled="busy" @click="choices.goals.push(focus)">加入委托</button>
+      <button v-if="!selected" :disabled="busy" @click="choices.goals.push(focus)">{{ dailyActivity ? '单独设置次数' : '加入委托' }}</button>
       <button v-else :disabled="busy" @click="choices.goals = [focus]">只做{{ names[focus] }}</button>
     </div>
-    <p v-if="focus === 'daily'">名单和配方在「日课偏好」里改。<template v-if="selected && plan?.dailyYosari !== false">异去今天补到 3 次。</template><template v-if="selected && plan?.dailyEvent !== false">{{ plan?.canTotal ? '百鬼补到 6 次，和活动目标合并。' : '适配活动最多安排 6 次。' }}</template></p>
+    <p v-if="focus === 'daily'">名单和配方在「日课偏好」里改。<template v-if="selected && plan?.dailyYosari">异去今天补到 3 次。</template><template v-if="selected && plan?.dailyEvent && plan.eventName">{{ plan.canTotal ? plan.eventName + ' 每日目标 6 次，和活动安排合并。' : '适配活动最多安排 6 次。' }}</template></p>
     <label v-if="focus === 'daily' && selected && plan?.dailyPractice !== false">本次演练
       <select v-model="choices.autoPractice" class="team">
         <option :value="false">沿用日课安排</option>
@@ -24,16 +27,18 @@ const { focus, choices, selected, plan, busy, advice, actions, editing } = useDe
     </label>
     <label v-if="focus === 'daily' && selected && plan?.dailyYosari !== false">本次异去
       <select v-model="choices.yosariTeam" class="team">
-        <option :value="null">优先原队</option>
-        <option v-for="n in 5" :key="n" :value="n">部队{{ n }}</option>
+        <option :value="null">{{ plan?.yosariAutoAvailable ? '自动选队（优先原队）' : '沿用日课安排' }}</option>
+        <option v-for="n in 5" :key="n" :value="n">只用部队{{ n }}</option>
       </select>
     </label>
+    <small v-if="focus === 'daily' && selected && plan?.dailyYosari && choices.yosariTeam != null">本次不借队。指定部队无法出阵时，异去就停。</small>
     <p v-if="focus === 'daily' && selected && plan?.dailyPractice !== false && choices.autoPractice">
       只用二至五队里待命的现成队，避开远征排班，不换人、不套预设。没有合适的队就跳过。
       <template v-if="choices.autoPractice === 'matchup'">三盾极太迎战极短用横队阵，极短抢先用逆行阵，其他情况沿用日课阵形。</template>
     </p>
     <EventOptions v-if="focus === 'event' || focus === 'expedition' || (focus === 'daily' && plan?.osaka)" />
-    <FlowerParty v-if="selected && (focus === 'event' || (focus === 'daily' && plan?.dailyEvent)) && (plan?.canFlowerLineup || choices.flowerLineup)" />
+    <p v-if="dailyActivity">日课已包含活动。{{ plan?.details.event[0] }}</p>
+    <FlowerParty v-if="(dailyActivity || (selected && (focus === 'event' || (focus === 'daily' && plan?.dailyEvent)))) && (plan?.canFlowerLineup || choices.flowerLineup)" />
     <TrainingOptions v-if="focus === 'training'" />
     <ExpeditionOptions v-if="focus === 'expedition'" />
     <small v-if="selected && focus === 'daily' && plan?.choreNotes?.length" class="chore-hint">记录不全时，锻刀、刀解和合成先看游戏日常任务，仍无法确认就跳过。出阵圈数不明时只用现有免费票，可能超过今日目标。</small>
@@ -47,7 +52,7 @@ const { focus, choices, selected, plan, busy, advice, actions, editing } = useDe
       <b>供你参考 · 不会照建议自动调队</b>
       <div v-for="line in advice" :key="line">{{ line }}</div>
     </div>
-    <p v-if="!selected">尚未加入本次委托。</p>
+    <p v-if="!selected && !dailyActivity">尚未加入本次委托。</p>
     <details v-if="focus === 'training' && selected && plan?.details.equipment?.length" class="gear">
       <summary>查看每振刀装和马匹</summary>
       <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>

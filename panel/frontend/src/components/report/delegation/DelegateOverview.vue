@@ -10,11 +10,15 @@ const sections: Record<string, Goal> = { '日课': 'daily', '活动': 'event', '
 const groups = computed(() => (plan.value?.review ?? []).map(group => {
   const goal = sections[group.title]
   const lines = group.lines
-  const headline = goal === 'daily' ? lines.map(line => line.split(' · ')[0]).join('、')
+  const kinds = plan.value?.dailyKinds
+  const assigned = (i: number) => goal === 'daily' && ['practice', 'yosari'].includes(kinds?.[i] ?? '')
+  const assignments = lines.filter((_, i) => assigned(i))
+  const chores = lines.filter((_, i) => !assigned(i))
+  const headline = goal === 'daily' ? chores.map(line => line.split(' · ')[0]).join('、')
     : goal === 'event' || goal === 'training' ? lines[0] : lines.join('、')
-  const notes = goal === 'daily' ? lines.filter(line => line.includes(' · '))
+  const notes = goal === 'daily' ? chores.filter(line => line.includes(' · '))
     : goal === 'training' ? lines.slice(1) : []
-  return { title: group.title, goal, headline, notes }
+  return { title: group.title, goal, headline, notes, assignments }
 }))
 const forecast = computed(() => {
   const f = flower.value
@@ -31,7 +35,7 @@ const forecast = computed(() => {
       <h3>本次安排</h3>
       <small v-if="plan?.progress?.length">北京时间 4 点换日</small>
     </div>
-    <FlowerParty v-if="choices.flowerLineup && notice" />
+    <button v-if="choices.flowerLineup && notice" @click="choices.flowerLineup = false">取消临时编队，重新预览</button>
     <p v-if="notice">预览未更新，重新预览后再核对安排。</p>
     <p v-else-if="!choices.goals.length">勾选想交给麻麻露的事，可以只做一项。</p>
     <template v-else-if="plan && !loading">
@@ -58,20 +62,25 @@ const forecast = computed(() => {
           <div>
             {{ group.headline }}
             <details v-if="group.notes.length" class="notes">
-              <summary>{{ group.goal === 'daily' ? '看派队和次数' : '看练级安排' }}</summary>
+              <summary>{{ group.goal === 'daily' ? '看日课详情' : '看练级安排' }}</summary>
               <small v-for="line in group.notes" :key="line">{{ line }}</small>
             </details>
-            <small v-if="group.goal === 'event' && !choices.goals.includes('event')">日课已包含这项活动。想调整圈数，可勾选活动。</small>
+            <small v-if="group.goal === 'event' && !choices.goals.includes('event')">已包含在日课里。勾选活动可调整圈数。</small>
             <small v-if="group.goal === 'event' && choices.flowerTickets && flower">补票上限 {{ choices.flowerTickets }} 张 · 最多 {{ (choices.flowerTickets * flower.price).toLocaleString() }} 小判</small>
             <small v-if="group.goal === 'training' && choices.releaseBench">本次允许解除队外刀装</small>
           </div>
           <button v-if="group.goal" :aria-label="'调整' + group.title" @click="emit('edit', group.goal)">调整</button>
+          <div v-for="line in group.assignments" :key="line" class="assignment">
+            <strong>{{ line.split(' · ')[0] }}</strong>
+            <span>{{ line.split(' · ').slice(1).join(' · ') }}</span>
+          </div>
           <div v-if="group.goal === 'event' && plan.harvest" class="sortie">
             <div v-if="forecast" class="estimate">
               <strong>跑满 {{ forecast.count }} 圈约得 {{ forecast.gain.toLocaleString() }} 玉</strong>
               <small>{{ forecast.prior ? '上期' : '本期' }}同难度 {{ forecast.runs }} 圈 · 场均 {{ Math.round(forecast.average).toLocaleString() }} 玉</small>
             </div>
-            <FlowerParty v-if="plan.canFlowerLineup || choices.flowerLineup" />
+            <FlowerParty v-if="plan.flowerPartyOrder?.length" readonly />
+            <small v-else-if="plan.canFlowerLineup">沿用现有阵容。点「调整」可试排临时编队。</small>
           </div>
         </li>
       </ol>
@@ -109,6 +118,8 @@ li { display:grid; grid-template-columns:4.4em minmax(0,1fr) auto; gap:4px 8px; 
 li>b { display:flex; gap:6px; align-items:center }
 .notes { background:none; padding:0; border:0; margin-top:4px }
 .notes summary { display:list-item; color:var(--accent); font-size:13px }
+.assignment { grid-column:2/-1; display:flex; flex-wrap:wrap; gap:2px 10px; padding:6px 9px; background:var(--wash); border-left:3px solid #83a289 }
+.assignment span { flex:1 1 200px }
 .sortie { grid-column:2/-1 }
 .estimate { display:flex; align-items:baseline; gap:2px 12px; flex-wrap:wrap; color:var(--accent) }
 progress { display:block; width:100%; height:9px; margin:6px 0; accent-color:#986d21 }
@@ -125,6 +136,6 @@ li button { font-size:13px; padding:1px 8px; border:1px solid #a5b5a7; backgroun
   summary small { font-size:12px }
   li { gap:6px; grid-template-columns:2.3em minmax(0,1fr) auto }
   li>b svg { display:none }
-  .sortie { grid-column:1/-1 }
+  .sortie,.assignment { grid-column:1/-1 }
 }
 </style>
