@@ -21,13 +21,26 @@ it('只接本次提交的终版，单跑和后到的其他成绩单不串入', (
 
 it('等待继续也能看见未完成、跳过、净变化和借队状态', () => {
   const lines = resultLines({ ...outcome, report })
-  expect(lines.completed).toEqual(['演练'])
+  expect(lines.completed.map(s => s.name)).toEqual(['演练'])
   expect(lines.unfinished[0]?.name).toBe('领奖')
   expect(lines.skipped[0]?.name).toBe('刀解')
   expect(lines.changes.map(row => row.delta)).toEqual([200, -50])
   expect(returnLabel(lines.formation!)).toContain('待核对')
   expect(returnLabel({ status: 'taken_over' })).toContain('保留现状')
   expect(returnLabel({ status: 'verified' })).toContain('未确认')
+})
+
+it('保留实际成果，缺汇总时也把未确认的步骤列出', () => {
+  const steps = [
+    { name: '登录', status: '✓' },
+    { name: '秘宝之里', status: ' ✓ 跑了 2 圈，合计带回 4173 个玉' },
+    { name: '远征', status: '未确认归来' },
+    { name: '领奖', status: '' },
+  ]
+  const lines = resultLines({ ...outcome, report: { ...report, summary: undefined, steps } })
+  expect(lines.highlights).toEqual([{ name: '秘宝之里', detail: '跑了 2 圈，合计带回 4173 个玉' }])
+  expect(lines.unfinished).toEqual(steps.slice(2))
+  expect(lines.completed).toHaveLength(2)
 })
 
 it('汇总编号不符只用步骤，未知收支不报零', () => {

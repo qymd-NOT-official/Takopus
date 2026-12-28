@@ -30,11 +30,15 @@ export function matchResult(id: string, outcome: Outcome, report?: Report, previ
 export function resultLines(result: DelegateResult) {
   const steps = result.report?.steps ?? []
   const summary = result.report?.summary
-  const unfinished = summary?.unfinished ?? steps.filter(s => /^[✗⚠]/.test(s.status.trim()))
+  const unfinished = summary?.unfinished ?? steps.filter(s => !/^[✓⏭]/.test(s.status.trim()))
   const skipped = summary?.skipped ?? steps.filter(s => s.status.trim().startsWith('⏭'))
-  const completed = steps.filter(s => s.status.trim().startsWith('✓')).map(s => s.name)
+  const completed = steps.filter(s => s.status.trim().startsWith('✓'))
+  const highlights = completed.flatMap(s => {
+    const detail = s.status.trim().slice(1).trim()
+    return detail ? [{ name: s.name, detail }] : []
+  })
   const changes = [...(summary?.income ?? []), ...(summary?.cost ?? [])]
-  return { unfinished, skipped, completed, changes, formation: summary?.formation_return }
+  return { unfinished, skipped, completed, highlights, changes, formation: summary?.formation_return }
 }
 
 export function returnLabel(row: ReturnState) {
