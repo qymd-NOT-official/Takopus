@@ -193,6 +193,10 @@ class SmithMixin:
                     break
                 if not collected:
                     # 已完成的炉可能来自其他任务，不按当前所选模式猜需要腾几格。
+                    if capacity_action == "stop" and getattr(self, "_workflow_forge_target", False) is True:
+                        fail_status = f"⚠ 刀位不足，停止收炉，本次点火 {forged}/{times} 炉"
+                        yield f"[锻刀] {fail_status}"
+                        break
                     if capacity_action not in ("dismantle", "sugar") or cy in handled:
                         yield "[锻刀] ✗ 刀位不足，停止收炉"
                         fail_status = "✗ 刀位不足，停止收炉"
@@ -278,6 +282,8 @@ class SmithMixin:
             yield msg
         if fail_status is not None:
             return Verdict(False, fail_status)
+        if forged < times and getattr(self, "_workflow_forge_target", False) is True:
+            return Verdict(True, f"⚠ 未找到可用炉位，本次点火 {forged}/{times} 炉")
         return Verdict(True, f"✓ 收工：点了 {forged} 炉")
 
     def _scan_slots(self):

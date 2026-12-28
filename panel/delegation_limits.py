@@ -24,6 +24,7 @@ def _session(events, start, now, kind):
         "synthesize": {"/composition/compose"},
         "dismantle": {"/sword/dismantle_many"},
         "hyakki": {"/sally/raid_sally"},
+        "hanafuda": {"/sally/eventsally"},
         "yosari": {"/sally/parallelpastsally"},
     }[kind]
     for event in events:
@@ -217,11 +218,11 @@ def adjust(agent, kind, params, limits, *, now=None):
         if limits["day"] != start:
             return None, "⚠ 已过换日时间，未沿用昨天的目标"
         return _practice_budget(agent, params, start, now)
-    if kind not in CONSUMING | {"yosari", "hyakki"}:
+    if kind not in CONSUMING | {"yosari", "hyakki", "hanafuda"}:
         return params, ""
-    if kind == "hyakki" and (not limits.get("target") or limits.get("extra", 0) >= limits["target"]):
+    if kind in ("hyakki", "hanafuda") and (not limits.get("target") or limits.get("extra", 0) >= limits["target"]):
         return params, ""
-    extra = limits.get("extra", 0) if kind == "hyakki" else 0
+    extra = limits.get("extra", 0) if kind in ("hyakki", "hanafuda") else 0
     def uncertain(reason):
         if extra:
             return {**params, "runs": min(extra, params["runs"])}, f"{reason}，只执行本次指定次数"
@@ -275,25 +276,31 @@ def adjust(agent, kind, params, limits, *, now=None):
                       and isinstance(p.get("started"), (int, float)))
         done = len(rounds)
     else:
-        from touken.sword_receipts import _hyakki_rounds
+        from touken.sword_receipts import _hyakki_rounds, hanafuda_rounds
         target = limits["target"]
         window = scheduled_gameplay.event_window(kind, *delegation._event_sources(), now)
         if not window or window["event_key"] != event[1]:
             return None, "⚠ 活动期次未确认"
         if limits.get("login") and limits["login"] != login and not same:
             return None, "⚠ 登录记录已变化，未沿用之前的进度"
-        rounds = {p["started"] for ts, p in _hyakki_rounds(rows)
-                  if ts >= start and p["period_start"] == window["start_at"]
-                  and p["period_end"] == window["end_at"]}
-        rounds.update(p["started"] for _, k, p in earlier if k == "hyakki.settled"
-                      and p.get("period_start") == window["start_at"]
-                      and p.get("period_end") == window["end_at"]
-                      and isinstance(p.get("started"), (int, float)))
+        def matches(ts, p):
+            if not isinstance(p.get("started"), (int, float)):
+                return False
+            if kind == "hanafuda":
+                return window["start_at"] <= p["started"] <= ts < (window.get("end_at") or now + 1)
+            return p.get("period_start") == window["start_at"] and p.get("period_end") == window["end_at"]
+        settled = hanafuda_rounds if kind == "hanafuda" else _hyakki_rounds
+        rounds = {p["started"] for ts, p in settled(rows) if ts >= start and matches(ts, p)}
+        rounds.update(p["started"] for ts, k, p in earlier if k == kind + ".settled" and matches(ts, p))
         done = len(rounds)
     if done < limits.get("recorded", {}).get(kind, 0):
         return uncertain("无法复核预览中的圈数")
     if done >= target and not extra:
         return None, f"✓ 今日已完成 {done} 圈，跳过"
+    if not done and not complete and kind == "hanafuda":
+        if params.get("use_koban_refill"):
+            return uncertain("今日花札圈数未确认")
+        return params, "未见今日结算，只用现有令牌，不补票"
     if not done and not complete:
         tickets = _free_budget(rows, kind, start, window)
         if not tickets:

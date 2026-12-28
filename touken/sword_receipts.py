@@ -23,7 +23,7 @@ def _receipt_identity(event_type, payload):
         return [payload.get("action"), payload.get("finished_at")]
     if event_type == "training.yosari":
         return [payload.get("node"), payload.get("team"), payload.get("started")]
-    if event_type == "hyakki.settled":
+    if event_type in ("hyakki.settled", "hanafuda.settled"):
         return [payload.get("event_id"), payload.get("started")]
     if event_type == "battle.completed":
         return [payload.get("chapter"), payload.get("map_no"),
@@ -147,6 +147,11 @@ def build_receipts(events):
         kind = "daily.observed"
         detail.update(endpoint=endpoint, receipt_key=_receipt_key(ts, endpoint, detail, kind))
         receipts.append(dict(ts=ts, event_type=kind, payload=detail))
+    for ts, detail in hanafuda_rounds(events):
+        kind = "hanafuda.settled"
+        endpoint = "/battle/battle"
+        detail.update(endpoint=endpoint, receipt_key=_receipt_key(ts, endpoint, detail, kind))
+        receipts.append(dict(ts=ts, event_type=kind, payload=detail))
     for ts, detail in _hyakki_rounds(events):
         kind = "hyakki.settled"
         endpoint = "/sally/eventreturn"
@@ -214,6 +219,42 @@ def _daily_actions(events):
             duty = duty_state([event], now=ts)
             if duty:
                 yield ts, ep, dict(action="naihanka", finished_at=duty["finished_at"])
+
+
+def hanafuda_rounds(events):
+    """花札日课计整圈出阵，败退也算一趟。中途战斗和未确认的撤退不计。"""
+    from .game_state import successful_body
+
+    login = pending = started = None
+    for event in events:
+        ep = event.get("endpoint") or ""
+        if ep == "/login/start":
+            login = _event_epoch(event) if successful_body(event) else None
+        if ep == "/sally/eventsally":
+            request, pending, started = pending, None, None
+            if event.get("direction") == "C->S":
+                payload = event.get("payload")
+                if isinstance(payload, dict):
+                    pending = _int(payload.get("event_id"))
+            elif request and request > 0 and successful_body(event):
+                started = _event_epoch(event)
+                event_id = request
+        elif ep in ("/home", "/login/start", "/sally") or (
+                ep.startswith("/sally/") and ep.endswith(("sally", "return"))):
+            pending = started = None
+        elif started and ep == "/battle/battle" and event.get("direction") == "S->C":
+            body = successful_body(event) or {}
+            ts = _event_epoch(event)
+            result, finish = body.get("result"), body.get("finish")
+            if not ts or ts < started or not body.get("koikoi") or not isinstance(result, dict):
+                started = None
+                continue
+            rank = str(result.get("rank"))
+            if rank == "6" or (
+                    isinstance(finish, dict) and finish.get("is_finish") is True
+                    and str(finish.get("square_category")) == "3" and rank.isdecimal()):
+                yield ts, dict(started=started, event_id=event_id, login_at=login)
+                started = None
 
 
 def _hyakki_rounds(events):
@@ -378,7 +419,7 @@ def write_receipts(store, receipts):
             "SELECT id, ts, run_id, script, event_type, payload FROM events "
             "WHERE ts BETWEEN ? AND ? AND event_type IN "
             "('forge.collected', 'sword.obtained', 'sword.drop_unrecognized', 'sword.inbox_received', 'expedition.settled', "
-            "'battle.completed', 'training.yosari', 'hyakki.settled', 'daily.observed', 'forge.started', 'secretary.observed', 'kiwame.returned', 'kiwame.departed', 'activity.calendar')",
+            "'battle.completed', 'training.yosari', 'hyakki.settled', 'hanafuda.settled', 'daily.observed', 'forge.started', 'secretary.observed', 'kiwame.returned', 'kiwame.departed', 'activity.calendar')",
             (min(r["ts"] for r in receipts) - 90,
              max(r["ts"] for r in receipts) + 90)).fetchall()
         existing = [dict(zip(("id", "ts", "run_id", "script", "event_type", "payload"), row))

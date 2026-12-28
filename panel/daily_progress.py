@@ -14,7 +14,7 @@ def _records(db, start, now):
     rows = db.execute(
         "SELECT ts, event_type, payload FROM events WHERE ts BETWEEN ? AND ? "
         "AND event_type IN ('training.yosari','sortie.completed',"
-        "'hyakki.settled','hyakki.round_completed')", (start, now))
+        "'hyakki.settled','hyakki.round_completed','hanafuda.settled')", (start, now))
     for ts, kind, raw in rows:
         try:
             p = json.loads(raw)
@@ -55,11 +55,12 @@ def snapshot(nodes, *, now=None, path=None, target=None, event_key=None):
     now = time.time() if now is None else now
     start = _next_game_day_reset(now) - 86400
     selected = {n["type"]: n["params"] for n in nodes}
-    if not {"yosari", "hyakki"}.intersection(selected):
+    if not {"yosari", "hyakki", "hanafuda"}.intersection(selected):
         return [], None
     window = None
-    if "hyakki" in selected:
-        window = scheduled_gameplay.event_window("hyakki", *delegation._event_sources(), now)
+    activity = next((k for k in ("hyakki", "hanafuda") if k in selected), None)
+    if activity:
+        window = scheduled_gameplay.event_window(activity, *delegation._event_sources(), now)
     reason = "未见今日整圈结算"
     login = scope = None
     try:
@@ -90,12 +91,12 @@ def snapshot(nodes, *, now=None, path=None, target=None, event_key=None):
                   and str(p.get("map_no")) == field):
                 scripted[ts] = ts
         result.append(_progress("异去 " + node, 3, synced, scripted, reason, start))
-    if "hyakki" in selected:
+    if activity:
         synced, scripted = {}, {}
         if target is not None:
             # 能核对本丸时纳入当天之前登录的结算，否则只看本次登录。
             rows = [(ts, kind, p) for ts, kind, p in rows
-                    if login and kind == "hyakki.settled"
+                    if login and kind == activity + ".settled"
                     and isinstance(p.get("started"), (int, float))
                     and ((scope and p.get("daily_scope") == scope)
                          or (p.get("login_at") == login and p["started"] >= login))]
@@ -106,13 +107,17 @@ def snapshot(nodes, *, now=None, path=None, target=None, event_key=None):
             for ts, kind, p in rows:
                 if ts < window["start_at"]:
                     continue
-                if (kind == "hyakki.settled" and p.get("period_start") == window["start_at"]
+                if activity == "hanafuda":
+                    if (kind == "hanafuda.settled" and isinstance(p.get("started"), (int, float))
+                            and window["start_at"] <= p["started"] <= ts < (window.get("end_at") or now + 1)):
+                        synced[p["started"]] = ts
+                elif (kind == "hyakki.settled" and p.get("period_start") == window["start_at"]
                         and p.get("period_end") == window["end_at"]
                         and isinstance(p.get("started"), (int, float))
                         and window["start_at"] <= p["started"] <= ts):
                     synced[p["started"]] = ts
                 elif kind == "hyakki.round_completed" and p.get("route"):
                     scripted[ts] = ts
-        result.append(_progress("百鬼夜行", target, synced, scripted,
+        result.append(_progress("秘宝之里" if activity == "hanafuda" else "百鬼夜行", target, synced, scripted,
                                 reason if window else "活动期次未确认", start))
     return result, (start, login)

@@ -26,7 +26,7 @@ def mark_receipts(events, receipts):
     if not times or times != sorted(times):
         return
     for receipt in receipts:
-        if receipt["event_type"] not in {"secretary.observed", "training.yosari", "hyakki.settled",
+        if receipt["event_type"] not in {"secretary.observed", "training.yosari", "hyakki.settled", "hanafuda.settled",
                                          "daily.observed", "forge.started", "forge.collected"}:
             continue
         ts, payload = receipt["ts"], receipt["payload"]

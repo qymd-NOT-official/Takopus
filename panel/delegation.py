@@ -155,7 +155,7 @@ def build(options, *, approved=None, completed_expedition=None):
     mode = options.get("eventMode", "extra") if "event" in goals else "extra"
     if mode not in ("today", "extra"):
         raise ValueError("请选择活动次数的计算方式")
-    can_total = bool(event and event[0] == "hyakki")
+    can_total = bool(event and event[0] in ("hyakki", "hanafuda"))
     total = mode == "today"
     target = count if total else None
     scope = None
@@ -166,7 +166,7 @@ def build(options, *, approved=None, completed_expedition=None):
         warnings.append("当前活动暂不支持今天合计，请改选本次再打。")
     progress_nodes = list(battles)
     if can_total and count:
-        progress_nodes.append({"type": "hyakki", "params": {}})
+        progress_nodes.append({"type": event[0], "params": {}})
     if approved is not None:
         progress = []
         if total and can_total:
@@ -179,7 +179,7 @@ def build(options, *, approved=None, completed_expedition=None):
         remaining = progress[-1]["remainingMax"]
         count = remaining or 0
         if remaining is None:
-            warnings.append("无法核对本丸今天的百鬼进度，已略过活动。可选「本次再打」指定次数。")
+            warnings.append(f"无法核对本丸今天的{event_name}进度，已略过活动。可选「本次再打」指定次数。")
             details["event"].append(f"{event_name} · 今日进度未确认，暂不出阵")
             blocked = set(goals) == {"event"}
         elif remaining == 0:
@@ -412,7 +412,7 @@ def build(options, *, approved=None, completed_expedition=None):
         if daily_yosari:
             recorded["yosari"] = progress[0]["confirmed"] or 0
         if can_total and (total or daily_event):
-            recorded["hyakki"] = progress[-1]["confirmed"] or 0
+            recorded[event[0]] = progress[-1]["confirmed"] or 0
         limits = dict(day=delegation_limits.day_start(time.time()), recorded=recorded,
                       event=list(event) if event and (count or total) else None,
                       eventRuns=count, login=int(scope[1]) if scope and scope[1] else None,

@@ -995,6 +995,15 @@ class ForgeVerdictTests(unittest.TestCase):
         self.assertTrue(v.ok)
         self.assertEqual(v.status, "✓ 收工：点了 0 炉")
 
+    def test_commission_reports_unmet_forge_goal_without_retry(self):
+        for action, why in [(None, "未找到可用炉位"), (("完成", 205), "刀位不足")]:
+            host = _ForgeVerdictHost(slot_action=action, collect=(False, None))
+            host._workflow_forge_target = True
+            verdict = run_verdict(host.forge_stream(times=3))
+            self.assertTrue(verdict.status.startswith("⚠"))
+            self.assertIn(why, verdict.status)
+            self.assertIn("0/3", verdict.status)
+
 
 class _ForgeCapacityRelayHost(SmithMixin):
     """腾位接力测试宿主：刀位满，内层刀解按剧本自报，验红绿能否传到外层。"""

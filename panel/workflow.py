@@ -671,12 +671,17 @@ def _finale(report, payload, *, notify_report=True):
     yield "========== 工作流成绩单 =========="
     for name, status in report:
         yield f"  {name}: {status}"
-    fails = [n for n, s in report
-             if str(s).lstrip().startswith(("✗", "⚠"))]
+    fails = [n for n, s in report if str(s).lstrip().startswith("✗")]
+    partial = [n for n, s in report if str(s).lstrip().startswith("⚠")]
     skipped = [n for n, s in report if str(s).lstrip().startswith(_SKIPPED_PREFIX)]
-    suffix = f"，但有翻车项: {'、'.join(fails)}" if fails else (
-        f"，已跳过：{'、'.join(skipped)}" if skipped else "，全绿")
-    yield f"[工作流] 全部跑完{suffix}"
+    if fails:
+        yield f"[工作流] 翻车项：{'、'.join(fails)}"
+    suffix = f"，未完成：{'、'.join(partial)}" if partial else ""
+    if skipped:
+        suffix += f"，已跳过：{'、'.join(skipped)}"
+    if not suffix and not fails:
+        suffix = "，全绿"
+    yield f"[工作流] {'流程结束' if fails or partial or skipped else '全部跑完'}{suffix}"
     if payload is None:
         yield "[工作流] 成绩单落盘失败（不影响跑）"
     if not notify_report:
@@ -844,6 +849,7 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
         if not ok:
             raise WorkflowError("续跑前登录未确认，停止")
     agent._workflow_forge_ran = bool((resume or {}).get("forge_ran", False))
+    agent._workflow_forge_target = delegation_limits is not None and daily_mode
     agent._koban_watch = (resume or {}).get("koban_watch")
     check_loan = delegation_limits is not None
     completed = True
@@ -978,7 +984,8 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
                            and agent is not None and not interrupted
                            and getattr(agent, '_preserve_game_scene', False) is not True)
             if recoverable:
-                yield "【工作流】这块翻车了，先试着回本丸看看现场……"
+                yield ("【工作流】这项未做完，先确认能回本丸……" if str(status).lstrip().startswith("⚠")
+                       else "【工作流】这块翻车了，先试着回本丸看看现场……")
                 try:
                     for nav_msg in agent.navigate_to_stream("本丸"):
                         yield nav_msg

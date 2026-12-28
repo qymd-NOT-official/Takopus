@@ -37,7 +37,7 @@ def previous(scope, start, login, approved_login):
             same = bool(approved_login and login_scope(db, start, login, approved_login)[1] == scope)
             rows = db.execute(
                 "SELECT ts,event_type,payload FROM events WHERE ts>=? AND ts<? "
-                "AND event_type IN ('training.yosari','hyakki.settled','daily.observed',"
+                "AND event_type IN ('training.yosari','hyakki.settled','hanafuda.settled','daily.observed',"
                 "'forge.started','forge.collected')", (start, login))
             result = []
             for ts, kind, raw in rows:
