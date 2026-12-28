@@ -33,75 +33,202 @@ HTML = r"""
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{--ink:#332b23;--muted:#82766a;--paper:#f3ecdf;--card:#fffaf1;--line:#ddd0bb;--gold:#d99d08;--gold-deep:#a96f00;--gold-pale:#fff0bd;--green:#3f8f69;--red:#b74b44;--orange:#c77a1e}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;user-select:none;overflow-x:hidden}button{font:inherit;cursor:pointer}
-header{height:84px;padding:11px max(28px,calc((100% - 1120px)/2));background:linear-gradient(115deg,#29231f 0,#44352a 64%,#5f4020 100%);color:white;border-bottom:4px solid var(--gold);box-shadow:0 3px 12px #4b321c33}
-.brand{display:flex;height:60px;align-items:center;gap:14px}.brand img{width:56px;height:56px;object-fit:contain;image-rendering:auto}.brand-copy{min-width:0}.brand h1{margin:0;font-size:23px;letter-spacing:.04em}.brand p{margin:2px 0 0;color:#eadfcf;font-size:12px}.version{margin-left:auto;padding:6px 10px;color:#f7df9c;background:#ffffff12;border:1px solid #ffffff28;border-radius:999px;font-size:12px}
-main{width:min(1120px,calc(100% - 44px));margin:0 auto;padding:14px 0 12px}
-.board{display:grid;grid-template-columns:320px minmax(0,1fr);gap:18px}
-.garden{position:relative;border:1px solid #dac9ab;border-left:5px solid var(--gold);border-radius:15px;overflow:hidden;background:#39434f;box-shadow:0 7px 20px #705a3314;min-height:0}
-.garden-scene{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:40% center;image-rendering:pixelated}
-.garden-fox{position:absolute;bottom:12px;left:calc(50% - 48px);width:96px;height:96px;object-fit:contain;image-rendering:pixelated;filter:drop-shadow(0 4px 2px #302b2930)}
-.panel{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.checks{padding:14px 16px;border-right:1px dashed #e2d7c5;min-width:0}
-.checks h3,.tools h3{margin:0 0 9px;font-size:16px}
-.check-list{display:grid;gap:7px}
-.check-row{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:center;padding:6px 9px;border-radius:8px;background:#f7f2e8}
-.check-row .mark{display:grid;width:18px;height:18px;place-items:center;color:white;background:var(--green);border-radius:50%;font-size:11px;font-weight:800}
-.check-row.warn{background:#fff8e7;border:1px solid #ecd4a8}.check-row.warn .mark{background:var(--orange)}
-.check-row.error{background:#fff0ee;border:1px solid #e5b6b2}.check-row.error .mark{background:var(--red)}
-.check-row b{font-size:13px}.check-row small{margin-left:7px;color:var(--muted);font-size:11px}.check-row div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.checks-count{display:block;margin-top:9px;color:var(--muted);font-size:11px}
-.loading{padding:30px 0;color:var(--muted);text-align:center;font-size:13px}
-.tools{padding:14px 16px;display:flex;flex-direction:column;gap:7px;background:#fdf6e7}
-/* The tools column adds a 7px flex gap below its heading: 2 + 7 matches the checks' 9px. */
-.tools h3{margin-bottom:2px}
-.check-row,.tools button{min-height:36px}
-.tools button{display:flex;align-items:center;gap:10px;padding:4px 10px;text-align:left;color:#554b40;background:var(--card);border:1px solid #d3c5af;border-radius:8px;font-size:13px}
-.tools button:hover{background:#fff;border-color:#b99e72}.tools button:disabled{cursor:not-allowed;opacity:.55}
-.tool-symbol{display:grid;place-items:center;width:26px;height:26px;flex:0 0 26px;border-radius:6px;color:var(--gold-deep);background:#f3ead6}
-.tools button:hover .tool-symbol{background:#f5e5bc}.tools button:focus-visible{outline:2px solid var(--gold-deep);outline-offset:2px}
-.launcher-icon{display:block;width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.check-row .mark .launcher-icon{width:12px;height:12px;stroke-width:2}.status .mark .launcher-icon{width:17px;height:17px;stroke-width:2}
-.check-row.info .mark{color:#856523;background:#eee2c6}
-.runbar{margin-top:12px;padding:10px 18px 14px;background:var(--card);border:1px solid var(--line);border-radius:14px}
-.run-track{display:none;position:relative;height:40px;border-bottom:2px dashed var(--gold);margin-bottom:8px}
-.run-fox{position:absolute;bottom:0;display:none;width:48px;height:48px;background:url("__FOX1_URI__") no-repeat center/contain;image-rendering:pixelated;animation:fox-run 18s linear infinite,fox-frames 1.2s steps(1,end) infinite,fox-bob .6s ease-in-out infinite}
-.runbar.busy .run-track,.runbar.busy .run-fox{display:block}
-@keyframes fox-frames{0%,49.9%{background-image:url("__FOX1_URI__")}50%,100%{background-image:url("__FOX2_URI__")}}
-@keyframes fox-run{0%{left:0;transform:scaleX(1)}48%{left:calc(100% - 48px);transform:scaleX(1)}50%{left:calc(100% - 48px);transform:scaleX(-1)}98%{left:0;transform:scaleX(-1)}100%{left:0;transform:scaleX(1)}}
-@keyframes fox-bob{0%,100%{margin-bottom:0}50%{margin-bottom:2px}}
-@media (prefers-reduced-motion:reduce){.run-fox{animation:none}}
-.status{display:flex;align-items:center;gap:10px;margin-bottom:8px}
-.status .mark{display:grid;width:26px;height:26px;flex:0 0 26px;place-items:center;color:white;background:var(--gold);border-radius:50%;font-size:14px;font-weight:800}
-.status.blocked .mark{background:var(--red)}.status.ready .mark{background:var(--green)}
-.status b{font-size:14px}.status span{color:var(--muted);font-size:12px}
-.progress-row{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:24px;align-items:end}
-.launch-details{min-width:0}.status{flex-wrap:wrap}.status #stateCopy{flex-basis:100%;margin-left:36px}
-.bar{height:12px;border:1px solid #ddcfb9;border-radius:999px;background:#eee2cc;overflow:hidden}
-.bar-fill{height:100%;width:0;background:linear-gradient(#e6aa0b,#ce8c00);transition:width .4s ease}
-.launch-progress{display:none;margin-top:8px;grid-template-columns:repeat(3,1fr);gap:5px}.launch-progress.show{display:grid}.launch-progress span{padding-top:6px;color:#a49483;border-top:3px solid #ddcfb9;font-size:11px;text-align:center}.launch-progress span.active{color:var(--gold-deep);border-color:var(--gold);font-weight:700}.launch-progress span.done{color:var(--green);border-color:var(--green)}
-.start{width:100%;height:44px;border:0;border-radius:11px;color:white;background:linear-gradient(#e6aa0b,#ce8c00);box-shadow:0 4px 0 #855900,0 8px 14px #a56e1630;font-size:16px;font-weight:800}.start:hover{filter:brightness(1.04)}.start:active{transform:translateY(2px);box-shadow:0 2px 0 #855900}.start:disabled{cursor:not-allowed;filter:grayscale(.65);opacity:.66}
-.start-actions{display:flex;justify-content:flex-end;padding-bottom:4px}.start.ledger{color:#65532d;background:linear-gradient(#f8f1df,#ead9b3);box-shadow:0 4px 0 #b59b67,0 8px 14px #7d672430}
-.note{margin:auto 2px 0;padding-top:8px;color:#918579;font-size:11px}
-@media(max-width:940px){header{padding-inline:24px}main{width:calc(100% - 30px)}.board{grid-template-columns:1fr}.garden{height:150px}.garden-scene{object-position:center bottom}.panel{grid-template-columns:1fr}.checks{border-right:0;border-bottom:1px dashed #e2d7c5}.progress-row{grid-template-columns:1fr}.start-actions .start{width:190px}}
+*{box-sizing:border-box}
+body{--ink:#203551;--paper:#faf4de;margin:0;color:var(--ink);background:#ebe4cf;font:18px pix, sans-serif;display:grid;grid-template-rows:auto 1fr auto;min-height:100svh}
+button{cursor:pointer;background:none;border:0;color:inherit;font:inherit;padding:0}
+button:focus-visible{outline:3px dashed #b6532e;outline-offset:6px}
+header,footer,.row,.logo,.lamp,nav,.cap,.tag,aside{display:flex;align-items:center}
+header,footer{padding:0 4%;justify-content:space-between}
+header{height:84px;border-bottom:3px solid var(--ink);box-shadow:inset 0 -3px #fff9e7}
+.logo{gap:15px}
+.logo svg{width:200px;filter:drop-shadow(0 3px #fff8dd)}
+small{font:16px pix;color:#626876}
+.lamp{gap:10px}
+.lamp:before{content:'';width:10px;height:10px;background:#73b680;box-shadow:0 0 0 2px var(--ink),inset 2px 2px #bbe29b}
+main{background:radial-gradient(#dcd5bd 0.8px,transparent 1.1px) 0 0/8px 8px,var(--paper);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 0 24px;gap:26px}
+h1{font:24px pix;margin:0;letter-spacing:3px;display:flex;align-items:center;gap:18px}
+h1:before,h1:after{content:'';width:80px;height:6px;border-block:2px solid #baad91}
+.row{justify-content:center;gap:clamp(36px,7vw,94px);margin:52px 0 15px;width:100%}
+.game{position:relative;--shell:#ffca6c;--edge:#b87537;--light:#fff0ac;--label:#90372e;width:min(35vw,340px);transition:transform .18s}
+.game.jp{--shell:#9cb6df;--edge:#5973a1;--light:#d1e7ff;--label:#283e73}
+.game.on{transform:translateY(-12px)}
+.pet{position:absolute;bottom:calc(100% - 20px);width:72px;right:12%;filter:drop-shadow(0 -2px var(--ink)) drop-shadow(2px 0 var(--ink)) drop-shadow(-2px 0 var(--ink));transition:transform .22s;transform:translateY(62px)}
+.on .pet{transform:none}
+.shell{display:block;position:relative;border:3px solid var(--ink);border-radius:10px 10px 5px 5px;background:var(--shell);box-shadow:inset 4px 4px var(--light),inset -5px -6px var(--edge),0 7px var(--ink),0 14px #20355122;padding:0 7% 0}
+.cap{height:47px;justify-content:center;gap:5%;margin:0 -6%}
+.cap:before,.cap:after{content:'';height:21px;flex:1;background:repeating-linear-gradient(transparent 0 2px,var(--edge) 2px 4px,var(--light) 4px 6px,transparent 6px 8px)}
+.cap b{font:18px pix, sans-serif;letter-spacing:2px;color:var(--ink);text-shadow:1px 1px var(--light);opacity:.78}
+.sticker{display:block;overflow:hidden;border:3px solid var(--ink);box-shadow:0 3px var(--light),0 -3px var(--edge);border-radius:6px;background:var(--label)}
+.art{display:block;width:100%;aspect-ratio:2;object-fit:cover;image-rendering:pixelated}
+.tag{height:64px;color:#fff6d9;justify-content:space-between;padding:0 6%;border-top:3px solid var(--ink);font-size:clamp(21px,2.7vw,30px);letter-spacing:1px}
+.tag i{border:2px solid currentColor;font:20px pix;padding:1px 7px}
+.base{height:54px;display:flex;align-items:center;justify-content:space-between}
+.base:before,.base:after{content:'';border:2px solid var(--ink);width:9px;height:9px;border-radius:50%;box-shadow:0 2px var(--light);background:linear-gradient(135deg,#f0e8c9 40%,var(--ink) 41% 58%,#bebba8 59%)}
+.base i{align-self:end;width:62%;height:26px;background:repeating-linear-gradient(90deg,#e3a740 0 8px,#ffe797 8px 10px,#263242 10px 14px);border:5px solid var(--ink);border-bottom:0;box-shadow:0 -3px var(--edge)}
+.on .shell:before,.on .shell:after{content:'';position:absolute;top:42%;width:20px;height:34px;background:var(--ink);clip-path:polygon(0 0,25% 0,25% 15%,50% 15%,50% 30%,75% 30%,75% 42%,100% 42%,100% 58%,75% 58%,75% 70%,50% 70%,50% 85%,25% 85%,25% 100%,0 100%)}
+.on .shell:before{left:-33px}
+.on .shell:after{right:-33px;transform:scaleX(-1)}
+aside{gap:12px;font-size:17px;margin-top:5px}
+kbd{font:16px pix;color:var(--paper);background:var(--ink);padding:4px 8px;box-shadow:0 3px #8d98a1;border-radius:4px}
+kbd+ kbd{margin-left:-7px}
+footer{height:76px;border-top:3px solid;box-shadow:inset 0 3px #fff9e7}
+nav{gap:27px}
+nav button{display:flex;gap:9px;align-items:center}
+nav svg{width:20px}
+nav button:hover,.lamp:hover{text-decoration:underline}
+.stripes{width:85px;height:21px;transform:skew(-22deg);background:repeating-linear-gradient(90deg,#283955 0 5px,#fffae8 5px 7px,transparent 7px 13px)}
+dialog{background:#fff6df;color:inherit;border:3px solid;box-shadow:5px 5px var(--ink);max-width:90%;width:380px;padding:24px}
+dialog::backdrop{background:#13253f66}
+@media(min-width:741px) and (max-height:715px){header{height:65px}
+footer{height:58px}
+main{padding:12px 0;gap:20px}
+.game{width:min(35vw,310px)}
+}
+@media(max-width:740px){.row{flex-direction:column;gap:70px}
+.game{width:min(78vw,310px)}
+.tag{font-size:24px}
+.stripes,.logo small,.hint{display:none}
+.logo svg{width:145px}
+nav{width:100%;justify-content:space-around;gap:4px;font-size:16px}
+nav button{gap:4px}
+.lamp{font-size:16px}
+header{height:68px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}
+}
+
+.launcher-icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.tool-symbol,.mark{display:inline-flex}
+[hidden]{display:none!important}
+
+button:disabled{cursor:not-allowed;opacity:.63}
+.lamp:not(.ready):before{background:#f7be52}
+.lamp.blocked:before,.error{color:#a23124;background:#ffdfce}
+.lamp.blocked:before{background:#d45035}
+.warn,.notice{color:#984e16}
+.ok{color:#316454}
+dialog{width:520px;max-height:88vh;padding:0}
+dialog h2{font:22px pix,sans-serif;color:var(--paper);background:var(--ink);margin:0;padding:12px 18px}
+dialog h2 button{float:right;padding:0 4px}
+.tools,.check-list,#details{padding:14px 18px}
+.tools{display:flex;gap:10px;flex-wrap:wrap}
+.tools button{display:flex;align-items:center;gap:6px;padding:8px 12px;background:#ffdf98;color:var(--ink);border:2px solid;box-shadow:0 3px}
+.tools button:hover{background:#ffcb66}
+.check-row{display:flex;gap:10px;padding:8px;border-bottom:1px dashed #baad91}
+.check-row small{display:block;overflow-wrap:anywhere;font:14px/1.5 sans-serif}
+#runbar{max-width:92%;text-align:center}
+#status{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}
+#stateCopy{font:15px/1.5 sans-serif}
+.blocked{color:#a23124}
+.busy .bar{background:#d5cdb7;height:6px;margin-top:8px}
+#barFill{background:#31705e;height:100%;width:0}
+.launch-progress{display:none}
+.launch-progress.show{display:flex;justify-content:center;gap:20px;margin-top:6px;color:#666}
+.active,.done{color:#216049;font-weight:bold}
+@media(max-width:740px){#runbar{order:-1}
+.row{margin-bottom:0}
+}
 </style></head><body>
-<header><div class="brand"><img src="__ICON_URI__" alt=""><div class="brand-copy"><h1>Takopus</h1><p>本丸近侍启动器 · 狐之助已经替你看过一遍</p></div><span class="version">v__VERSION__</span></div></header>
+<header><div class="logo"><svg aria-label="Takopus" role="img" viewBox="0 0 51 9" fill="currentColor" shape-rendering="crispEdges"></svg><small>v__VERSION__</small></div>
+  <button class="lamp" onclick="openDrawer('health')"><span id="lampTitle">正在检查</span> ▾</button>
+</header>
 <main>
-<div class="board">
-<div class="garden"><img class="garden-scene" src="__GARDEN_URI__" alt="雨后放晴的像素庭院"><img class="garden-fox" src="__GARDEN_FOX_URI__" alt="在缘侧等候的狐之助"></div>
-<section class="panel">
-<div class="checks"><h3>检查</h3><div id="checks"><div class="loading">狐之助正在巡查……</div></div><span id="checksCount" class="checks-count"></span></div>
-<div class="tools"><h3>功能</h3><button data-icon="refresh" onclick="refresh()">重新检查</button><button data-icon="repair" onclick="repair()">修复环境</button><button data-icon="folder" onclick="openData()">数据目录</button><button data-icon="move" id="migrateDataButton" onclick="migrateData(this)">迁移数据</button><button data-icon="sweep" id="cleanupDataButton" style="display:none" onclick="cleanupOldData(this)">清理旧副本</button><button data-icon="monitor" onclick="chooseEmulator(this)">选择模拟器</button><button data-icon="report" id="feedbackButton" onclick="exportFeedback(this)">反馈错误</button><button data-icon="external" id="issueButton" style="display:none" onclick="openIssue()">去 Issue</button><button data-icon="update" onclick="update()">检查更新</button><p class="note">QQ 协议端是可选功能，请在面板“系统 → QQ”中配置。</p></div>
-</section>
-</div>
-<div id="runbar" class="runbar">
-<div class="run-track"><span class="run-fox"></span></div>
-<div class="progress-row"><div class="launch-details"><div id="status" class="status"><span id="stateMark" class="mark">…</span><b id="stateTitle">正在整理启动环境</b><span id="stateCopy">稍等一下，狐之助正在确认程序、面板与模拟器。</span></div>
-<div class="bar"><div id="barFill" class="bar-fill"></div></div><div id="launchProgress" class="launch-progress"><span>整理环境</span><span>启动面板</span><span>打开本丸</span></div></div><div class="start-actions"><button id="startJp" class="start ledger" onclick="startApp('jp')" disabled>日服本丸</button><button id="start" class="start" onclick="startApp('automation')" disabled>正在检查…</button></div></div>
-</div>
+  <h1>选择本丸</h1>
+  <div class="row">
+    <button class="game cn" id="start" disabled onclick="startApp('automation')" aria-label="打开国服本丸">
+      <img alt="" class="pet" src="__PET_URI__">
+      <span class="shell">
+        <span class="cap"><b>TAKOPUS</b></span>
+        <span class="sticker">
+          <img class="art" alt="" src="__CN_URI__">
+          <span class="tag">国服本丸<i>CN</i></span>
+        </span>
+        <span class="base"><i></i></span>
+      </span>
+    </button>
+    <button class="game jp" id="startJp" disabled onclick="startApp('jp')" aria-label="打开日服本丸">
+      <img alt="" class="pet" src="__PET_URI__">
+      <span class="shell">
+        <span class="cap"><b>TAKOPUS</b></span>
+        <span class="sticker">
+          <img class="art" alt="" src="__JP_URI__">
+          <span class="tag">日服本丸<i>JP</i></span>
+        </span>
+        <span class="base"><i></i></span>
+      </span>
+    </button>
+  </div>
+  <aside class="hint" hidden><kbd>◀</kbd><kbd>▶</kbd>切换　<kbd>Enter</kbd><span id="hint"></span></aside>
+  <div id="runbar" aria-live="polite">
+    <div id="status"><span id="stateMark"></span><b id="stateTitle">正在检查</b><span id="stateCopy"></span></div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div id="launchProgress" class="launch-progress"><span>整理环境</span><span>启动面板</span><span>打开本丸</span></div>
+  </div>
 </main>
+<footer>
+  <nav>
+    <button data-icon="update" onclick="runTool(update)">检查更新</button>
+    <button data-icon="folder" onclick="openData()">数据目录</button>
+    <button data-icon="repair" onclick="openDrawer('tools')">工具箱</button>
+  </nav>
+  <div class="stripes"></div>
+</footer>
+<dialog id="drawer" aria-labelledby="drawerTitle">
+  <h2><button aria-label="关闭" onclick="drawer.close()">×</button><span id="drawerTitle"></span></h2>
+  <section id="health">
+    <div id="checks"></div>
+    <div id="details"><span id="checksCount"></span></div>
+    <div class="tools">
+      <button data-icon="refresh" onclick="refresh()">重新检查</button>
+      <button data-icon="repair" onclick="runTool(repair)">修复环境</button>
+      <button data-icon="monitor" onclick="chooseEmulator(this)">选择模拟器</button>
+    </div>
+  </section>
+  <section id="tools">
+    <div class="tools">
+      <button data-icon="refresh" onclick="refresh()">重新检查</button>
+      <button data-icon="repair" onclick="runTool(repair)">修复环境</button>
+      <button data-icon="move" id="migrateDataButton" onclick="runTool(()=>migrateData(this),this)">迁移数据</button>
+      <button data-icon="sweep" id="cleanupDataButton" style="display:none" onclick="cleanupOldData(this)">清理旧副本</button>
+      <button data-icon="monitor" onclick="chooseEmulator(this)">选择模拟器</button>
+      <button data-icon="report" id="feedbackButton" onclick="exportFeedback(this)">反馈错误</button>
+      <button data-icon="external" id="issueButton" style="display:none" onclick="openIssue()">去 Issue</button>
+    </div>
+  </section>
+</dialog>
 <script>
+const $=s=>document.querySelector(s)
+const glyphs=['11111/00100/00100/00100/00100/00100/00100','00000/00000/01110/00001/01111/10001/01111','10000/10000/10001/10010/11100/10010/10001','00000/00000/01110/10001/10001/10001/01110','00000/00000/11110/10001/10001/10001/11110/10000/10000','00000/00000/10001/10001/10001/10001/01111','00000/00000/01111/10000/01110/00001/11110']
+$('.logo svg').innerHTML=glyphs.map((g,i)=>g.split('/').map((r,y)=>[...r].map((v,x)=>+v?'<rect x="'+(x+i*6)+'" y="'+y+'" width="1" height="1"/>':'').join('')).join('')).join('')+'<path fill="#c35838" d="M44 2h2V0h2v2h2v2h-2v2h-2V4h-2z"/>'
+
+const games = [...document.querySelectorAll('.game')];
+const drawer = $('#drawer');
+let selected = 0;
+function pick(index){
+  selected = index;
+  games.forEach((game,i)=>game.classList.toggle('on',i===index));
+  $('#hint').textContent = games[index].getAttribute('aria-label');
+}
+games.forEach((game,i)=>{
+  game.onpointerenter = game.onfocus = ()=>pick(i);
+});
+pick(0);
+function openDrawer(section){
+  $('#health').hidden = section!=='health';
+  $('#tools').hidden = section!=='tools';
+  $('#drawerTitle').textContent = section==='health'?'环境检查':'工具箱';
+  if(!drawer.open) drawer.showModal();
+}
+document.addEventListener('keydown',event=>{
+  if(drawer.open || games[selected].disabled || event.altKey || event.ctrlKey || event.metaKey) return;
+  if(event.key==='ArrowLeft' || event.key==='ArrowRight'){
+    event.preventDefault();
+    games[1-selected].focus();
+  }else if(event.key==='Enter' && (document.activeElement===document.body || games.includes(document.activeElement))){
+    event.preventDefault();
+    if(!event.repeat) games[selected].click();
+  }
+});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Small, code-native icons share the panel's rounded 16px line style.
 const iconPaths={
@@ -122,12 +249,32 @@ const iconPaths={
 };
 function icon(name){return `<svg class="launcher-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="${iconPaths[name]||iconPaths.info}"/></svg>`}
 function setToolLabel(button,label){button.innerHTML=`<span class="tool-symbol" aria-hidden="true">${icon(button.dataset.icon)}</span><span>${esc(label)}</span>`}
-document.querySelectorAll('.tools button[data-icon]').forEach(button=>setToolLabel(button,button.textContent));
+document.querySelectorAll('button[data-icon]').forEach(button=>setToolLabel(button,button.textContent));
 const stateIcon={error:'close',warn:'warn',info:'info',ok:'check'};
 const stateMarkIcon={'×':'close','!':'warn','i':'info','✓':'check','…':'wait'};
 document.querySelector('#stateMark').innerHTML=icon('wait');
 const issueUrl='https://github.com/qymd-NOT-official/Takopus/issues/new';let feedbackFailures=0;let feedbackResetTimer=0;const feedbackLines={1:'导出失败？问问上天',2:'还失败？去issue骂作者',4:'干嘛不去？',5:'你是不是想骂连错误处理系统都做不好？',6:'噫吁嚱，惶恐滩头说惶恐，零丁洋里叹零丁。',7:'面包店里卖面包，蛋糕店里卖蛋糕。',8:'你还点',9:'？',10:'我没有日志，你也不去issue，你到底想让我怎样'};
-function setState(kind,title,copy,mark){const status=document.querySelector('#status');status.className='status '+kind;document.querySelector('#stateTitle').textContent=title;document.querySelector('#stateCopy').textContent=copy;document.querySelector('#stateMark').innerHTML=icon(stateMarkIcon[mark]||'info');document.querySelector('#runbar').classList.toggle('busy',kind==='')}
+
+function setState(kind,title,copy,mark){
+  const busy = kind==='';
+  if(busy && drawer.open) drawer.close();
+  $('.lamp').className = 'lamp '+kind;
+  $('#lampTitle').textContent = kind==='ready'?(warningCount ? `可启动 · ${warningCount} 项提醒` : '准备就绪'):title;
+  $('.lamp').classList.toggle('notice',kind==='ready' && warningCount>0);
+  $('#status').className = 'status '+kind;
+  $('#stateTitle').textContent = title;
+  $('#stateCopy').textContent = copy;
+  $('#stateMark').innerHTML = icon(stateMarkIcon[mark]||'info');
+  $('#runbar').classList.toggle('busy',busy);
+  $('#runbar').hidden = kind==='ready' && mark==='✓';
+  $('.hint').hidden = !$('#runbar').hidden;
+  $('#launchProgress').classList.remove('show');
+  games.forEach(game=>game.disabled = busy || !canLaunch);
+  document.querySelectorAll('nav button,.lamp').forEach(button=>button.disabled=busy);
+  if(busy) setProgress(0);
+}
+let canLaunch = false;
+let warningCount = 0;
 function setProgress(ratio){document.querySelector('#barFill').style.width=(Math.max(0,Math.min(1,ratio))*100).toFixed(1)+'%'}
 function renderChecks(items){
  const issues=items.filter(x=>x.state==='error'||x.state==='warn');
@@ -135,26 +282,51 @@ function renderChecks(items){
  document.querySelector('#checksCount').textContent=`${items.length} 项 · ${issues.length?issues.length+' 项提醒':'全部通过'}`;
  return issues;
 }
+
 async function refresh(){
- setState('','正在整理启动环境','稍等一下，狐之助正在确认程序、面板与模拟器。','…');setProgress(0);const start=document.querySelector('#start');start.disabled=true;start.textContent='正在检查…';const startJp=document.querySelector('#startJp');if(startJp)startJp.disabled=true;document.querySelector('#checks').innerHTML='<div class="loading">狐之助正在巡查……</div>';
+ canLaunch=false;
+ setState('','正在整理启动环境','正在确认程序、面板与模拟器。','…');
+ $('#checks').textContent='正在检查…';
+ $('#checksCount').textContent='';
+ try{
  const data=await pywebview.api.check();if(data.update_result){alert(data.update_result.ok?data.update_result.message:(data.update_result.message+(data.update_result.rolled_back?'\n旧版程序已经恢复。':'')))}const cleanup=document.querySelector('#cleanupDataButton');cleanup.style.display=data.data_cleanup?'flex':'none';cleanup.dataset.token=data.data_cleanup?.token||'';cleanup.dataset.source=data.data_cleanup?.source||'';
- const issues=renderChecks(data.items);const warnings=issues.filter(x=>x.state==='warn').length;
- if(data.blocked){setState('blocked','还差一步','先处理上方红色项目，处理完成后再重新检查。','×');start.textContent='暂时无法启动'}
- else{setState('ready','准备就绪',warnings?`${warnings} 项提醒不会阻止打开面板。`:'国服和日服可以同时打开。','✓');start.textContent='国服本丸';start.disabled=false;startJp.disabled=false}
+ warningCount=renderChecks(data.items).filter(x=>x.state==='warn').length;
+
+ canLaunch=!data.blocked;
+ if(data.blocked){
+   setState('blocked','还差一步','请打开右上角的环境检查，处理红色项目后重新检查。','×');
+   openDrawer('health');
+ }else{
+   setState('ready','准备就绪','国服和日服可以同时打开。','✓');
+ }
+ }catch(error){
+   setState('blocked','检查失败',String(error),'×');
+ }
 }
 function setLaunchStep(index){const steps=[...document.querySelectorAll('#launchProgress span')];document.querySelector('#launchProgress').classList.add('show');steps.forEach((step,i)=>step.className=i<index?'done':i===index?'active':'')}
 async function startApp(mode){
- const jp=mode==='jp', b=document.querySelector(jp?'#startJp':'#start');
- b.disabled=true;b.textContent='正在启动…';setState('','正在打开本丸','','…');setLaunchStep(0);
+ if(!canLaunch || games[selected].disabled) return;
+ setState('','正在打开本丸','','…');setLaunchStep(0);
  const timer=setTimeout(()=>setLaunchStep(1),500);
+ const opening=setTimeout(()=>setLaunchStep(2),2000);
  try{
   const result=await pywebview.api.start(mode);
   if(!result.ok){setState('blocked','启动没有完成',result.message,'×');return}
-  setLaunchStep(2);setState('ready',result.message,'国服和日服可以同时打开。','✓');
+  setState('ready',result.message,'国服和日服可以同时打开。','✓');
  }catch(error){setState('blocked','启动没有完成',String(error),'×')}
- finally{clearTimeout(timer);b.disabled=false;b.textContent=jp?'日服本丸':'国服本丸'}
+ finally{clearTimeout(timer);clearTimeout(opening)}
 }
-async function repair(){setState('','正在修复环境','狐之助正在补齐可以自动恢复的项目。','…');const r=await pywebview.api.repair();alert(r.message);await refresh()}
+async function runTool(action,button){
+  try{await action()}
+  catch(error){
+    if(button){
+      button.disabled=false;
+      setToolLabel(button,'迁移数据');
+    }
+    setState('blocked','操作未完成',String(error),'×');
+  }
+}
+async function repair(){setState('','正在修复环境','麻麻露正在补齐可以自动恢复的项目。','…');const r=await pywebview.api.repair();alert(r.message);await refresh()}
 async function update(full=false){
  setState('','正在检查更新','正在向 Takopus 的 GitHub 发布页确认最新版。','…');const r=await pywebview.api.check_update(full);
  if(r.update_available&&r.download_ready){
@@ -181,9 +353,14 @@ async function exportFeedback(button){if(button.disabled)return;button.disabled=
 async function openIssue(){await pywebview.api.open_url(issueUrl)}
 async function openData(){await pywebview.api.open_data()}
 async function chooseEmulator(button){button.disabled=true;const r=await pywebview.api.choose_emulator();if(r.message)alert(r.message);button.disabled=false;if(r.ok)await refresh()}
-async function migrateData(button){button.disabled=true;let chosen;try{chosen=await pywebview.api.choose_data_location()}catch(_){chosen={ok:false,message:'没能打开目录选择器'}}if(!chosen.ok){button.disabled=false;if(chosen.message)alert(chosen.message);return}if(!confirm(`Takopus 会先完整复制并校验用户数据，再让下次启动改用：\n\n${chosen.target}\n\n原目录暂时保留，确认新目录可用后可在启动器清理。现在开始吗？`)){button.disabled=false;return}setToolLabel(button,'正在迁移…');setState('','正在迁移数据','狐之助正在搬运家当，搬完会点一遍数。','…');const r=await pywebview.api.migrate_data(chosen.selected);alert(r.message);button.disabled=false;setToolLabel(button,'迁移数据');await refresh();if(r.ok){alert('请关闭并重新打开 Takopus。新目录通过启动检查后，会出现“清理旧副本”按钮。')}}
+async function migrateData(button){button.disabled=true;let chosen;try{chosen=await pywebview.api.choose_data_location()}catch(_){chosen={ok:false,message:'没能打开目录选择器'}}if(!chosen.ok){button.disabled=false;if(chosen.message)alert(chosen.message);return}if(!confirm(`Takopus 会先完整复制并校验用户数据，再让下次启动改用：\n\n${chosen.target}\n\n原目录暂时保留，确认新目录可用后可在启动器清理。现在开始吗？`)){button.disabled=false;return}setToolLabel(button,'正在迁移…');setState('','正在迁移数据','麻麻露正在搬运家当，搬完会点一遍数。','…');const r=await pywebview.api.migrate_data(chosen.selected);alert(r.message);button.disabled=false;setToolLabel(button,'迁移数据');await refresh();if(r.ok){alert('请关闭并重新打开 Takopus。新目录通过启动检查后，会出现“清理旧副本”按钮。')}}
 async function cleanupOldData(button){const source=button.dataset.source;if(!confirm(`新目录已经通过校验。确定永久删除旧数据副本吗？\n\n${source}\n\n此操作无法撤销。`))return;button.disabled=true;const r=await pywebview.api.cleanup_old_data(button.dataset.token);alert(r.message);if(r.ok){button.style.display='none'}else{button.disabled=false}}
-window.addEventListener('pywebviewready',refresh);
+window.addEventListener('pywebviewready',()=>{
+  refresh();
+  // Load the panel font separately to stay below WebView2's inline HTML limit.
+  pywebview.api.launcher_font().then(uri=>new FontFace('pix','url('+uri+')').load())
+    .then(font=>document.fonts.add(font)).catch(()=>{});
+});
 </script></body></html>
 """
 
@@ -210,6 +387,10 @@ class Api:
         self._panel_ports = {}
         self._panel_lock = threading.Lock()
         self._prefer_full_update = False
+
+    def launcher_font(self):
+        return _asset_data_uri("fusion-pixel-12px-proportional-zh_hans.ttf.woff2",
+                               "panel/static/fonts", "font/woff2")
 
     def check(self):
         ensure_runtime_data()
@@ -568,11 +749,9 @@ class Api:
 def _launcher_html() -> str:
     return (HTML
             .replace("__VERSION__", CURRENT_VERSION)
-            .replace("__ICON_URI__", _asset_data_uri("maamaru-launcher-header.png"))
-            .replace("__GARDEN_URI__", _asset_data_uri("honmaru_garden_after_rain.png"))
-            .replace("__GARDEN_FOX_URI__", _asset_data_uri("fox_idle.png"))
-            .replace("__FOX1_URI__", _asset_data_uri("fox_run_1_alpha.png"))
-            .replace("__FOX2_URI__", _asset_data_uri("fox_run_2_alpha.png")))
+            .replace("__PET_URI__", _asset_data_uri("onigiri.svg", "panel/frontend/src/assets", "image/svg+xml"))
+            .replace("__CN_URI__", _asset_data_uri("cartridge-cn.webp", mime="image/webp"))
+            .replace("__JP_URI__", _asset_data_uri("cartridge-jp.webp", mime="image/webp")))
 
 
 def main():
@@ -585,11 +764,11 @@ def _launcher_icon_path() -> Path:
     return _project_root() / "launcher" / "assets" / "maamaru-launcher.ico"
 
 
-def _asset_data_uri(name: str, directory: str = "launcher/assets") -> str:
+def _asset_data_uri(name: str, directory: str = "launcher/assets", mime: str = "image/png") -> str:
     # WebView2 NavigateToString 对 HTML 总大小有限制（约 2MB），
     # 内联大图会直接导致窗口初始化失败；大图须先缩到启动器专用小图。
     path = _project_root() / directory / name
-    return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
 
 def _project_root() -> Path:

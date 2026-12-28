@@ -41,7 +41,12 @@ class LauncherMaintenanceTests(unittest.TestCase):
         self.assertEqual((kwargs["width"], kwargs["height"]), (1080, 720))
         self.assertEqual(kwargs["min_size"], (860, 660))
         self.assertIn(f"v{app.CURRENT_VERSION}", kwargs["html"])
-        self.assertIn("data:image/png;base64,", kwargs["html"])
+        html = kwargs["html"]
+        self.assertEqual(html.count("data:image/webp;base64,"), 2)
+        self.assertEqual(html.count("data:image/svg+xml;base64,"), 2)
+        self.assertIn("startApp('automation')", html)
+        self.assertIn("startApp('jp')", html)
+        self.assertTrue(app.Api().launcher_font().startswith("data:font/woff2;base64,"))
         self.assertEqual(
             Path(start.call_args.kwargs["icon"]).name,
             "maamaru-launcher.ico",
