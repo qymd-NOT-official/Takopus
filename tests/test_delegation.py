@@ -244,6 +244,8 @@ def test_manual_dispatch_exclusion_survives_replanning(data):
     _, preview = delegation.build(choices)
     assert [g["title"] for g in preview["review"]] == ["远征", "日课", "活动", "收尾"]
     assert preview["review"][0]["lines"] == ["收取归来奖励"]
+    assert [row["reason"] for row in preview["dispatchBoard"]] == [
+        "留给演练", "留给异去", "本次指定不派", "独立排班负责"]
     assert any("部队2、3、4" in line for line in preview["details"]["daily"])
     plan = delegation.verified(dict(choices=choices, signature=preview["signature"], limits=preview["limits"]))
     assert not plan["nodes"][2]["params"]["enabled_4"]
@@ -297,6 +299,10 @@ def test_koban_dispatch_is_opt_in_and_only_uses_spare_teams(koban_plan):
     assert delegation.verified(dict(choices=opts, limits=preview["limits"], signature=preview["signature"])) == preset
     params = next(n["params"] for n in preset["nodes"] if n["type"] == "expedition")
     assert params["map_2"] == "D4" and params["map_4"] == "B1"
+    board = preview["dispatchBoard"]
+    assert board[0]["destination"].startswith("D4 ") and not board[0]["preset"]
+    assert board[1]["reason"] == "留给秘宝之里"
+    assert board[2]["destination"].startswith("B1 ") and not board[2]["sakura"]
     assert not params.get("enabled_3") and not params.get("preset_2") and not params["sakura_before_dispatch"]
     assert "D4" in str(preview["review"]) and "B1" in str(preview["review"])
     assert koban_plan == original

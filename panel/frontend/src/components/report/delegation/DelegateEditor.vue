@@ -37,13 +37,13 @@ const dailyActivity = computed(() => focus.value === 'event' && !selected.value 
       只用二至五队里待命的现成队，避开远征排班，不换人、不套预设。没有合适的队就跳过。
       <template v-if="choices.autoPractice === 'matchup'">三盾极太迎战极短用横队阵，极短抢先用逆行阵，其他情况沿用日课阵形。</template>
     </p>
+    <ExpeditionOptions v-if="focus === 'expedition'" />
     <EventOptions v-if="focus === 'event' || focus === 'expedition' || (focus === 'daily' && plan?.osaka)" />
     <p v-if="dailyActivity && !flowerOrder">日课已包含活动。{{ plan?.details.event[0] }}</p>
     <FlowerParty v-if="!flowerOrder && (dailyActivity || (selected && (focus === 'event' || (focus === 'daily' && plan?.dailyEvent)))) && (plan?.canFlowerLineup || choices.flowerLineup)" />
     <TrainingOptions v-if="focus === 'training'" />
-    <ExpeditionOptions v-if="focus === 'expedition'" />
     <small v-if="selected && focus === 'daily' && plan?.choreNotes?.length" class="chore-hint">记录不全时，锻刀、刀解和合成先看游戏日常任务，仍无法确认就跳过。出阵圈数不明时只用现有免费票，可能超过今日目标。</small>
-    <ol v-if="selected && !flowerOrder && focus !== 'training' && plan && actions.length">
+    <ol v-if="selected && !flowerOrder && focus !== 'training' && !(focus === 'expedition' && plan?.dispatchBoard) && plan && actions.length">
       <li v-for="(line, index) in actions" :key="index">
         {{ line }}
         <small v-if="focus === 'daily' && plan.choreNotes?.[index]">{{ plan.choreNotes[index] }}</small>

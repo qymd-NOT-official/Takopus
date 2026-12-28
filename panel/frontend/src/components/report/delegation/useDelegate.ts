@@ -69,7 +69,13 @@ function createDelegate() {
   const selected = computed(() => choices.goals.includes(focus.value))
   const held = computed(() => host.control.value !== 'auto' || host.running.value)
   const date = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
+  const departures = computed(() => plan.value?.dispatchBoard?.filter(row => row.destination))
   const expeditionHint = computed(() => {
+    if (choices.goals.includes('expedition') && departures.value) {
+      if (!departures.value.length) return '只收归来奖励'
+      const again = choices.kobanDispatch && choices.kobanRepeats
+      return '收取后派 ' + departures.value.length + ' 队' + (again ? ' · 最多再派 ' + again + ' 趟' : ' · 只派首趟')
+    }
     if (plan.value?.details.expedition?.length === 1) return '只收归来奖励'
     if (!choices.kobanDispatch) return '收取奖励 · 按常用安排派遣'
     return choices.kobanRepeats ? '小判远征 · 每队最多续派 ' + choices.kobanRepeats + ' 趟' : '收取奖励 · 按秘宝缺口派首趟'
@@ -97,6 +103,7 @@ function createDelegate() {
           plan.value.flower = updated.flower
           if (choices.kobanDispatch) {
             plan.value.dispatchChoices = updated.dispatchChoices
+            plan.value.dispatchBoard = updated.dispatchBoard
             plan.value.details.expedition = updated.details.expedition
           }
           staleBudget.value = false
@@ -185,6 +192,6 @@ function createDelegate() {
       notice.value = err instanceof Error ? err.message : '未确认委托状态，请刷新'
     } finally { busy.value = false; reviewing.value = false }
   }
-  return { host, choices, focus, editing, plan, flower, routes, reviewing, busy, advice, actions, reviewAdvice,
+  return { host, choices, focus, editing, plan, flower, routes, reviewing, busy, advice, actions, reviewAdvice, departures,
     loading, notice, selected, held, date, hints, budget, staleBudget, refresh, review, start, recordNumbers }
 }

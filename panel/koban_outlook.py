@@ -225,6 +225,7 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
     lines = []
     income = 0
     departures = {}
+    reasons = {}
     if gap and activity_team:
         schedule = scheduler.load_config()
         auto = schedule.get("automation", {})
@@ -242,15 +243,24 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
             used.add(team)
             squad = members(state, team)
             mood = expedition_planner.sakura_readiness(squad)
-            if not mood or any(m["injury"] == "重伤" or m["fatigue"] < 20 for m in squad):
+            if not mood:
+                reasons[team] = "无法确认在家且可派遣"
+                continue
+            if any(m["injury"] == "重伤" for m in squad):
+                reasons[team] = "上次同步有重伤队员"
+                continue
+            if any(m["fatigue"] < 20 for m in squad):
+                reasons[team] = "上次同步有队员气力低于 20"
                 continue
             if any(code not in maps or not expedition_planner.check_map_eligibility(
                     code, maps[code], squad)["eligible"] for code in lane):
+                reasons[team] = "未满足整条路线的条件"
                 continue
             value = sum(maps[code]["小判"] for code in lane)
             daily += value
             minutes = sum(maps[code]["duration_min"] for code in lane)
             lanes[team] = lane
+            reasons[team] = "本次试算无需派这队"
             readiness[team] = mood
             condition = mood["band"]
             if mood["average"] < 100:
@@ -299,7 +309,8 @@ def compare(inventory, cost, days, reserve, activity_team, preset, busy, hours, 
             fallback = "票费可能不够，开箱前请核对实际缺口和库存。"
     elif income < gap:
         lines.append("票费预计够付，可以暂时低于保留目标，箱子先留着。")
-    return dict(cash=cash, routes=lines, warning=warning, fallback=fallback, departures=departures)
+    return dict(cash=cash, routes=lines, warning=warning, fallback=fallback, departures=departures,
+                gap=gap, reasons={k: v for k, v in reasons.items() if k not in departures})
 
 
 def forecast(store, flower, goal, busy, now, events=(), *, explain=True):

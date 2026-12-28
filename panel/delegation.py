@@ -11,6 +11,37 @@ CHORES = {"signin", "free_gift", "practice", "naihanka", "forge", "dismantle", "
 FINISH = {"inbox_supplies", "inbox_scan", "snapshot", "ledger_sync"}
 
 
+def _dispatch_board(routes, managed, reservations, skip, koban, budget, outlook):
+    by_team = {route["team_no"]: route for route in routes}
+    rows = []
+    for team in range(2, 6):
+        if team in by_team:
+            route = by_team[team]
+            code = route["map_code"]
+            rows.append(dict(team=team, destination=f"{code} {route['map_name']}",
+                             minutes=(scheduler.find_map(code) or {}).get("duration_min"),
+                             preset=bool(route.get("formation_id")), sakura=route["sakura_before_dispatch"]))
+            continue
+        if team in managed:
+            reason = "独立排班负责"
+        elif team in skip:
+            reason = "本次指定不派"
+        elif team in reservations:
+            reason = "留给" + "、".join(reservations[team])
+        elif not koban:
+            reason = "常用安排未启用"
+        elif budget and team == budget["team"]:
+            reason = "留给秘宝之里"
+        elif not outlook:
+            reason = "预算待确认"
+        elif outlook.get("gap") == 0:
+            reason = "现钱够用"
+        else:
+            reason = outlook.get("reasons", {}).get(team, "未分配小判路线")
+        rows.append(dict(team=team, reason=reason))
+    return rows
+
+
 def _event_sources():
     from touken.advisor import load_event_cards
     from touken.runtime_paths import STATUS_DIR
@@ -66,6 +97,7 @@ def build(options, *, approved=None, completed_expedition=None):
     details = {key: [] for key in GOALS}
     warnings = []
     dispatch_choices = []
+    dispatch_board = []
     training_maps = []
     route_advice = None
     guard_menu = {} if approved is None else None
@@ -390,6 +422,8 @@ def build(options, *, approved=None, completed_expedition=None):
         for team in set(reservations) | managed | set(skip):
             values[f"enabled_{team}"] = False
         routes = expedition_routes(values, scheduler.find_map, set())
+        dispatch_board = _dispatch_board(routes, managed, reservations, skip, koban, goal_budget,
+                                         (flower or {}).get("outlook"))
         details["expedition"].append("收取归来奖励")
         if koban:
             if routes and repeats:
@@ -471,7 +505,8 @@ def build(options, *, approved=None, completed_expedition=None):
                         review=[dict(title=k, lines=v) for k, v in review if v],
                         guardMenu=guard_menu or None, routeAdvice=route_advice,
                         trainingIssue=training_issue,
-                        dispatchChoices=dispatch_choices, trainingMaps=training_maps, floorAdvice=floor_advice,
+                        dispatchChoices=dispatch_choices, dispatchBoard=dispatch_board,
+                        trainingMaps=training_maps, floorAdvice=floor_advice,
                         releaseOption=release.get("option"),
                         dailyYosari=daily_yosari, dailyEvent=daily_event,
                         yosariAutoAvailable=yosari_auto,

@@ -76,7 +76,7 @@ export const api = {
       sample?: { average: number; runs: number; prior: boolean } | null
       upcoming: boolean; period: string; cost?: number | null; target: number; current: number | null; reward: string
       steps: number[]; dailyRuns: number; lines: string[]; price: number; source: string
-      outlook?: { cash: string[]; routes: string[]; warning: string; fallback?: string } | null
+      outlook?: { cash: string[]; routes: string[]; warning: string; fallback?: string; gap?: number } | null
     } | null
     trainingMaps: number[]
     trainingIssue?: string | null
@@ -90,6 +90,7 @@ export const api = {
     floorAdvice?: { floor: number | null; reason: string } | null
     advice: Partial<Record<string, string[]>>
     dispatchChoices: Array<{ team: number; reason: string }>
+    dispatchBoard?: Array<{ team: number; destination?: string; reason?: string; minutes?: number | null; preset?: boolean; sakura?: boolean }>
     review: Array<{ title: string; lines: string[] }>
     choreNotes: string[]
     limits: Record<string, unknown>

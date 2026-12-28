@@ -6,7 +6,7 @@ import DeskIcon from './DeskIcon.vue'
 import { useDelegate, type Goal } from './useDelegate'
 
 const emit = defineEmits<{ edit: [goal: Goal, showBudget?: boolean] }>()
-const { choices, plan, flower, notice, loading } = useDelegate()
+const { choices, plan, flower, notice, loading, departures, hints } = useDelegate()
 const sections: Record<string, Goal> = { '日课': 'daily', '活动': 'event', '练级': 'training', '远征': 'expedition' }
 const groups = computed(() => (plan.value?.review ?? []).map(group => {
   const goal = sections[group.title]
@@ -54,7 +54,12 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
         <li v-for="group in groups" :key="group.title">
           <b><DeskIcon v-if="group.goal" :icon="group.goal" />{{ group.title }}</b>
           <div>
-            {{ group.headline }}
+            <template v-if="group.goal === 'expedition' && departures">
+              {{ hints.expedition }}
+              <small v-for="row in departures" :key="row.team">部队{{ row.team }} · {{ row.destination }}{{ row.preset ? ' · 使用预设编队' : '' }}{{ row.sakura ? ' · 出发前刷花' : '' }}</small>
+              <small v-if="choices.kobanDispatch && departures.length">{{ choices.kobanRepeats ? '够钱就停，末趟也收。' : '按缺口派遣，归来自己收。' }}</small>
+            </template>
+            <template v-else>{{ group.headline }}</template>
             <details v-if="group.notes.length" class="notes">
               <summary>{{ group.goal === 'daily' ? '看日课详情' : '看练级安排' }}</summary>
               <small v-for="line in group.notes" :key="line">{{ line }}</small>
