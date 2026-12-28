@@ -32,6 +32,14 @@ const { focus, choices, selected, plan, busy, advice, actions, editing } = useDe
       <template v-if="choices.autoPractice === 'matchup'">三盾极太迎战极短用横队阵，极短抢先用逆行阵，其他情况沿用日课阵形。</template>
     </p>
     <EventOptions v-if="focus === 'event' || focus === 'expedition' || (focus === 'daily' && plan?.osaka)" />
+    <div v-if="selected && (focus === 'event' || (focus === 'daily' && plan?.dailyEvent)) && (plan?.canFlowerLineup || choices.flowerLineup)" class="flower-team">
+      <label><input type="checkbox" v-model="choices.flowerLineup" :disabled="busy" /> 花札超难 · 本次临时编队</label>
+      <template v-if="choices.flowerLineup && plan?.flowerPartyNote">
+        <div class="slots"><span v-for="(name, i) in plan.flowerPartyOrder" :key="i"><b>{{ i + 1 }}</b> {{ name }}</span></div>
+        <small>{{ plan.flowerPartyNote }}</small>
+      </template>
+      <small v-else>用本队和队外空闲成员搭配，库存只补空位，整批打完还原站位。不开启就沿用玩法设置。</small>
+    </div>
     <TrainingOptions v-if="focus === 'training'" />
     <ExpeditionOptions v-if="focus === 'expedition'" />
     <small v-if="selected && focus === 'daily' && plan?.choreNotes?.length" class="chore-hint">记录不全时，锻刀、刀解和合成先看游戏日常任务，仍无法确认就跳过。出阵圈数不明时只用现有免费票，可能超过今日目标。</small>
@@ -51,7 +59,7 @@ const { focus, choices, selected, plan, busy, advice, actions, editing } = useDe
       <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
     </details>
     <div v-if="selected && plan?.details.event.length && focus === 'daily'">{{ plan.details.event[0] }}</div>
-    <p v-if="!choices.flowerTickets && !plan?.osaka && (focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。活动按玩法设置出阵，不执行日课里的自动编队。</p>
+    <p v-if="!choices.flowerTickets && !plan?.osaka && (focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。<template v-if="!choices.flowerLineup">活动按玩法设置出阵，不执行日课里的自动编队。</template></p>
     <button class="back" @click="editing = false">回到总览</button>
   </section>
 </template>
@@ -66,6 +74,15 @@ const { focus, choices, selected, plan, busy, advice, actions, editing } = useDe
 .main-plan li::before { content:counter(step,decimal-leading-zero); margin-right:12px; color:#78927c; font:13px monospace }
 .main-plan li small { margin-left:28px }
 .main-plan .chore-hint { margin:8px 0; color:#825126 }
+.flower-team { container-type:inline-size; margin:12px 0; padding:10px 13px; background:var(--chrome); border:1px solid #b7cbb7; border-radius:8px; line-height:1.7 }
+.flower-team label { font-weight:650; cursor:pointer }
+.flower-team input[type=checkbox] { width:16px; height:16px; vertical-align:middle; margin:0 5px 2px 0; box-shadow:none; accent-color:var(--accent) }
+.flower-team small { display:block; margin-top:4px; overflow-wrap:anywhere }
+.slots { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin:8px 0; font-size:14px }
+@container (max-width:510px) { .slots { grid-template-columns:repeat(2,minmax(0,1fr)); font-size:13px } }
+@container (max-width:286px) { .slots { grid-template-columns:1fr } }
+.slots span { background:#fffdf8; padding:4px 8px; border-radius:4px }
+.slots b { color:var(--accent); margin-right:4px }
 .gear { font-size:14px; line-height:1.6; overflow-wrap:anywhere }
 .gear summary { cursor:pointer; font-weight:700; padding:8px 0 }
 .gear div { padding:6px 0; border-top:1px solid #dee6d9 }

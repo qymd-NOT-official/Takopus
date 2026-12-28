@@ -922,6 +922,10 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
                 report.append((defn["label"], adjustment))
                 _flush_report(report, finished=False)
                 continue
+            if node["type"] == "hanafuda" and delegation_limits.get("flowerParty"):
+                from functools import partial
+                from .flower_party import run
+                defn = {**defn, "run": partial(run, expected=delegation_limits["flowerParty"], dispatch=defn["run"])}
         agent._workflow_takeover_requested = False
         agent._expedition_takeover_remaining = None
         if node["type"] == "raid" or node["type"] == "daily_sortie":
@@ -995,7 +999,7 @@ def run_workflow(config_path, nodes, make_agent, after="none", daily_mode=False,
                     recoverable = (getattr(agent, "current_location", None) == "本丸"
                                    and getattr(agent, "_preserve_game_scene", False) is not True)
             cleanup_failed = False
-            if recoverable and node["type"] in ("auto_activity", "yosari"):
+            if recoverable and node["type"] in ("auto_activity", "yosari", "hanafuda"):
                 from .activity_automation import recover_current
                 recoverable = yield from recover_current(agent)
                 cleanup_failed = not recoverable

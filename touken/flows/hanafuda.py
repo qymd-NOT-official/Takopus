@@ -124,7 +124,8 @@ class HanafudaMixin:
         if rotate_captain_margin is None:
             rotate_captain_margin = int(cfg.get("rotate_captain_margin", 10))
         repair_threshold = str(cfg.get("repair_threshold", "heavy"))
-        auto_equip = bool(cfg.get("auto_equip", False))
+        # 临时队已按库存逐格补装，不使用会覆盖记录一的自动换装。
+        auto_equip = bool(cfg.get("auto_equip", False)) and not callable(getattr(self, "_flower_party_swap", None))
 
         card = cfg.get("difficulty_cards", {}).get(str(difficulty))
         if not card:

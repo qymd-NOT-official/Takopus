@@ -9,6 +9,7 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
   const goal = sections[group.title]
   const lines = group.lines
   const headline = goal === 'daily' ? lines.map(line => line.split(' · ')[0]).join('、')
+    : goal === 'event' && plan.value?.flowerPartyOrder ? lines[0] + ' · 临时编队，整批结束还原'
     : goal === 'training' ? lines[0] : lines.join('、')
   return { title: group.title, goal, headline }
 }))

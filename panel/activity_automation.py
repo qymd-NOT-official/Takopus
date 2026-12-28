@@ -185,12 +185,12 @@ def _plan(body, team, event, archive, restore):
             "changes": changes, "original": original}, None
 
 
-def lineup_plan(team, before, after, swords, archive, mode, reason, *, rebuild=False):
+def lineup_plan(team, before, after, swords, archive, mode, reason, *, rebuild=False, full_order=False):
     """只对需要临时交换的槽位建立可归还的快照。"""
     entries = {str(e.get("serial_id")): e for e in archive.get("entries", [])}
     original, changes = {}, {}
     for slot, serial in after.items():
-        if not rebuild and serial == before[slot]:
+        if not rebuild and not full_order and serial == before[slot]:
             continue
         for target, sid in ((changes, serial), (original, before[slot])):
             if rebuild and target is changes and sid is None:
@@ -204,7 +204,7 @@ def lineup_plan(team, before, after, swords, archive, mode, reason, *, rebuild=F
                     or str(row.get("status")) != "0"):
                 return None
             target[slot] = _slot_entry({**entry, "level": _number(row.get("level"))})
-    return dict(team=team, before=before, after=after, changes=changes, original=original,
+    return dict(team=team, before=before, after=after, changes=changes, original=original, full_order=full_order,
                 mode=mode, restore=True, rebuild=rebuild, decision_id=uuid4().hex, reason=reason)
 
 
@@ -249,6 +249,26 @@ def _verify(agent, team, expected):
     return slots == expected
 
 
+def _known_order(plan, current):
+    if current in (plan["before"], plan["after"]):
+        return True
+    if plan.get("assembled"):
+        return False
+    # 换人中断时只承认预设执行器实际会经过的中间站位。
+    from touken.formation_plan import plan_moves
+    team = plan["team"]
+    origin, target = plan["before"], plan["after"]
+    if plan.get("returning"):
+        origin, target = target, origin
+    state = {(team, int(k)): v for k, v in origin.items()}
+    desired = {int(k): v for k, v in target.items()}
+    for move in plan_moves(state, team, desired, {team}, direct_swap=True):
+        state = move.after(state)
+        if all(state[team, int(k)] == v for k, v in current.items()):
+            return True
+    return False
+
+
 def _restore(agent, plan):
     team = plan["team"]
     body = yield from fresh_body_stream(agent, team)
@@ -262,9 +282,11 @@ def _restore(agent, plan):
     quick = plan.get("quick") or {}
     midway = not plan.get("assembled") and current == quick.get("via")
     needed = {plan["before"][key] for key in plan["original"] if current[key] != plan["before"][key]}
+    full = plan.get("full_order")
     if (not _at_home(body, team) or needed & _other_members(parties, team)
+            or (full and not _known_order(plan, current))
             or (rebuild and plan.get("assembled") and current not in (plan["before"], plan["after"]))
-            or (not midway and any(not (rebuild and value is None)
+            or (not full and not midway and any(not (rebuild and value is None)
                                    and value not in (plan["before"][key], plan["after"][key])
                                    for key, value in current.items()))):
         _save_pending({**plan, "status": "taken_over"})
@@ -289,8 +311,15 @@ def _restore(agent, plan):
             current = dict.fromkeys(current)
     slots = {key: sword for key, sword in plan["original"].items()
              if current[key] != plan["before"][key]}
+    if full and slots:
+        plan["after"] = current
+        plan.pop("assembled", None)
+        # 归还也可能中断。记住这一次实际的起点和终点。
+        plan["returning"] = True
+        _save_pending(plan)
+        slots = plan["original"]
     if slots and not (yield from custom_formations.apply_formation_preset_stream(
-            agent, _record(team, "还原活动部队", slots), preserve_unselected=True)):
+            agent, _record(team, "还原活动部队", slots), preserve_unselected=not full)):
         return False
     if slots and not _verify(agent, team, plan["before"]):
         return False
@@ -440,23 +469,43 @@ def execute_lineup(agent, plan, dispatch, script, settings, config_path, *, reco
                 changes = {k: row for k, row in changes.items() if via[k] != plan["after"][k]}
         if not loaded and plan.get("rebuild") and not (yield from _clear_training_team(agent, team, plan["before"])):
             raise FlowAborted("未确认双人带练清队结果，暂不换入")
-        if changes and not (yield from custom_formations.apply_formation_preset_stream(
-                agent, _record(team, plan["mode"] + "临时编队" if script in ("yosari", "sortie") else "自动活动编队", changes), preserve_unselected=True)):
+        full = plan.get("full_order")
+        if changes and (not full or plan["before"] != plan["after"]) and not (yield from custom_formations.apply_formation_preset_stream(
+                agent, _record(team, plan["mode"] + "临时编队" if script in ("yosari", "sortie") else "自动活动编队", changes), preserve_unselected=not full)):
             raise FlowAborted("推荐编队没换齐，本次未出阵")
         if not _verify(agent, team, plan["after"]):
             raise FlowAborted("没有确认活动编队，本次未出阵")
-        if pending and plan.get("rebuild"):
+        if pending and (plan.get("rebuild") or full):
             pending["assembled"] = True
             _save_pending(pending)
         _decision(agent, plan, "verified", "活动部队已核对")
-        result = yield from dispatch(script, agent, settings, config_path)
+        if full:
+            def rotated(number, source, observed):
+                expected = pending["after"].copy()
+                key = str(source)
+                expected["1"], expected[key] = expected[key], expected["1"]
+                if number != team or expected != {str(k): str(v["serial_id"]) for k, v in observed.items()}:
+                    raise FlowAborted("轮换后的队伍与临时编队不符")
+                pending["after"] = expected
+                _save_pending(pending)
+            agent._flower_party_swap = rotated
+        try:
+            result = yield from dispatch(script, agent, settings, config_path)
+        finally:
+            if full:
+                agent._flower_party_swap = None
     except Exception:
         _decision(agent, plan, "interrupted", "编队或活动中断")
         if pending:
             yield f"{_PREFIX} 原编队已保留，安全回到本丸后再核对归还"
         raise
+    if full:
+        from touken.player_control import held
+        if held():
+            yield f"{_PREFIX} 已交还操作，继续委托时再核对临时编队"
+            return result
     if pending and (getattr(agent, "_preserve_game_scene", False) is True
-                    or (script != "yosari" and getattr(agent, "_workflow_takeover_requested", False) is True)):
+                    or (not full and script != "yosari" and getattr(agent, "_workflow_takeover_requested", False) is True)):
         raise FlowAborted("暂留现场，原编队待归还")
     if pending and not (yield from _return_and_restore(agent, pending)):
         raise FlowAborted("活动结束后未确认原编队已还原")

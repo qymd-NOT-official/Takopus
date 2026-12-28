@@ -376,6 +376,9 @@ class SakuraMixin:
                 time.sleep(1.0)
                 updated = self._rotate_team_fatigue(team_no)
                 if updated is not None and updated[1]["serial_id"] == expected_serial:
+                    callback = getattr(self, "_flower_party_swap", None)
+                    if callable(callback):
+                        callback(team_no, low_slot, updated)
                     yield f"[换队长] ✓ 游戏数据已确认 {name} 上任队长（编号核对一致）"
                     return
             yield "[换队长] ⚠️ 拖动后队长编号未确认，停止后续出阵；不重复拖动，请查看当前队伍"

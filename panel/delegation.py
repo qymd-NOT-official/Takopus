@@ -141,6 +141,11 @@ def build(options, *, approved=None, completed_expedition=None):
     card = advisor.load_event_cards(STATUS_DIR).get("秘宝之里") or {}
     flower = None
     harvest = bool(event and event[0] == "hanafuda" and card.get("reward_steps"))
+    use_party = options.get("flowerLineup", False)
+    if type(use_party) is not bool or (use_party and not (harvest and count)):
+        raise ValueError("临时编队只用于本次秘宝之里委托，请重新预览")
+    party = party_note = party_order = None
+    can_party = False
     rotation = options.get("flowerRotation")
     if rotation is not None and (type(rotation) is not int or rotation not in (0, 5, 10, 20)
                                  or not harvest or "event" not in goals):
@@ -191,6 +196,19 @@ def build(options, *, approved=None, completed_expedition=None):
         params = scheduled_gameplay.merged_params(kind, saved.get(kind, {}))
         params.update(runs=count, auto_refill=False, use_koban_refill=False, auto_buy_ticket=False)
         if harvest:
+            number_team, preset_team, error = _resolve_team(params, 3)
+            can_party = not error and not preset_team and _i(params, "difficulty", 4) == 4
+            if use_party:
+                if not can_party:
+                    raise ValueError("临时编队需要选超难和一个部队编号，不能同时套用已保存的预设")
+                if approved is None:
+                    from .flower_party import preview
+                    party, party_order, party_note = preview(number_team)
+                else:
+                    party = approved.get("flowerParty")
+                    if not isinstance(party, dict) or party.get("team") != number_team:
+                        raise ValueError("临时编队已变化，请重新预览")
+                params["team_no"] = number_team
             saved_rotation = (_i(params, "rotate_captain_margin", 10)
                               if _bool(params.get("rotate_captain")) else 0)
             if rotation is not None:
@@ -420,6 +438,10 @@ def build(options, *, approved=None, completed_expedition=None):
                       target=target if total else (6 if daily_event and can_total else None))
         if harvest and count and goal["tickets"]:
             limits["flowerBudget"] = goal["budget"]
+        if party:
+            limits["flowerParty"] = party
+    if bool(limits.get("flowerParty")) != bool(party):
+        raise ValueError("临时编队已变化，请重新预览")
     signature = _digest([preset, identities, options, limits])
     # 只把实际编入委托的安排放进确认单，原队诊断和控花建议单独展示。
     daily_end = len(details["daily"]) - len(finish)
@@ -430,7 +452,7 @@ def build(options, *, approved=None, completed_expedition=None):
     review = [
         ("远征", details["expedition"]),
         ("日课", details["daily"][:daily_end]),
-        ("活动", details["event"][:1]),
+        ("活动", details["event"][:1] + (["临时编队 · " + "、".join(party_order), party_note] if party_order else [])),
         ("练级", training_review),
         ("收尾", ["检查任务角标，有奖励再领", *details["daily"][daily_end:]] if goals else []),
     ]
@@ -444,6 +466,7 @@ def build(options, *, approved=None, completed_expedition=None):
                         dailyPractice=any(n["type"] == "practice" for n in chores),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,
                         savedFlowerRotation=saved_rotation,
+                        canFlowerLineup=can_party, flowerPartyNote=party_note, flowerPartyOrder=party_order,
                         flower=flower, harvest=harvest, eventName=event_name, osaka=bool(event and event[0] == "osaka"),
                         ready=not blocked and bool(goals) and ("event" not in goals or bool(event)))
 
