@@ -68,6 +68,7 @@ export const api = {
     canTotal: boolean; todayTarget: number | null
     harvest?: boolean
     savedFlowerRotation?: number | null
+    estimatedEventRuns?: number
     canFlowerLineup?: boolean
     flowerPartyNote?: string | null
     flowerPartyOrder?: string[] | null

@@ -102,6 +102,10 @@ def test_today_merges_once_and_rechecks_before_start(tmp_path, monkeypatch):
     assert (runs["hyakki"], runs["sortie"], runs["yosari"]) == (8, 7, 3)
     assert summary["progress"][-1]["confirmed"] == 4
     assert summary["todayTarget"] == 12
+    assert summary["estimatedEventRuns"] == 8
+    merged = delegation.build(dict(choices, eventMode="extra", eventRuns=1))[1]
+    assert merged["estimatedEventRuns"] == 2
+    assert merged["limits"]["eventRuns"] == 6
     params = dict(choices=choices, signature=summary["signature"])
     assert delegation.verified(params) == plan
     assert delegation.build(dict(choices, eventRuns=2))[1]["progress"][-1]["remainingMax"] == 2

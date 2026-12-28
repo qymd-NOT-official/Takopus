@@ -6,6 +6,7 @@ import TrainingOptions from './TrainingOptions.vue'
 import EventOptions from './EventOptions.vue'
 import ExpeditionOptions from './ExpeditionOptions.vue'
 const { focus, choices, selected, plan, busy, advice, actions, editing } = useDelegate()
+const flowerOrder = computed(() => focus.value === 'event' && plan.value?.harvest && plan.value.flower && !plan.value.flower.upcoming)
 const dailyActivity = computed(() => focus.value === 'event' && !selected.value &&
   choices.goals.includes('daily') && plan.value?.dailyEvent && plan.value?.details.event.length)
 </script>
@@ -37,12 +38,12 @@ const dailyActivity = computed(() => focus.value === 'event' && !selected.value 
       <template v-if="choices.autoPractice === 'matchup'">三盾极太迎战极短用横队阵，极短抢先用逆行阵，其他情况沿用日课阵形。</template>
     </p>
     <EventOptions v-if="focus === 'event' || focus === 'expedition' || (focus === 'daily' && plan?.osaka)" />
-    <p v-if="dailyActivity">日课已包含活动。{{ plan?.details.event[0] }}</p>
-    <FlowerParty v-if="(dailyActivity || (selected && (focus === 'event' || (focus === 'daily' && plan?.dailyEvent)))) && (plan?.canFlowerLineup || choices.flowerLineup)" />
+    <p v-if="dailyActivity && !flowerOrder">日课已包含活动。{{ plan?.details.event[0] }}</p>
+    <FlowerParty v-if="!flowerOrder && (dailyActivity || (selected && (focus === 'event' || (focus === 'daily' && plan?.dailyEvent)))) && (plan?.canFlowerLineup || choices.flowerLineup)" />
     <TrainingOptions v-if="focus === 'training'" />
     <ExpeditionOptions v-if="focus === 'expedition'" />
     <small v-if="selected && focus === 'daily' && plan?.choreNotes?.length" class="chore-hint">记录不全时，锻刀、刀解和合成先看游戏日常任务，仍无法确认就跳过。出阵圈数不明时只用现有免费票，可能超过今日目标。</small>
-    <ol v-if="selected && focus !== 'training' && plan && actions.length">
+    <ol v-if="selected && !flowerOrder && focus !== 'training' && plan && actions.length">
       <li v-for="(line, index) in actions" :key="index">
         {{ line }}
         <small v-if="focus === 'daily' && plan.choreNotes?.[index]">{{ plan.choreNotes[index] }}</small>
@@ -58,7 +59,7 @@ const dailyActivity = computed(() => focus.value === 'event' && !selected.value 
       <div v-for="line in plan.details.equipment" :key="line">{{ line }}</div>
     </details>
     <div v-if="selected && plan?.details.event.length && focus === 'daily'">{{ plan.details.event[0] }}</div>
-    <p v-if="!choices.flowerTickets && !plan?.osaka && (focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。<template v-if="!choices.flowerLineup">活动按玩法设置出阵，不执行日课里的自动编队。</template></p>
+    <p v-if="!flowerOrder && !choices.flowerTickets && !plan?.osaka && (focus === 'daily' || focus === 'event') && plan?.details.event.length" class="note">本次出阵只用现有手形或令牌。<template v-if="!choices.flowerLineup">活动按玩法设置出阵，不执行日课里的自动编队。</template></p>
     <button class="back" @click="editing = false">回到总览</button>
   </section>
 </template>

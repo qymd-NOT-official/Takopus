@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import FlowerEstimate from './FlowerEstimate.vue'
 import FlowerParty from './FlowerParty.vue'
 import DeskIcon from './DeskIcon.vue'
 import { useDelegate, type Goal } from './useDelegate'
@@ -20,13 +21,6 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
     : goal === 'training' ? lines.slice(1) : []
   return { title: group.title, goal, headline, notes, assignments }
 }))
-const forecast = computed(() => {
-  const f = flower.value
-  const runs = plan.value?.limits.eventRuns
-  if (!plan.value?.harvest || !f || f.upcoming || !f.sample || typeof runs !== 'number' || runs < 1
-    || (f.current != null && f.current >= f.target)) return null
-  return { ...f.sample, count: runs, gain: Math.round(f.sample.average * runs) }
-})
 </script>
 
 <template>
@@ -66,7 +60,6 @@ const forecast = computed(() => {
               <small v-for="line in group.notes" :key="line">{{ line }}</small>
             </details>
             <small v-if="group.goal === 'event' && !choices.goals.includes('event')">已包含在日课里。勾选活动可调整圈数。</small>
-            <small v-if="group.goal === 'event' && choices.flowerTickets && flower">补票上限 {{ choices.flowerTickets }} 张 · 最多 {{ (choices.flowerTickets * flower.price).toLocaleString() }} 小判</small>
             <small v-if="group.goal === 'training' && choices.releaseBench">本次允许解除队外刀装</small>
           </div>
           <button v-if="group.goal" :aria-label="'调整' + group.title" @click="emit('edit', group.goal)">调整</button>
@@ -75,10 +68,7 @@ const forecast = computed(() => {
             <span>{{ line.split(' · ').slice(1).join(' · ') }}</span>
           </div>
           <div v-if="group.goal === 'event' && plan.harvest" class="sortie">
-            <div v-if="forecast" class="estimate">
-              <strong>跑满 {{ forecast.count }} 圈约得 {{ forecast.gain.toLocaleString() }} 玉</strong>
-              <small>{{ forecast.prior ? '上期' : '本期' }}同难度 {{ forecast.runs }} 圈 · 场均 {{ Math.round(forecast.average).toLocaleString() }} 玉</small>
-            </div>
+            <FlowerEstimate />
             <FlowerParty v-if="plan.flowerPartyOrder?.length" readonly />
             <small v-else-if="plan.canFlowerLineup">沿用现有阵容。点「调整」可试排临时编队。</small>
           </div>
@@ -121,7 +111,6 @@ li>b { display:flex; gap:6px; align-items:center }
 .assignment { grid-column:2/-1; display:flex; flex-wrap:wrap; gap:2px 10px; padding:6px 9px; background:var(--wash); border-left:3px solid #83a289 }
 .assignment span { flex:1 1 200px }
 .sortie { grid-column:2/-1 }
-.estimate { display:flex; align-items:baseline; gap:2px 12px; flex-wrap:wrap; color:var(--accent) }
 progress { display:block; width:100%; height:9px; margin:6px 0; accent-color:#986d21 }
 li+li { border-top:1px solid var(--rule) }
 li button { font-size:13px; padding:1px 8px; border:1px solid #a5b5a7; background:var(--chrome); box-shadow:inset 1px 1px white,inset -1px -1px #c3cdc0 }

@@ -198,6 +198,7 @@ def build(options, *, approved=None, completed_expedition=None):
             details["event"].append(f"{event_name} · 今天已达标，只检查任务奖励")
     else:
         progress = daily_progress.preview(progress_nodes)
+    estimate = 0
     if event and count:
         kind = event[0]
         params = scheduled_gameplay.merged_params(kind, saved.get(kind, {}))
@@ -477,7 +478,7 @@ def build(options, *, approved=None, completed_expedition=None):
                         dailyKinds=[n["type"] for n in chores] + (["yosari"] if daily_yosari else []),
                         dailyPractice=any(n["type"] == "practice" for n in chores),
                         progress=progress, canTotal=can_total, todayTarget=target, limits=limits,
-                        savedFlowerRotation=saved_rotation,
+                        estimatedEventRuns=estimate, savedFlowerRotation=saved_rotation,
                         canFlowerLineup=can_party, flowerPartyNote=party_note, flowerPartyOrder=party_order,
                         flower=flower, harvest=harvest, eventName=event_name, osaka=bool(event and event[0] == "osaka"),
                         ready=not blocked and bool(goals) and ("event" not in goals or bool(event)))

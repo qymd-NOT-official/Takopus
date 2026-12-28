@@ -1,12 +1,26 @@
 <script setup lang="ts">
+import FlowerOrder from './FlowerOrder.vue'
 import { useDelegate } from './useDelegate'
 
 const { plan, choices, selected, busy, flower, focus, budget, staleBudget } = useDelegate()
 </script>
 
 <template>
-  <div v-if="flower && focus === 'event'" class="suggest flower">
-    <b>秘宝之里 · {{ flower.upcoming ? '即将开放' : '花牌收集' }} · 目标 {{ flower.target.toLocaleString() }} 玉</b>
+  <template v-if="focus === 'event' && selected">
+    <p v-if="!plan?.harvest">{{ plan?.eventName || '没有确认到唯一开放的适配活动。可取消活动勾选，其他安排照常。' }}</p>
+    <label v-if="plan?.canTotal || choices.eventMode === 'today'">活动目标
+      <select v-model="choices.eventMode" class="team" aria-label="活动次数计算方式">
+        <option value="extra">本次再打</option>
+        <option value="today" :disabled="!plan?.canTotal">今天合计</option>
+      </select>
+    </label>
+    <label>{{ plan?.canTotal ? '' : '本次再打' }} <input v-model.number="choices.eventRuns" aria-label="活动次数" type="number" min="1" max="99" /> 次</label>
+    <p v-if="choices.eventMode === 'today'">只扣本次登录能确认的整圈。漏记时可能多打，最多打「本次合计」所列次数。</p>
+    <p v-if="choices.goals.includes('daily') && plan?.dailyEvent !== false">{{ plan?.canTotal && choices.eventMode === 'extra' ? '和日课还差的次数取较大值，不相加。' : '日课的 6 次已包含在内，两项目标取较大值。' }}</p>
+  </template>
+  <FlowerOrder v-if="focus === 'event' && plan?.harvest && flower && !flower.upcoming" />
+  <details v-if="flower && focus === 'event'" class="routes flower">
+    <summary>{{ flower.upcoming ? '下期秘宝之里' : '累计奖励与进度' }} · 目标 {{ flower.target.toLocaleString() }} 玉</summary>
     <small>{{ flower.period }}（北京时间） · <a :href="flower.source" target="_blank" rel="noopener noreferrer">活动公告</a></small>
     <div class="milestones">
       <span v-for="(step, i) in flower.steps" :key="step" :class="{ earned: (flower.current ?? 0) >= step }">
@@ -16,27 +30,7 @@ const { plan, choices, selected, busy, flower, focus, budget, staleBudget } = us
     <small v-for="line in flower.lines" :key="line">{{ line }}</small>
     <small v-if="flower.outlook?.warning" class="team-caution">{{ flower.outlook.warning }}</small>
     <small v-if="flower.upcoming">本期尚未开放，以下委托只针对当前活动。</small>
-    <template v-else-if="plan?.harvest && selected">
-      <button v-if="flower.dailyRuns" :disabled="busy" @click="choices.eventRuns = flower.dailyRuns">
-        按日均填入 {{ flower.dailyRuns }} 次
-      </button>
-      <template v-if="plan.savedFlowerRotation != null">
-        <label class="rotation">本次控花
-          <select class="team" v-model="choices.flowerRotation" :disabled="busy" aria-label="本次控花">
-            <option :value="null">沿用玩法设置（{{ plan.savedFlowerRotation ? '差 ' + plan.savedFlowerRotation + ' 点轮换' : '固定队长' }}）</option>
-            <option :value="0">固定队长</option>
-            <option v-for="n in [5, 10, 20]" :key="n" :value="n">差 {{ n }} 点轮换</option>
-          </select>
-        </label>
-        <small v-if="choices.flowerRotation ?? plan.savedFlowerRotation">
-          每圈出阵前看实测气力。最低的队员比队长少至少 {{ choices.flowerRotation ?? plan.savedFlowerRotation }} 点就换到队长位。数据不全时跳过轮换。
-        </small>
-        <small v-else>保留当前队长。想让队员轮流补花，可以选「差 10 点轮换」。</small>
-      </template>
-      <label>这次最多补 <input v-model.number="choices.flowerTickets" aria-label="本次补票上限" type="number" min="0" :max="choices.eventRuns" /> 张</label>
-      <small>{{ choices.flowerTickets ? '用完手形后最多花 ' + (choices.flowerTickets * flower.price).toLocaleString() + ' 小判。' : '填 0 只用现有手形。' }}达到累计目标即停，补票额度只对本次委托有效。</small>
-    </template>
-  </div>
+  </details>
   <details v-if="flower && (focus === 'event' || focus === 'expedition')" ref="budget" class="routes koban">
     <summary>秘宝之里 · 留多少小判？</summary>
     <label>想保留的现钱 <input v-model.number="choices.reserveCash" type="number" min="0" max="100000000" step="10000" aria-label="想保留的小判" /></label>
@@ -55,18 +49,6 @@ const { plan, choices, selected, busy, flower, focus, budget, staleBudget } = us
     </template>
     <small v-else>需要有效目标、小判库存和票费估值才能试算。</small>
   </details>
-  <template v-if="focus === 'event' && selected">
-    <p>{{ plan?.eventName || '没有确认到唯一开放的适配活动。可取消活动勾选，其他安排照常。' }}</p>
-    <label v-if="plan?.canTotal || choices.eventMode === 'today'">活动目标
-      <select v-model="choices.eventMode" class="team" aria-label="活动次数计算方式">
-        <option value="extra">本次再打</option>
-        <option value="today" :disabled="!plan?.canTotal">今天合计</option>
-      </select>
-    </label>
-    <label>{{ plan?.canTotal ? '' : '本次再打' }} <input v-model.number="choices.eventRuns" aria-label="活动次数" type="number" min="1" max="99" /> 次</label>
-    <p v-if="choices.eventMode === 'today'">只扣本次登录能确认的整圈。漏记时可能多打，最多打「本次合计」所列次数。</p>
-    <p v-if="choices.goals.includes('daily') && plan?.dailyEvent !== false">{{ plan?.canTotal && choices.eventMode === 'extra' ? '和日课还差的次数取较大值，不相加。' : '日课的 6 次已包含在内，两项目标取较大值。' }}</p>
-  </template>
   <div v-if="plan?.osaka && (focus === 'event' || (focus === 'daily' && selected))" class="suggest floors">
     <b>大阪城 · 挖小判</b>
     <small v-if="plan.floorAdvice">{{ plan.floorAdvice.reason }}</small>
@@ -89,9 +71,6 @@ const { plan, choices, selected, busy, flower, focus, budget, staleBudget } = us
 .floor-options button[aria-pressed=true] { color:white; background:#205840; border-color:#205840 }
 .floor-options button[aria-pressed=true] small { color:inherit }
 .floors > small { margin-top:4px }
-.flower .rotation { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px }
-.rotation select { max-width:100%; min-width:0; font:inherit; color:inherit; padding:4px }
-.flower button { display:block; margin:10px 0; padding:7px 12px; color:#205840; background:#fff; border:1px solid #b7cbb7; border-radius:7px }
 .koban input { width:9em; max-width:100% }
 .flower .team-caution { color:#825126; font-weight:650 }
 .flower a { color:inherit; text-decoration:underline }
