@@ -1,0 +1,19 @@
+.warehouse-page .report-content > .report-context-toolbar { margin:0 }
+.warehouse-page .warehouse-body {
+  min-width:0; padding:16px; background:var(--game-paper); color:var(--game-ink);
+  border:2px solid var(--game-ink); box-shadow:var(--game-edge);
+}
+.warehouse-page .warehouse-body :is(.stock-list,.resource-trend,.collection-records) {
+  background:#fffdf6; border:1px solid #bdb59f; padding:14px; border-radius:0; box-shadow:0 2px #49392226;
+}
+.warehouse-page .warehouse-body .resource-trend { margin:16px 0 0 }
+.warehouse-page .warehouse-body .resource-trend > header {
+  flex-direction:row-reverse; justify-content:space-between; align-items:center; flex-wrap:wrap-reverse;
+}
+.warehouse-page .warehouse-body .resource-trend h3 { font-size:16px }
+.warehouse-empty { padding:18px 6px; margin:0; text-align:center; font-size:14px; color:var(--ink-dim) }
+@media(max-width:720px) {
+  .warehouse-page .warehouse-body { padding:10px }
+  .warehouse-page .report-context-toolbar .game-tabs { width:100% }
+  .warehouse-page .warehouse-body :is(.stock-list,.resource-trend,.collection-records) { padding:9px }
+}

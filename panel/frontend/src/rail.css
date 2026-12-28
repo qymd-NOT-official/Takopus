@@ -84,14 +84,14 @@ body .shell > .maamaru-frame, .shell > .workshop-nav { margin: 0; border-radius:
 .slot-return i::before { inset:6px 3px 8px; background:url('../../../launcher/assets/cartridge-cn.webp') center/cover; border:2px solid }
 .slot-return i.jp::before { background-image:url('../../../launcher/assets/cartridge-jp.webp') }
 .slot-return i::after { bottom:0; height:4px; left:8px; right:8px; background:repeating-linear-gradient(90deg,#223046 0 2px,#ffc92a 2px 4px) }
-body .shell :is(.personal-home-page,.plan-page).single-layout { padding:0; border:0; background:var(--game-shell); box-shadow:none }
-body .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface { padding:20px 24px 30px }
-body .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface,
+body .shell :is(.personal-home-page,.plan-page,.warehouse-page).single-layout { padding:0; border:0; background:var(--game-shell); box-shadow:none }
+body .shell :is(.personal-home-page,.plan-page,.warehouse-page).single-layout > .maamaru-surface { padding:20px 24px 30px }
+body .shell :is(.personal-home-page,.plan-page,.warehouse-page).single-layout > .maamaru-surface,
 body .shell.workshop-open {
   background:radial-gradient(#d8cfb8 .8px,transparent 1px) 0 0 / 8px 8px,#f7f1dc;
 }
 body[data-theme='washi'] .shell.workshop-open,
-body[data-theme='washi'] .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface { background:var(--paper) }
+body[data-theme='washi'] .shell :is(.personal-home-page,.plan-page,.warehouse-page).single-layout > .maamaru-surface { background:var(--paper) }
 @media(max-width:1050px) {
   .shell { --rail:142px }
   .slot-return { gap:5px; font-size:14px }
@@ -101,7 +101,7 @@ body[data-theme='washi'] .shell :is(.personal-home-page,.plan-page).single-layou
   .rail-nav button::before { left:3px }
   .game-profile { padding-left:12px }
   .game-bar time span { display:none }
-  body .shell :is(.personal-home-page,.plan-page).single-layout > .maamaru-surface { padding:14px }
+  body .shell :is(.personal-home-page,.plan-page,.warehouse-page).single-layout > .maamaru-surface { padding:14px }
 }
 @media(max-height:800px) {
   .shell { --bar:56px }
@@ -136,8 +136,8 @@ body[data-theme='washi'] .shell :is(.personal-home-page,.plan-page).single-layou
 }
 
 /* 分区标签直接接在桌面上。交接状态仍留在操作区上方。 */
-.plan-page .report-panel { background:transparent }
-.plan-page .report-content { padding:0 }
+:is(.plan-page,.warehouse-page) .report-panel { background:transparent }
+:is(.plan-page,.warehouse-page) .report-content { padding:0 }
 .plan-page .planning-desk .desk-title:not(.handover-title) { display:none }
 .shell .game-tabs { display:flex; gap:5px; padding-left:0 }
 .shell .game-tabs button {

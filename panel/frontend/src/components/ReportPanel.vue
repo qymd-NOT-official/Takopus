@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import GameIcon from './GameIcon.vue'
+import WarehouseBalances from './report/WarehouseBalances.vue'
+import './report/warehouse.css'
 import StockInventory from './report/StockInventory.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api } from '../api'
@@ -27,7 +30,13 @@ const props = defineProps<{ activeScript?: string | null; recoveryRunId?: string
 const days = ref(7)
 const honmaruTab = ref<'report' | 'planning'>(props.initialSection === 'planning' ? 'planning' : 'report')
 const currentSection = computed(() => props.pageSection || honmaruTab.value)
-const view = ref<'chart' | 'records'>(props.initialSection === 'records' ? 'records' : 'chart')
+const warehouseTabs = [
+  { key: 'chart', label: '家底', icon: 'chest' },
+  { key: 'stock', label: '所持物品', icon: 'overview' },
+  { key: 'records', label: '全部记录', icon: 'book' },
+] as const
+type WarehouseView = typeof warehouseTabs[number]['key']
+const view = ref<WarehouseView>(props.initialSection === 'records' ? 'records' : 'chart')
 const summary = ref<any>(null)
 const ledger = ref<ResourceLedger | null>(null)
 const recordLedger = ref<ResourceLedger | null>(null)
@@ -616,7 +625,7 @@ function selectRecordDate(date: string) {
   void loadRecordDay(date)
 }
 
-function switchView(nextView: 'chart' | 'records') {
+function switchView(nextView: WarehouseView) {
   recordHighlightRunId.value = ''
   view.value = nextView
   if (nextView !== 'records') return
@@ -1116,11 +1125,22 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
     <div class="report-content">
       <p v-if="error" class="report-error">{{ error }}</p>
       <div v-if="currentSection === 'report'" class="report-context-toolbar">
-        <SegmentedControl class="report-view-switch" :model-value="view" :items="viewItems" label="本丸账页" @update:model-value="switchView($event as 'chart' | 'records')" />
+        <nav v-if="!props.ledgerMode" class="game-tabs" aria-label="仓库分区">
+          <button v-for="item in warehouseTabs" :key="item.key" type="button" :aria-pressed="view === item.key" @click="switchView(item.key)">
+            <GameIcon :name="item.icon" />{{ item.label }}
+          </button>
+        </nav>
+        <SegmentedControl v-else class="report-view-switch" :model-value="view" :items="viewItems" label="本丸账页" @update:model-value="switchView($event as 'chart' | 'records')" />
         <SegmentedControl v-if="props.ledgerMode && view === 'chart'" class="report-range-switch" :model-value="days" :items="rangeItems" label="统计时间范围" @update:model-value="load(Number($event))" />
-        <button v-if="!props.ledgerMode && view === 'records'" type="button" class="secondary" :title="isJp ? '打开日服浏览器并更新家底' : '进入游戏本丸后，读取游戏记录并盘点资源。'" :disabled="gameInventoryBusy || jpListenerBusy || props.running" @click="readGameInventory">{{ gameInventoryBusy || jpListenerBusy ? '正在读取……' : '读取游戏家底' }}</button>
       </div>
-      <template v-if="currentSection === 'report'">
+      <div v-if="currentSection === 'report'" :class="props.ledgerMode ? 'ledger-body' : 'warehouse-body'">
+        <template v-if="!props.ledgerMode">
+          <WarehouseBalances :stock="clientStock" :jp="isJp" :read-at="stockReadAt" :show-balances="view === 'chart'"
+            :reading="gameInventoryBusy || jpListenerBusy" :busy="!!props.running" @read="readGameInventory" />
+          <p v-if="gameInventoryNotice" class="inventory-notice" role="status">{{ gameInventoryNotice }}</p>
+          <p v-if="isJp && jpListenerText" class="inventory-notice" role="status">{{ jpListenerText }}</p>
+          <StockInventory v-if="view === 'stock'" :stock="clientStock" />
+        </template>
         <CollectionRecords v-if="view === 'records'" :server="props.server" />
         <JpRangePreview v-if="view === 'records' && isJp" />
       <template v-if="view === 'chart'">
@@ -1152,16 +1172,12 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
           </div>
         </section>
 
-        <section class="resource-ledger resource-overview" :class="{ loading }" aria-labelledby="resource-overview-title">
-          <header><div><h3 id="resource-overview-title">最近记下的家底</h3><p>{{ props.ledgerMode ? '最近记下的资源数量' : stockReadAt ? `最近读取于 ${eventTime(stockReadAt)}` : '尚未读取资源' }}</p></div><div class="ledger-actions"><button v-if="!props.ledgerMode" type="button" class="primary" :title="isJp ? '打开日服浏览器并更新家底' : '进入游戏本丸后，读取游戏记录并盘点资源。'" :disabled="gameInventoryBusy || jpListenerBusy || props.running" @click="readGameInventory">{{ gameInventoryBusy || jpListenerBusy ? '正在读取……' : '读取游戏家底' }}</button></div></header>
-          <p v-if="!props.ledgerMode && gameInventoryNotice" class="inventory-notice" role="status">{{ gameInventoryNotice }}</p>
-          <p v-if="isJp && jpListenerText" class="inventory-notice" role="status">{{ jpListenerText }}</p>
+        <section v-if="props.ledgerMode" class="resource-ledger resource-overview" :class="{ loading }" aria-labelledby="resource-overview-title">
+          <header><div><h3 id="resource-overview-title">最近记下的家底</h3><p>最近记下的资源数量</p></div></header>
           <div class="resource-ledger-grid">
             <article v-for="row in resourceRows" :key="row.name" :class="{ gain: row.delta != null && row.delta > 0, loss: row.delta != null && row.delta < 0 }">
               <small>{{ isJp && row.name === '加速符' ? '加速符' : resourceLabel(row.name) }}</small>
-              <strong :title="clientStock?.resources?.[row.name] ? `${eventTime(clientStock.resources[row.name].observed_at)} 读取` : ''">{{ props.ledgerMode ? row.current == null ? '未记录' : row.current.toLocaleString() : clientStock?.resources?.[row.name]?.count.toLocaleString() ?? '未读取' }}</strong>
-              <small v-if="!isJp && !props.ledgerMode && clientStock?.resources?.[row.name]?.source === 'screen'">画面盘点 · {{ eventTime(clientStock.resources[row.name].observed_at) }}</small>
-              <small v-if="isJp && clientStock?.resources?.[row.name]">读取于 {{ eventTime(clientStock.resources[row.name].observed_at) }}</small>
+              <strong>{{ row.current == null ? '未记录' : row.current.toLocaleString() }}</strong>
               <span v-if="props.ledgerMode" class="resource-change">{{ rangeLabel }} {{ row.delta == null ? '变化未记录' : signed(row.delta) }}</span>
               <button v-if="props.ledgerMode && row.goal" type="button" class="resource-goal-link" @click="openPlanning"><span>{{ goalSummary(row.goal) }}</span><em>{{ goalMeta(row.goal) }} →</em></button>
               <small v-if="row.name === '小判' && clientStock?.koban_reserve != null" title="未开箱，不计入收支。">箱内储备 {{ clientStock.koban_reserve.toLocaleString() }}<template v-if="clientStock.resources?.['小判']"> · 合计 {{ (clientStock.resources['小判'].count + clientStock.koban_reserve).toLocaleString() }}</template></small>
@@ -1174,14 +1190,13 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
             <div><h3>{{ days === 1 ? '近 24 小时余额' : '余额走势' }}</h3></div>
           </header>
           <p v-if="anomalyInsight" class="trend-callout">🦊 {{ anomalyInsight.detail }}</p>
-          <ResourceChart :points="balancePoints" :resources="balanceResources" :selected-date="selectedDate" :loading="loading" @select="onChartSelect" />
+          <p v-if="!props.ledgerMode && balancePoints.length < 2" class="warehouse-empty">{{ loading ? '正在整理余额…' : '这段时间至少要有两次库存读数，才能画出走势。' }}</p>
+          <ResourceChart v-else :points="balancePoints" :resources="balanceResources" :selected-date="selectedDate" :loading="loading" @select="onChartSelect" />
           <DayDetail v-if="dayDetail" :read-only="isJp" v-bind="dayDetail" :highlight-category="highlightCategory" @close="selectedDate = ''; highlightCategory = ''" @report="!isJp && openGapReport($event)" @report-day="!isJp && openDayClaim(dayDetail.date, dayDetail.resource, dayDetail.unexplained)" @open-records="selectRecordDate" />
         </section>
 
-        <StockInventory v-if="!props.ledgerMode" :stock="clientStock" />
       </template>
       <template v-if="props.ledgerMode && view === 'chart' || !props.ledgerMode && view === 'records'">
-        <p v-if="!props.ledgerMode && gameInventoryNotice" class="inventory-notice" role="status">{{ gameInventoryNotice }}</p>
         <ReportRecords v-if="!props.ledgerMode" :attributions="recordReceipts" :events="events" :runs="runs" :manual-sessions="manualSessions" :selected-date="recordDate" :highlight-run-id="recordHighlightRunId" :has-more-events="recordHasMoreEvents" :has-more-runs="recordHasMoreRuns" :loading="recordLoading" :loading-older="loadingOlder" @select-date="selectRecordDate" @load-more="loadOlder" @refresh="refreshRecords" />
         <section v-if="props.ledgerMode" class="report-glance" :class="{ loading }" aria-labelledby="report-insight-title">
           <header>
@@ -1312,7 +1327,7 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
         <p v-if="error" role="alert" class="report-error">{{ error }}</p></form>
 </dialog>
       <ReportRecords v-if="props.ledgerMode && view === 'records'" :attributions="recordReceipts" :events="events" :runs="runs" :manual-sessions="manualSessions" :selected-date="recordDate" :highlight-run-id="recordHighlightRunId" :has-more-events="recordHasMoreEvents" :has-more-runs="recordHasMoreRuns" :loading="recordLoading" :loading-older="loadingOlder" @select-date="selectRecordDate" @load-more="loadOlder" @refresh="refreshRecords" />
-      </template>
+      </div>
 
       <template v-else>
         <section v-if="ledgerOnboarding?.visible && ledgerOnboarding.step === 3" class="ledger-onboarding ledger-onboarding-goal" aria-labelledby="ledger-onboarding-goal-title">
@@ -1336,6 +1351,7 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
 .ledger-editor-dialog input { min-width: 0; box-sizing: border-box; }
 .ledger-editor-dialog .multi-resource-entry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
+.ledger-body { display:contents }
 .report-context-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .report-context-toolbar-range { justify-content: flex-end; }
 .ledger-onboarding { display: grid; gap: 13px; padding: 16px 18px; background: linear-gradient(130deg, color-mix(in srgb, var(--fox-gold-pale) 62%, var(--paper-card)), var(--paper-card) 72%); border: 1px solid var(--fox-gold); border-radius: 12px; }

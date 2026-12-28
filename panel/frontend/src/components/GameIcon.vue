@@ -4,6 +4,14 @@ import DeskIcon from './report/delegation/DeskIcon.vue'
 
 const pal: Record<string, string> = {x:'#233550',r:'#ce5645',s:'#ff9675',o:'#ae6038',g:'#f5b650',y:'#ffdf94',c:'#fff7d5',b:'#61adfa',a:'#799aae',w:'#d2e9ed',l:'#77b27c',v:'#328369'}
 const art = {
+  coin: '....xxxxxx/..xxyyyyyyxx/.xyyccccyyggx/xyccyyyyyygggx/xyyyyyxxyygggx/xyyyyxooxggggx/xyggggxxggggox/xggggggggggoox/.xggoooooooox/..xxggggggxx/...oxxxxxxoxx/..xgggggggggx/...xxxxxxxxx',
+  coal: '.......xxxx/......xwwaax/....xxaaxxaax/...xwwaxx.xax/...xaaxx..xxx/..xaxx.xxxx/.xxwwxxwwaaxx/xwaaxxaaaaxax/xaaxxaxxaaaax/xxxxxaxxaxxx/.xxxxxxxxxx',
+  ingot: '.....xxxxx/....xccyyyxx/..xxccyyyyygx/.xyyyyyyyggox/.xgggggggoox/.xxooooooxxxx/xwwxxxxxxwwwax/xwwwwwawwwaaax/xaaaaaaaaaaaxx/.xxxxxxxxxxxx',
+  drop: '......xx/.....xbbx/.....xbbx/....xbbbbx/...xwbbbbbx/..xwwbbbbbbx/.xcwbbbbbbbbx/.xcwbbbbbbbbx/.xwbbbbbbbaax/.xbbbbbbbaaax/..xbbbbbaaax/...xaaaaaax/....xxxxxx',
+  stone: '.....xxxxxxxx/.xxxxccccccxax/xcwwwwwwwxxaax/xxxxxxxxxaaaax/xwwwwwwwxaaax/xwwwwwwwxaax/xaaaaaaaxax/xxxxxxxxxx',
+  seal: '...xxxxxxxxxx/..xccccccccxax/..xcrrrrrrcxax/..xcccrcccxax/.xcccrrrccxax/.xcccwrcccxax/.xccrcrcccxax/xccccccccxax/xcrrrrrrcxax/xccccccccxax/xxxxxxxxxax/.xxxxxxxxx',
+  wing: '.........xxxx/.......xxccbx/.....xxccbbx/...xxccbbxxx/.xxccbbxxbx/xcwbbxxbbx/xbbxxbbxxx/xxxbbxxbx/..xxxbbx/.....xx',
+  gold: '....xxxxxx/...xyyyyyyx/..xyccyygggx/.xyygggggggox/.xgooooooooox/..xxxxxxxxxx/.xyyyyyxcyyyx/xyccgggyyggggx/xggggooxgggoox/xxxxxxxxxxxxxx',
   home: '......xx/.....xssx/....xssrrx/...xssrrrrx/..xssrrrrrrx/.xssrrrrrrrrx/xsrrrrrrrrrrrx/xxxxxxxxxxxxxx/..xyyyyyyyyx/..xycxxxxcyx/..xycxggxcyx/..xycxogxcyx/..xycxogxcyx/.xxxxxxxxxxxx',
   chest: '.xxxxxxxxxxxx/xggggggggggggx/xgyyssssssyygx/xgyyooooooyygx/xgyyooooooyygx/xxxxxxxxxxxxxx/xggggxxxxggggx/xxxxxxyyxxxxxx/xoyyoxyyxoyyox/xoyyooxxooyyox/xoyyooooooyyox/xoyyooooooyyox/xxxxxxxxxxxxxx',
   book: '.xxxxxxxxxxx/xccxxxxxxccx/xcrrrrrrrrcx/xcrccccccrcx/xcrrrrrrrrcx/xcrrrrrrrrcx/xcrgggrrrrcx/xcrrrrrrrrcx/xcrrrrrrrrcx/xcrrrrrrrrcx/xcrrrrrrrrcx/xxxxxxxxxxxx/xccccccccccx/xxxxxxxxxxxx',

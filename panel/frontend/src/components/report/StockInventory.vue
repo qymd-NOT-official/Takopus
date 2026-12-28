@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { ClientAsset, ClientInventory } from '../../types'
 import { eventTime } from './reportModel'
 
@@ -38,18 +38,36 @@ const groups = computed(() => {
     { title: '名称待确认', rows: equipment((assets?.equip || []).filter(r => !r.kind)), known: true },
   ].filter(g => g.title !== '名称待确认' || g.rows.length)
 })
+// 按显示名汇总件数，同名刀可能有多振。
+function ownerSummary(names: string[]) {
+  const counts = new Map<string, number>()
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return Array.from(counts, ([name, count]) => name + ' × ' + count).join('、')
+}
+const query = ref('')
+const matching = computed(() => {
+  const text = query.value.trim()
+  if (!text) return groups.value
+  return groups.value.map(group => ({
+    ...group,
+    rows: group.rows.filter(row => group.title.includes(text) || row.name.includes(text)
+      || (group.title !== '道具' && row.detail.some(owner => owner.includes(text)))),
+  })).filter(group => group.rows.length || group.title.includes(text))
+})
 </script>
 
 <template>
   <section class="stock-list" aria-label="所持物品">
     <header><h3>所持物品</h3><small v-if="stock?.assets">装备读取于 {{ eventTime(stock.assets.observed_at) }}</small></header>
-    <details v-for="group in groups" :key="group.title">
+    <input v-model.trim="query" type="search" aria-label="查找物品或装备者" placeholder="输入物品或刀剑名查找装备" @keydown.esc="query = ''">
+    <p v-if="!matching.length" role="status">已读取的物品和装备去向里没有匹配项。</p>
+    <details v-for="group in matching" :key="group.title + query" :open="!!query">
       <summary><b>{{ group.title }}</b><span>{{ !group.known ? '未读取' : `${group.rows.length} 种` }}</span></summary>
       <p v-if="!group.known">未读取</p>
       <p v-else-if="!group.rows.length">这次读取没有记录到此类物品。</p>
-      <details v-for="row in group.rows" :key="row.name" class="stock-entry">
-        <summary class="stock-row"><span>{{ row.name }}</span><b>{{ group.title === '御守' ? '未装备 ' : '' }}{{ row.count == null ? '未读取' : row.count.toLocaleString() }}</b></summary>
-        <p v-if="row.detail.length">{{ group.title === '道具' ? '读取于 ' : '已读到的装备去向：' }}{{ [...new Set(row.detail)].join('、') }}</p>
+      <details v-for="row in group.rows" :key="row.name" class="stock-entry" :open="!!query && group.title !== '道具' && row.detail.some(owner => owner.includes(query))">
+        <summary class="stock-row"><span>{{ row.name }}</span><b>{{ group.title === '御守' ? '未装备 ' : '共 ' }}{{ row.count == null ? '未读取' : row.count.toLocaleString() }}</b></summary>
+        <p v-if="row.detail.length">{{ group.title === '道具' ? '读取于 ' + row.detail.join('、') : '已知装备去向　' + ownerSummary(row.detail) }}</p>
         <p v-else>{{ group.title === '道具' ? '没有更多信息。' : '这次读取未记录到装备去向。' }}</p>
       </details>
     </details>
@@ -58,6 +76,7 @@ const groups = computed(() => {
 
 <style scoped>
 .stock-list { padding: 20px; background: var(--paper-card); }
+input { width:min(100%,360px); box-sizing:border-box; font:inherit; font-size:14px; padding:9px; background:#fffdf7; border:1px solid var(--game-ink); color:var(--game-ink); margin-bottom:12px }
 header, summary, .stock-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 header { margin-bottom: 12px; flex-wrap: wrap; }
 h3 { margin: 0; }
