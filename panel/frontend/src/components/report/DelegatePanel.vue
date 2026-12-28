@@ -91,7 +91,6 @@ async function open(key: Goal, showBudget = false) {
           </div>
         </fieldset>
         <button class="prefs-link" :disabled="busy" @click="preferences = true">日课偏好　›</button>
-        <div class="garden" aria-hidden="true"><img src="../../assets/onigiri.svg" alt="" /></div>
       </div>
       <div ref="content" class="delegate-content" tabindex="-1">
         <DelegateEditor v-if="editing" />
@@ -147,8 +146,6 @@ legend { padding:0 6px; font-weight:700; color:#254b41 }
 .list svg { flex:none }
 .list strong { font-size:15px }
 .list small { margin-top:1px; line-height:1.4 }
-.garden { width:min(100%,265px); margin:auto auto 0; aspect-ratio:3.45; background:url('../../assets/delegate-garden.svg') center bottom / contain no-repeat; display:flex; align-items:flex-end }
-.garden img { width:17%; margin:0 0 4% 28%; image-rendering:pixelated }
 .delegate-content { min-width:0; outline:none; display:grid; grid-template-columns:minmax(0,1fr) }
 .warn { padding:8px 12px; background:#fff2d9; color:#825126; box-shadow:var(--inset) }
 .desk-status { display:flex; gap:4px; font-size:13px; color:var(--quiet) }
@@ -158,7 +155,7 @@ legend { padding:0 6px; font-weight:700; color:#254b41 }
 .desk-status i.attention { background:#f6b353 }
 @media(max-width:800px) {
   .delegate { grid-template-columns:minmax(0,1fr); padding:4px 8px 8px; gap:8px }
-  .garden,.list small,.refresh span,.desk-status span:nth-child(2) { display:none }
+  .list small,.refresh span,.desk-status span:nth-child(2) { display:none }
   .tools,.views,.tools button { gap:4px }
   .tools button:not(.start) { padding:6px 5px }
   .list { display:grid; grid-template-columns:1fr 1fr }

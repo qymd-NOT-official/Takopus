@@ -3,7 +3,7 @@
   src: url('/static/fonts/fusion-pixel-12px-proportional-zh_hans.ttf.woff2') format('woff2');
 }
 
-/* Vue 版沿用原生面板的“本丸舞台 + 和纸控制台”视觉骨架。 */
+/* 和纸主题基础色 */
 :root {
   --paper: #f5efe6;
   --paper-card: #faf6ef;
@@ -36,7 +36,6 @@ button { cursor: pointer; }
   border: 1px solid #bd8b47; border-bottom: 0; border-radius: 12px 12px 0 0; image-rendering: pixelated;
   transition: flex-basis .2s ease, height .2s ease, margin .2s ease, opacity .14s ease;
 }
-.shell.stage-collapsed .honmaru-stage { flex-basis: 0; height: 0; margin-block: 0; border-width: 0; opacity: 0; pointer-events: none; }
 .honmaru-stage.working { background-image: url('/static/img/honmaru_sortie_stage.png'); background-position: center 58%; }
 .stage-brand { position: absolute; z-index: 2; top: 10px; left: 10px; display: grid; min-width: 132px; padding: 8px 16px 7px; place-items: center; color: #f7dc8a; background: #34231c; border: 2px solid #e7b943; outline: 2px solid rgba(39,29,24,.82); box-shadow: 3px 3px 0 rgba(32,44,53,.48); line-height: 1.05; }
 .stage-brand::before { content: ''; position: absolute; top: -6px; left: 14px; right: 14px; height: 3px; background: #b33e4a; border: 1px solid #34231c; }
@@ -66,42 +65,24 @@ button { cursor: pointer; }
 .bubble-rice { right: 9%; }
 .bubble-rice::after { right: 20px; }
 @keyframes stage-bubble-pop { from { transform: translateY(4px); opacity: 0; } to { transform: none; opacity: 1; } }
-.topbar {
-  flex: 0 0 44px; height: 44px; margin: 0 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px; color: var(--ink-dim); background: var(--paper-panel); border: 1px solid var(--paper-line); border-top: 0;
-}
-.topbar div { display: flex; align-items: center; gap: 10px; }
-.topbar a { color: inherit; }
-.topnav { display: flex; height: 100%; align-items: flex-end; gap: 3px; }
-.topnav button { height: 37px; min-width: 96px; padding: 7px 12px; color: inherit; background: var(--paper-card); border: 1px solid var(--paper-line); border-bottom: 0; border-radius: 9px 9px 0 0; font-size: 13px; }
-.topnav button::before, .theme-button::before { content: ''; display: inline-block; width: 16px; height: 16px; margin-right: 8px; vertical-align: -3px; background: currentColor; -webkit-mask: var(--nav-icon) center / contain no-repeat; mask: var(--nav-icon) center / contain no-repeat; image-rendering: pixelated; }
-.topnav .nav-home { --nav-icon: url('/static/img/ui/home.png'); }
-.topnav .nav-swords { --nav-icon: url('/static/img/ui/sword.svg'); }
-.topnav .nav-office { --nav-icon: url('/static/img/ui/office.svg'); }
-.topnav .nav-tasks { --nav-icon: url('/static/img/ui/gear.png'); }
-.topnav .nav-report { --nav-icon: url('/static/img/ui/menuList.png'); }
-.topnav .nav-planning { --nav-icon: url('/static/img/ui/scrollVertical.png'); }
-.topnav .nav-lists { --nav-icon: url('/static/img/ui/menuList.png'); }
-.topnav .nav-schedule { --nav-icon: url('/static/img/ui/expedition.png'); }
-.topnav .nav-workflow { --nav-icon: url('/static/img/ui/workflow.svg'); }
-.topnav .nav-workshop { --nav-icon: url('/static/img/ui/workflow.svg'); }
-.topnav .nav-archive { --nav-icon: url('/static/img/ui/scrollVertical.png'); }
-.topnav .nav-system { --nav-icon: url('/static/img/ui/wrench.png'); }
-.topnav button:hover { color: var(--ink); background: var(--fox-gold-pale); }
-.topnav button.active { color: var(--ink); background: var(--paper-panel); border-color: var(--fox-gold); font-weight: 700; }
-.top-status i { width: 10px; height: 10px; border-radius: 50%; background: #67cf9c; box-shadow: 0 0 7px #67cf9c; }
-.top-status i.running { background: var(--fox-gold); box-shadow: 0 0 7px var(--fox-gold); }
-.top-status > span { font-size: 13px; }
-.top-status a { font-size: 11px; opacity: .65; }
+.rail-nav button::before, .theme-button::before { content: ''; display: inline-block; width: 16px; height: 16px; margin-right: 8px; vertical-align: -3px; background: currentColor; -webkit-mask: var(--nav-icon) center / contain no-repeat; mask: var(--nav-icon) center / contain no-repeat; image-rendering: pixelated; }
+.rail-nav .nav-home { --nav-icon: url('/static/img/ui/home.png'); }
+.rail-nav .nav-swords { --nav-icon: url('/static/img/ui/sword.svg'); }
+.rail-nav .nav-office { --nav-icon: url('/static/img/ui/office.svg'); }
+.rail-nav .nav-tasks { --nav-icon: url('/static/img/ui/gear.png'); }
+.rail-nav .nav-report { --nav-icon: url('/static/img/ui/menuList.png'); }
+.rail-nav .nav-planning { --nav-icon: url('/static/img/ui/scrollVertical.png'); }
+.rail-nav .nav-lists { --nav-icon: url('/static/img/ui/menuList.png'); }
+.rail-nav .nav-schedule { --nav-icon: url('/static/img/ui/expedition.png'); }
+.rail-nav .nav-workflow { --nav-icon: url('/static/img/ui/workflow.svg'); }
+.rail-nav .nav-workshop { --nav-icon: url('/static/img/ui/workflow.svg'); }
+.rail-nav .nav-archive { --nav-icon: url('/static/img/ui/scrollVertical.png'); }
+.rail-nav .nav-system { --nav-icon: url('/static/img/ui/wrench.png'); }
 .launcher-return { height: 30px; padding: 0 10px; color: var(--fox-gold-deep); background: var(--paper-card); border: 1px solid var(--paper-line); border-radius: 6px; font-size: 11px; }
 .launcher-return:hover { color: var(--ink); border-color: var(--fox-gold); }
 .launcher-return:disabled { cursor: wait; opacity: .6; }
 .theme-button { --nav-icon: url('/static/img/ui/contrast.png'); display: grid; width: 34px; min-width: 34px; height: 34px; padding: 0; place-items: center; color: var(--ink-dim); background: var(--paper-card); border: 1px solid var(--paper-line); border-radius: 6px; }
 .theme-button::before { margin: 0; }
-.topnav a { margin-left: 8px; }
 
 /* 自动执行退到「流程工房」里：顶栏只留一个入口，运行、搭建和玩法设置在这里分层。 */
 .workshop-nav {
@@ -491,7 +472,6 @@ button.tl-block:disabled { cursor: default; }
 .scheduler-warning button { justify-self: end; padding: 7px 12px; }
 
 body[data-theme='pixel'] { background: #171c21; color: #dce8e1; font-family: MaamaruPixel, "Microsoft YaHei UI", sans-serif; image-rendering: pixelated; }
-body[data-theme='pixel'] .topbar { background: #101419; border-color: #71b58a; }
 body[data-theme='pixel'] .sidebar, body[data-theme='pixel'] .system-nav, body[data-theme='pixel'] .home-functions { background: #20272d; border-color: #46545c; }
 body[data-theme='pixel'] .sidebar button, body[data-theme='pixel'] .system-nav button, body[data-theme='pixel'] .home-functions button { color: #dce8e1; }
 body[data-theme='pixel'] .sidebar button.active, body[data-theme='pixel'] .system-nav button.active, body[data-theme='pixel'] .home-functions button.active { background: #2e3a40; border-color: #71b58a; box-shadow: 3px 3px 0 #0b0f12; }
@@ -641,12 +621,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .task-nav-group[open] > summary::after { content: '−'; }
   .content { padding: 18px 12px; }
   .fields { grid-template-columns: 1fr; }
-  .topbar span { display: none; }
-  .topbar { height: auto; min-height: 54px; padding: 0 6px; overflow: hidden; }
-  .topnav { min-width: 0; overflow-x: auto; gap: 2px; }
-  .topnav button { min-width: 92px; padding: 7px 5px; white-space: nowrap; }
-  .top-status { flex: 0 0 auto; }
-  .topnav a { display: none; }
   .workshop-nav { display: grid; gap: 6px; margin: 0; padding: 8px 12px; overflow: hidden; }
   .workshop-title small { display: none; }
   .workshop-tabs { width: 100%; overflow-x: auto; scrollbar-width: none; }
@@ -695,8 +669,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 }
 
 @media (max-width: 720px) {
-  .topnav, .home-functions nav, .sidebar { scrollbar-width: none; }
-  .topnav::-webkit-scrollbar, .home-functions nav::-webkit-scrollbar, .sidebar::-webkit-scrollbar { display: none; }
+  .home-functions nav, .sidebar { scrollbar-width: none; }
+  .home-functions nav::-webkit-scrollbar, .sidebar::-webkit-scrollbar { display: none; }
   .home-functions nav { padding-bottom: 2px; }
 }
 
@@ -905,16 +879,12 @@ body, body[data-theme='pixel'] {
   background-size: auto, 192px 192px;
   background-repeat: no-repeat, repeat;
 }
-body[data-theme='pixel'] :is(button, h1, h2, h3, h4, strong, b, .stage-brand, .stage-status, .status, .top-status) {
+body[data-theme='pixel'] :is(button, h1, h2, h3, h4, strong, b, .stage-brand, .stage-status, .status, .rail-state) {
   font-family: MaamaruPixel, "Microsoft YaHei UI", sans-serif;
 }
 body[data-theme='pixel'] :is(p, small, time, label, input, select, textarea, summary, .log-row span) {
   font-weight: 500;
 }
-body[data-theme='pixel'] .topbar { color: #1a3055; background: #e8dfca; border-color: #1a3055; border-width: 2px; }
-body[data-theme='pixel'] .topnav button { color: #1a3055; background: #fffaf0; border: 2px solid #1a3055; border-bottom: 0; border-radius: 0; box-shadow: inset -2px -2px #c9bea7, inset 2px 2px #fff; }
-body[data-theme='pixel'] .topnav button:hover { color: #75600f; background: #f1dea3; }
-body[data-theme='pixel'] .topnav button.active { color: #75600f; background: #f1dea3; border-color: #c9a227; }
 body[data-theme='pixel'] .theme-button { color: #1a3055; background: #fffaf0; border: 2px solid #1a3055; border-radius: 0; box-shadow: inset -2px -2px #c9bea7, inset 2px 2px #fff; }
 body[data-theme='pixel'] .enable-row {
   color: #1a3055;
@@ -1049,23 +1019,6 @@ body[data-theme='pixel'] .stage-kogi {
   background-position: center bottom;
 }
 body[data-theme='pixel'] .stage-bubble { bottom: 98px; }
-body[data-theme='pixel'] .topbar {
-  flex-basis: 47.6px;
-  height: 47.6px;
-  padding: 5px 8px;
-  border-inline: 0;
-  border-bottom: 2px solid #c9a227;
-  box-shadow: 0 3px 0 #b9ad94;
-}
-body[data-theme='pixel'] .topnav { align-items: center; gap: 2px; }
-body[data-theme='pixel'] .topnav button {
-  height: 100%;
-  min-width: 112px;
-  padding: 6px 22px;
-  border: 1px solid #c8bea5;
-}
-body[data-theme='pixel'] .top-status { padding-bottom: 0; }
-body[data-theme='pixel'] .top-status a { display: none; }
 body[data-theme='pixel'] .maamaru-frame {
   /* 这 3px 不是描边：它是木框内的金色实体底座，由 .maamaru-surface 盖住中央区域。 */
   margin: 0 20px 20px;
@@ -2191,40 +2144,8 @@ body[data-theme='washi'] .overview-frame.overview-layout { padding: 7px; }
   body[data-theme='pixel'] .tasks-frame,
   body[data-theme='pixel'] .tasks-frame > .maamaru-surface { height: auto; overflow: visible; }
 }
-.topnav { min-width: 0; overflow-x: auto; overflow-y: hidden; flex-shrink: 1; }
-.topnav button { flex-shrink: 0; }
-.top-status { flex-shrink: 0; }
-.top-status .player-control {
-  white-space: nowrap;
-  border: 1px solid var(--fox-gold);
-  background: var(--paper-panel);
-  color: var(--ink);
-  font-weight: 700;
-  padding: 6px 10px;
-  border-radius: 8px;
-}
-.top-status .player-control:hover { background: var(--fox-gold-pale); }
-@media (max-width: 980px) {
-  .topbar:has(.player-control) {
-    flex-direction: column-reverse;
-    flex-basis: auto;
-    height: auto;
-    gap: 5px;
-    padding: 5px 6px 0;
-  }
-  .topbar:has(.player-control) .top-status { width: 100%; justify-content: flex-end; gap: 7px; }
-  .topbar:has(.player-control) .topnav { width: 100%; height: auto; overflow-x: auto; }
-  .topbar:has(.player-control) .topnav button { min-width: max-content; flex: 1; }
-}
-@media (max-width: 600px) {
-  .topbar:has(.player-control) .topnav button::before { display: none; }
-  .topbar:has(.player-control) .topnav button { padding: 6px 3px; font-size: 12px; }
-}
 .personal-home-page.single-layout { padding: 30px; background: var(--paper); }
 body[data-theme='pixel'] .personal-home-page > .maamaru-surface { padding: 28px; background: var(--paper); }
-@media (min-width: 721px) {
-  .topnav button, body[data-theme='pixel'] .topnav button { min-width: 76px; padding-inline: 10px; }
-}
 @media (max-width: 720px) {
   .personal-home-page.single-layout { height: auto; overflow: visible; padding: 20px 16px; }
   body[data-theme='pixel'] .personal-home-page { height: auto; overflow: visible; padding: 3px; }

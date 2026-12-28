@@ -21,7 +21,7 @@ import SwordListDrawer from './components/SwordListDrawer.vue'
 import MaamaruFrame from './components/MaamaruFrame.vue'
 import SideNavItem from './components/SideNavItem.vue'
 import NotificationCenter from './components/NotificationCenter.vue'
-import StageActors from './components/StageActors.vue'
+import Onigiri from './components/Onigiri.vue'
 import ImmediateExpeditionFields from './components/ImmediateExpeditionFields.vue'
 import InboxWatchTaskInfo from './components/InboxWatchTaskInfo.vue'
 import HonmaruHome from './components/HonmaruHome.vue'
@@ -141,8 +141,6 @@ let pollTimer = 0
 let toastTimer = 0
 const stopping = ref(false)
 const contentEl = ref<HTMLElement | null>(null)
-const stageCollapsed = ref(false)
-let stageCollapseLockedUntil = 0
 const systemMounted = ref(false)
 const inboxSettingsRequest = ref(0)
 function openInboxSettings() {
@@ -554,34 +552,6 @@ async function pollStatus() {
   }
 }
 function onSchedulerWarning(event: Event) { schedulerWarning.value = String((event as CustomEvent).detail || '') }
-function updateStageCollapse(scrollTop: number) {
-  if (tab.value === 'home') {
-    stageCollapsed.value = false
-    return
-  }
-  if (stageCollapsed.value) {
-    if (scrollTop < 12 && Date.now() >= stageCollapseLockedUntil) stageCollapsed.value = false
-  } else if (scrollTop > 56) {
-    stageCollapsed.value = true
-    // 收起会缩短可滚区域；暂时忽略布局回弹产生的顶端 scroll，避免短页面反复开合。
-    stageCollapseLockedUntil = Date.now() + 260
-  }
-}
-function onStageScroll(event: Event) {
-  const scroller = event.target as HTMLElement | null
-  // 框选画布的滚动只是在帧里找位置；到达画布顶端也不能把页面舞台重新拉下来。
-  if (scroller?.closest('[data-stage-scroll-ignore]')) return
-  const scrollRange = scroller ? scroller.scrollHeight - scroller.clientHeight : 0
-  // 框体里有些内层会发 scroll，但自己并不能滚；不能把它的 0 误判成“回到顶部”。
-  if (scrollRange <= 1) return
-  updateStageCollapse(scroller?.scrollTop || 0)
-}
-function onWindowScroll() {
-  const root = document.documentElement
-  const scrollRange = root.scrollHeight - window.innerHeight
-  if (scrollRange <= 1) return
-  updateStageCollapse(window.scrollY || root.scrollTop || 0)
-}
 async function pauseScheduler() { await api.pauseExpeditions(30); schedulerWarning.value = ''; message.value = '已暂停自动远征 30 分钟' }
 
 // 通知中心事故单的「去看看」：按 entry 跳到对应页面/任务
@@ -650,7 +620,6 @@ watch(message, value => {
 })
 
 onMounted(async () => {
-  window.addEventListener('scroll', onWindowScroll, { passive: true })
   detectLauncherBridge()
   window.addEventListener('pywebviewready', detectLauncherBridge)
   await load()
@@ -661,7 +630,7 @@ onMounted(async () => {
     if (!jpMode) window.addEventListener('maamaru:scheduler-warning', onSchedulerWarning)
   }
 })
-onBeforeUnmount(() => { window.clearInterval(pollTimer); window.clearTimeout(resultTimer); window.clearTimeout(toastTimer); window.removeEventListener('scroll', onWindowScroll); window.removeEventListener('maamaru:scheduler-warning', onSchedulerWarning); window.removeEventListener('pywebviewready', detectLauncherBridge) })
+onBeforeUnmount(() => { window.clearInterval(pollTimer); window.clearTimeout(resultTimer); window.clearTimeout(toastTimer); window.removeEventListener('maamaru:scheduler-warning', onSchedulerWarning); window.removeEventListener('pywebviewready', detectLauncherBridge) })
 watch([homeFunctionsNav, editingHome, selected], () => {
   if (tab.value === 'office' && !editingHome.value) revealSelection()
 }, { flush: 'post' })
@@ -674,8 +643,6 @@ watch(selected, async () => {
 })
 watch(tab, value => {
   if (value === 'tasks' && (selected.value.startsWith('wf:') || selected.value === dailyKey)) selected.value = features.sortie
-  stageCollapsed.value = value === 'planning' && !!raidRecoveryRunId.value
-  if (stageCollapsed.value) stageCollapseLockedUntil = Date.now() + 260
   if (value === 'office' || value === 'tasks' || value === 'workflow' || value === 'devtools') lastWorkshopTab.value = value
   if (value !== 'report') reportEntry.value = 'report'
   if (value === 'system') systemMounted.value = true
@@ -684,18 +651,10 @@ watch(tab, value => {
 </script>
 
 <template>
-  <div class="shell" :class="{ 'stage-collapsed': stageCollapsed, 'ledger-mode': ledgerMode, 'workshop-open': workshopActive }">
-    <section class="honmaru-stage" :class="{ working: stageActive }" aria-label="まあ丸工作现场">
-      <div class="stage-brand"><strong>まあ丸</strong><small>{{ jpMode ? '日服本丸' : ledgerMode ? '纯净本丸账房' : '本丸管家' }}</small></div>
-      <StageActors :mood="stageMood" />
-      <div class="stage-status">
-        <small>{{ stagePlace }}</small>
-        <strong>{{ stageFlavor }}</strong>
-        <span>{{ stageSub }}</span>
-      </div>
-    </section>
-    <header class="topbar">
-      <nav class="topnav">
+  <div class="shell" :class="{ 'ledger-mode': ledgerMode, 'workshop-open': workshopActive }">
+    <header class="rail">
+      <div class="rail-brand">まあ丸<small>{{ jpMode ? '日服本丸' : ledgerMode ? '纯净账房' : '国服本丸' }}</small></div>
+      <nav class="rail-nav" aria-label="主导航">
         <button v-if="ledgerMode" class="nav-report active">本丸账房</button>
         <template v-else>
           <button class="nav-home" :class="{ active: tab === 'home' }" @click="tab = 'home'">我的本丸</button>
@@ -706,16 +665,23 @@ watch(tab, value => {
           <button class="nav-system" :class="{ active: tab === 'system' }" @click="tab = 'system'">设置</button>
         </template>
       </nav>
-      <div class="top-status">
-        <i :class="{ running: stageActive }"></i><span aria-live="polite">{{ ledgerMode ? '纯净模式' : control === 'player' ? '你在操作' : control === 'yielding' ? '等待安全交接' : stageActive ? '执务中' : '待命中' }}</span>
+      <div class="rail-control" :title="[stagePlace, stageFlavor, stageSub].join(' · ')">
+        <div class="rail-state">
+        <i :class="{ running: stageActive }"></i><span aria-live="polite">{{ ledgerMode ? '纯净模式' : control === 'player' ? '你在操作' : control === 'yielding' ? '等待安全交接' : stageActive ? '执务中' : '待命中' }}</span></div>
+        <small v-if="stageActive || connectionLost || stageResult">{{ connectionLost ? stageSub : stageActive ? stageSub : stageFlavor }}</small>
         <button v-if="!ledgerMode && !jpMode" type="button" class="player-control"
           :disabled="changingControl || control === 'yielding'"
           :title="control === 'auto' ? '等当前步骤或本圈安全结束，再暂停国服任务和远征排班' : control === 'yielding' ? '请等到出现交还按钮后再操作' : '恢复国服排班和等待中的任务'"
           @click="handover">{{ changingControl ? '确认中…' : control === 'player' ? '交还麻麻露' : control === 'yielding' ? '正在交接…' : '我要玩' }}</button>
+      </div>
+      <div class="rail-tools">
         <NotificationCenter v-if="!ledgerMode && !jpMode" @open-entry="openIncidentEntry" />
         <button v-if="launcherAvailable" class="launcher-return" type="button" title="返回启动器，不会停止正在运行的任务" :disabled="returningToLauncher" @click="returnToLauncher">{{ returningToLauncher ? '正在返回…' : '返回启动器' }}</button>
         <button class="theme-button" :title="theme === 'washi' ? '切换像素主题' : '切换和纸主题'" :aria-label="theme === 'washi' ? '切换像素主题' : '切换和纸主题'" @click="toggleTheme"></button>
         <a v-if="!ledgerMode && !jpMode" href="/legacy">旧版备用</a>
+      </div>
+      <div class="rail-garden">
+        <Onigiri :mood="stageMood" />
       </div>
     </header>
     <nav v-if="!ledgerMode && workshopActive" class="workshop-nav" aria-label="功能">
@@ -734,7 +700,7 @@ watch(tab, value => {
         <button type="button" :class="{ active: swordView === 'formation' }" @click="swordView = 'formation'">部队预设</button>
       </div>
     </nav>
-    <MaamaruFrame v-if="!loading && tab === 'tasks'" variant="tasks" page-class="layout" @scroll="onStageScroll">
+    <MaamaruFrame v-if="!loading && tab === 'tasks'" variant="tasks" page-class="layout">
       <nav class="sidebar">
         <template v-for="group in scriptGroups" :key="group.label">
           <details class="task-nav-group" open>
@@ -803,7 +769,7 @@ watch(tab, value => {
       </section>
     </MaamaruFrame>
     <MaamaruFrame v-else-if="!loading && tab === 'home'" variant="single" page-class="single-layout personal-home-page"><HonmaruHome :server="appServer" :activity="jpMode ? null : dashboardRun" :busy="jpMode ? false : running" @office="tab = 'office'" @report="tab = 'report'" @records="reportEntry = 'records'; tab = 'report'" @planning="tab = 'planning'" @resume-raid="openRaidRecovery" /></MaamaruFrame>
-    <MaamaruFrame v-else-if="!loading && tab === 'office'" variant="overview" page-class="overview-layout" @scroll="onStageScroll">
+    <MaamaruFrame v-else-if="!loading && tab === 'office'" variant="overview" page-class="overview-layout">
       <aside class="home-functions" :class="{ editing: editingHome }">
         <div class="home-functions-head">
           <h2>常用功能</h2>
@@ -886,17 +852,17 @@ watch(tab, value => {
         <p v-if="message" class="toast" role="status" @click="message = ''">{{ message }}</p>
       </section>
     </MaamaruFrame>
-    <MaamaruFrame v-else-if="!loading && (tab === 'report' || tab === 'planning')" variant="single" page-class="single-layout report-page" @scroll="onStageScroll">
+    <MaamaruFrame v-else-if="!loading && (tab === 'report' || tab === 'planning')" variant="single" page-class="single-layout report-page">
       <ReportPanel :active-script="running ? current : null" @open-dismantle-list="openDismantleList" :server="appServer" :recovery-run-id="raidRecoveryRunId" :ledger-mode="ledgerMode" :running="running" :initial-section="reportEntry" :page-section="ledgerMode ? undefined : tab === 'planning' ? 'planning' : 'report'" @gameplay-settings-saved="(script, value) => params[script] = { ...params[script], ...value }" @open-planning="tab = 'planning'" @open-wishlist="openWishlist" @open-expedition="openExpeditionPlanning" @open-activity="openActivityTask" />
     </MaamaruFrame>
-    <MaamaruFrame v-else-if="!loading && (tab === 'swords' || tab === 'archive')" variant="single" page-class="single-layout archive-page" @scroll="onStageScroll"><SwordArchivePanel v-if="swordView === 'archive'" :server="jpMode ? 'jp' : ''" :running="running" :current="current" :stopping="stopping" :starting="startingScript === 'sword_inventory'" @run-inventory="runScript('sword_inventory')" /><FormationPanel v-else :server="appServer" :running="running" :current="current" :stopping="stopping" :starting="startingScript === 'sword_inventory'" @run-inventory="runScript('sword_inventory')" @stop="stop" @notify="message = $event" /></MaamaruFrame>
+    <MaamaruFrame v-else-if="!loading && (tab === 'swords' || tab === 'archive')" variant="single" page-class="single-layout archive-page"><SwordArchivePanel v-if="swordView === 'archive'" :server="jpMode ? 'jp' : ''" :running="running" :current="current" :stopping="stopping" :starting="startingScript === 'sword_inventory'" @run-inventory="runScript('sword_inventory')" /><FormationPanel v-else :server="appServer" :running="running" :current="current" :stopping="stopping" :starting="startingScript === 'sword_inventory'" @run-inventory="runScript('sword_inventory')" @stop="stop" @notify="message = $event" /></MaamaruFrame>
     <div v-else-if="loading" class="loading">正在整理本丸配置……</div>
     <!-- 系统设置表单保留组件，切去别的页签再回来不丢已填的内容。 -->
-    <MaamaruFrame v-if="!loading && (tab === 'system' || systemMounted)" v-show="tab === 'system'" variant="single" page-class="single-layout system-page" @scroll="onStageScroll"><SystemPanel :server="appServer" :inbox-request="inboxSettingsRequest" @open-inbox-task="openInboxTask" @scroll="onStageScroll" /></MaamaruFrame>
+    <MaamaruFrame v-if="!loading && (tab === 'system' || systemMounted)" v-show="tab === 'system'" variant="single" page-class="single-layout system-page"><SystemPanel :server="appServer" :inbox-request="inboxSettingsRequest" @open-inbox-task="openInboxTask" /></MaamaruFrame>
     <!-- 开发工具（模板/流程工坊）：框选、命名都是未保存草稿，切走后保留组件，回来继续。 -->
-    <MaamaruFrame v-if="!loading && devToolsEnabled && (tab === 'devtools' || devtoolsMounted)" v-show="tab === 'devtools'" variant="single" page-class="single-layout devtools-page" @scroll="onStageScroll"><DevToolsPanel /></MaamaruFrame>
+    <MaamaruFrame v-if="!loading && devToolsEnabled && (tab === 'devtools' || devtoolsMounted)" v-show="tab === 'devtools'" variant="single" page-class="single-layout devtools-page"><DevToolsPanel /></MaamaruFrame>
     <!-- Keep the editor mounted after first use, including in-flight saves and scroll position. -->
-    <MaamaruFrame v-if="!loading && (tab === 'workflow' || workflowDraft)" v-show="tab === 'workflow'" variant="single" page-class="single-layout workflow-page" @scroll="onStageScroll"><WorkflowPanel ref="workflowPanel" v-model:draft="workflowDraft" :preset-jump="presetJump" :active="tab === 'workflow'" :running="running" :current="current" :stopping="stopping" :busy="startingWorkflow" :running-workflow="runningWorkflow" @started="workflowStarted" @saved="workflowSaved" @deleted="workflowDeleted" @stop="stop" @office="tab = 'office'" /><p v-if="message" class="toast" @click="message = ''">{{ message }}</p></MaamaruFrame>
+    <MaamaruFrame v-if="!loading && (tab === 'workflow' || workflowDraft)" v-show="tab === 'workflow'" variant="single" page-class="single-layout workflow-page"><WorkflowPanel ref="workflowPanel" v-model:draft="workflowDraft" :preset-jump="presetJump" :active="tab === 'workflow'" :running="running" :current="current" :stopping="stopping" :busy="startingWorkflow" :running-workflow="runningWorkflow" @started="workflowStarted" @saved="workflowSaved" @deleted="workflowDeleted" @stop="stop" @office="tab = 'office'" /><p v-if="message" class="toast" @click="message = ''">{{ message }}</p></MaamaruFrame>
     <div v-if="!ledgerMode && !jpMode && schedulerWarning" class="scheduler-warning"><strong>远征即将接管游戏</strong><span>{{ schedulerWarning }}</span><button @click="pauseScheduler">先别动游戏</button></div>
     <SwordListDrawer
       :open="advancedDrawer === 'pumpkin'"

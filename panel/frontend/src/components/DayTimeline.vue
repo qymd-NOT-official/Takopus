@@ -606,8 +606,6 @@ async function focusRaidRecovery() {
     .find(element => element.dataset.raidRecovery === runId)
   if (!target) return
   focusedRecoveryId = runId
-  const stage = document.querySelector('.honmaru-stage')
-  await Promise.all((stage?.getAnimations() || []).map(animation => animation.finished.catch(() => undefined)))
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   if (!target.isConnected) return
   stopRecoveryTracking()

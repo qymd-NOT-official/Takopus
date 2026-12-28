@@ -3,10 +3,6 @@ defineProps<{
   variant: 'overview' | 'tasks' | 'single'
   pageClass?: string
 }>()
-
-const emit = defineEmits<{
-  (event: 'scroll', value: Event): void
-}>()
 </script>
 
 <template>
@@ -15,8 +11,7 @@ const emit = defineEmits<{
     金边是底座被上层面板遮住后露出的部分，不可“优化”为 border、outline 或伪元素，
     否则滚动内容会被浮在线上的描边切穿。
   -->
-  <!-- scroll 不冒泡；用捕获阶段把框体、像素主题内层和执务台各栏的滚动统一上报。 -->
-  <main class="maamaru-frame" :class="[`${variant}-frame`, pageClass]" @scroll.capture="emit('scroll', $event)">
+  <main class="maamaru-frame" :class="[`${variant}-frame`, pageClass]">
     <div class="maamaru-surface">
       <slot />
     </div>
