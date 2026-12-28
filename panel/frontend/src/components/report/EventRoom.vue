@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, watchEffect } from 'vue'
-import { roomFor, until } from './eventRoom'
+import { rewardSteps, roomFor, until } from './eventRoom'
 import HanafudaScene from './HanafudaScene.vue'
 import type { EventTimelineReport } from '../../types'
 
@@ -92,29 +92,16 @@ watch([now, boundary, () => props.visible], ([ms, at, visible]) => {
     <section v-if="tab === 'rewards'" class="pane">
       <h3>累计玉奖励 <small>按本期进度标记，实际领取以游戏为准</small></h3>
       <div v-if="room.flower?.steps.length" class="rewards">
-        <article
-          v-for="(step, i) in room.flower.steps"
-          :key="step"
-          :class="{ reached: room.current != null && room.current >= step }"
-        >
-          <i aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</i>
-          <div>
-            <small>{{ fmt(step) }} 玉</small><b>{{ room.flower.reward }} × 1</b>
-          </div>
-          <small>{{
-            room.current != null && room.current >= step
-              ? '已达标'
-              : step > room.target
-                ? '目标外'
-                : step === room.target
-                  ? '目标'
-                  : room.upcoming
-                    ? '未开幕'
-                    : room.current == null
-                      ? '待同步'
-                      : '未达'
-          }}</small>
-        </article>
+        <div class="prize">
+          <b>{{ room.flower.reward }}</b>
+          <small>每档 1 振 · 共 {{ room.flower.steps.length }} 振</small>
+        </div>
+        <ol aria-label="奖励档位">
+          <li v-for="step in rewardSteps(room)" :key="step.value" :class="{ reached: step.reached, goal: step.goal }">
+            <b>{{ step.label }}</b>
+            <small>{{ step.status }}</small>
+          </li>
+        </ol>
       </div>
       <p v-else>{{ room.budget.message }}</p>
       <p>{{ room.entry.note }}</p>
@@ -212,8 +199,7 @@ p {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.stats,
-.rewards {
+.stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -321,38 +307,37 @@ h3 {
   flex-wrap: wrap;
 }
 .rewards {
-  gap: 10px;
-  margin-top: 12px;
-}
-article {
-  border: 1px solid #c0cbbb;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(155px, 25%) 1fr;
   align-items: center;
-  gap: 10px;
-  padding: 12px 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #c0cbbb;
   background: #f3f6ed;
 }
-article > small {
-  margin-left: auto;
+.prize {
+  padding-left: 12px;
+  border-left: 4px solid #c49344;
 }
-article i {
-  font:
-    bold 17px/36px Consolas,
-    monospace;
-  background: #f9dc96;
-  color: #79482f;
-  border: 1px solid #946c46;
-  box-shadow: inset 0 0 0 2px #ffefbf;
+.rewards ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(80px, 100%), 1fr));
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.rewards li {
   text-align: center;
-  width: 30px;
+  border-left: 1px solid #c0cbbb;
 }
-article.reached {
-  background: #e0efda;
-  border-color: #528571;
+.rewards li b { font-size: 15px }
+.goal b { color: #86451b }
+.goal small {
+  background: #ffe6a8;
+  color: #693816;
+  padding: 1px 5px;
 }
-.rewards b {
-  font-size: 14px;
-}
+.reached b::before { content: '✓ '; color: #205840 }
 .pane p {
   color: #52685b;
   font-size: 13px;
@@ -420,11 +405,20 @@ article.reached {
   }
   .rewards {
     grid-template-columns: 1fr;
-    gap: 6px;
+    gap: 10px;
+    padding: 9px 4px;
   }
-  article {
-    padding: 6px 9px;
+  .prize {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    margin-left: 6px;
+    padding-left: 8px;
   }
+  .rewards li:first-child { border-left: none }
+  .rewards li b { font-size: 13px }
+  .rewards small { font-size: 12px }
 }
 @media (max-width: 370px) {
   .ticker {

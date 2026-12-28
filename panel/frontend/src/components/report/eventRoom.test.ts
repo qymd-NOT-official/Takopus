@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { roomFor, until } from './eventRoom'
+import { rewardSteps, roomFor, until } from './eventRoom'
 import type { EventTimelineReport } from '../../types'
 
 function timeline(active = false, current: number | null = null): EventTimelineReport {
@@ -69,4 +69,12 @@ describe('秘宝之里作战室', () => {
     expect(until(100, 99)).toBe('1 分钟')
     expect(until(100, 100)).toBe('等待日历更新')
   })
+})
+it('同一振的各档独立标记，达到目标仍保留目标位置', () => {
+  const room = roomFor(timeline(true, 200000), preview)!
+  const steps = rewardSteps({ ...room, target: 200000 })
+  expect(steps.map(s => s.status)).toEqual(['已达标', '目标 · 已达标', '目标外'])
+  expect(steps.map(s => s.label)).toEqual(['10 万玉', '20 万玉', '30 万玉'])
+  expect(rewardSteps({ ...room, current: null })[0].status).toBe('待同步')
+  expect(rewardSteps({ ...room, flower: null })).toEqual([])
 })

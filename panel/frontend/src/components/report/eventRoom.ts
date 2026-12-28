@@ -2,6 +2,21 @@ import type { api } from '../../api'
 import type { EventTimelineReport } from '../../types'
 type Flower = NonNullable<Awaited<ReturnType<typeof api.delegatePreview>>['flower']>
 const fmt = (v: number) => v.toLocaleString('zh-CN')
+export function rewardSteps(room: NonNullable<ReturnType<typeof roomFor>>) {
+  return (room.flower?.steps ?? []).map(value => {
+    const goal = value === room.target
+    const reached = room.current != null && room.current >= value
+    const label = value % 10000 === 0 ? value / 10000 + ' 万玉' : fmt(value) + ' 玉'
+    let status = '未达'
+    if (reached) status = '已达标'
+    else if (value > room.target) status = '目标外'
+    else if (room.upcoming) status = '未开幕'
+    else if (room.current == null) status = '待同步'
+    if (goal) status = status === '未达' ? '本期目标' : '目标 · ' + status
+    return { value, label, reached, goal, status }
+  })
+}
+
 export function eventDate(value: string) {
   const d = new Date(new Date(value).getTime() + 8 * 3600000)
   return d.toISOString().slice(5, 16).replace('-', '/').replace('T', ' ')
