@@ -6,7 +6,7 @@ import { eventTime, resourceLabel } from './reportModel'
 defineProps<{ stock: ClientInventory | null; jp: boolean; readAt: number; reading: boolean; busy: boolean; showBalances: boolean }>()
 defineEmits<{ read: [] }>()
 const icons = {
-  小判: { pixel: 'koban' }, 甲州金: { file: 'koushu-gold.png' },
+  小判: { pixel: 'koban' }, 甲州金: { pixel: 'koshuGold' },
   委托符: { file: 'request-token.png' }, 加速符: { file: 'speed-token.png' },
   木炭: { pixel: 'charcoal' }, 玉钢: { pixel: 'tamahagane' },
   冷却材: { pixel: 'waterTray' }, 砥石: { pixel: 'whetstone' },

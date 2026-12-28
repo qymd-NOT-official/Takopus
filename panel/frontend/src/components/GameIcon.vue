@@ -4,6 +4,7 @@ import DeskIcon from './report/delegation/DeskIcon.vue'
 
 const pal: Record<string, string> = {x:'#233550',d:'#475265',r:'#ce5645',s:'#ff9675',o:'#ae6038',g:'#f5b650',y:'#ffdf94',c:'#fff7d5',b:'#61adfa',a:'#799aae',w:'#d2e9ed',l:'#77b27c',v:'#328369'}
 const art = {
+  koshuGold: '.....xxxx/...xxcyyyxx/..xccggggyyx/.xcygyooygygx/.xygyyooyygox/xygyyoyyoyygox/xygooyccyoogox/xygooyycyoogox/xggyyoyyoyygox/.xogyyooyygox/.xoggyooyggox/..xoggggggox/...xxooooxx/.....xxxx',
   koban: '....xxxxxxx/..xxgyccyygx/.xyygggccygox/.xggygggccgox/.xogogogccgox/.xggggggccgox/xxxoooxxxxgoxx/xyyyggyyccggox/xggygggggccgox/xogogoogoccoox/xggggggggccgox/.xxogogogccox/..xxxxxxxxxx',
   charcoal: '/....xxxxxxxx/..xxwaaaadddx/..xwxdxxxxxdx/.xdaxddddddxx/.xxxxxxxxxxx/xwaxdxxwaaaddx/xaxwxxwxdxxxdx/xwxdxdaxdddddx/.xxxxwxdxxxxx/.....xxxx',
   tamahagane: '/......xxx/....xxwcwx/...xwcwawcx/..xcawdxwacx/..xwdcwwdcax/.xdaxawdxwdx/.xdddxdadddx/.ogxxxxxxxgo/ogyyyyyyygggo/ogggggggggggo/.ooooooooooo',
