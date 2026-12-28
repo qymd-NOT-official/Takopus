@@ -58,6 +58,7 @@ def preview(store, card, now, difficulty):
                          ("（含开场估计）" if opening else "（不含手中余票）") +
                          f"，补票约需 {cost:,} 小判。")
     return dict(upcoming=opening, cost=cost, days=days, target=target, current=current, lines=lines,
+                sample=dict(average=rate, runs=len(points), prior=prior) if rate else None,
                 dailyRuns=min(99, ceil(runs/days) if runs is not None else 3),
                 price=price, source=card["announcement"], reward=card["reward_sword"],
                 steps=card["reward_steps"], period=f"{start:%m/%d %H:%M} 至 {end:%m/%d %H:%M}")

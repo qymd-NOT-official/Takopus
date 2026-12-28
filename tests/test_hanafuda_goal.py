@@ -81,12 +81,14 @@ def test_samples_reset_and_manual_progress(season, monkeypatch):
         record(old+n*300, 1000, 300000)
     report = hanafuda_goal.preview(store, card, start-10, 4)
     assert report["dailyRuns"] == 22 and report["target"] == 300000
+    assert report["sample"] == dict(average=1000, runs=3, prior=True)
     assert report["current"] is None and "上期" in str(report) and "84 张" in str(report)
     for n in range(3):
         record(start+n*300, 500, 150000)
     record(start+900, 2000, 152000, difficulty=1)
     report = hanafuda_goal.preview(store, card, start+1000, 4)
     assert "场均 500 玉" in str(report) and report["current"] == 152000
+    assert report["sample"] == dict(average=500, runs=3, prior=False)
     monkeypatch.setattr(delegation.time, "time", lambda: start+1200)
     store.record_event("hanafuda.total_observed", dict(tama_total=300100))
     report = hanafuda_goal.preview(store, card, start+1201, 4)

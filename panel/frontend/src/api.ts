@@ -71,6 +71,7 @@ export const api = {
     flowerPartyNote?: string | null
     flowerPartyOrder?: string[] | null
     flower?: {
+      sample?: { average: number; runs: number; prior: boolean } | null
       upcoming: boolean; period: string; cost?: number | null; target: number; current: number | null; reward: string
       steps: number[]; dailyRuns: number; lines: string[]; price: number; source: string
       outlook?: { cash: string[]; routes: string[]; warning: string; fallback?: string } | null

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import FlowerParty from './FlowerParty.vue'
+import DeskIcon from './DeskIcon.vue'
 import { useDelegate, type Goal } from './useDelegate'
 
 const emit = defineEmits<{ edit: [goal: Goal, showBudget?: boolean] }>()
@@ -9,10 +11,18 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
   const goal = sections[group.title]
   const lines = group.lines
   const headline = goal === 'daily' ? lines.map(line => line.split(' · ')[0]).join('、')
-    : goal === 'event' && plan.value?.flowerPartyOrder ? lines[0] + ' · 临时编队，整批结束还原'
-    : goal === 'training' ? lines[0] : lines.join('、')
-  return { title: group.title, goal, headline }
+    : goal === 'event' || goal === 'training' ? lines[0] : lines.join('、')
+  const notes = goal === 'daily' ? lines.filter(line => line.includes(' · '))
+    : goal === 'training' ? lines.slice(1) : []
+  return { title: group.title, goal, headline, notes }
 }))
+const forecast = computed(() => {
+  const f = flower.value
+  const runs = plan.value?.limits.eventRuns
+  if (!plan.value?.harvest || !f || f.upcoming || !f.sample || typeof runs !== 'number' || runs < 1
+    || (f.current != null && f.current >= f.target)) return null
+  return { ...f.sample, count: runs, gain: Math.round(f.sample.average * runs) }
+})
 </script>
 
 <template>
@@ -21,6 +31,7 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
       <h3>本次安排</h3>
       <small v-if="plan?.progress?.length">北京时间 4 点换日</small>
     </div>
+    <FlowerParty v-if="choices.flowerLineup && notice" />
     <p v-if="notice">预览未更新，重新预览后再核对安排。</p>
     <p v-else-if="!choices.goals.length">勾选想交给麻麻露的事，可以只做一项。</p>
     <template v-else-if="plan && !loading">
@@ -43,14 +54,25 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
       <small v-if="plan.progress?.length && !choices.goals.includes('daily') && !plan.todayTarget">按本次指定次数执行，不扣除已打次数。</small>
       <ol>
         <li v-for="group in groups" :key="group.title">
-          <b>{{ group.title }}</b>
+          <b><DeskIcon v-if="group.goal" :icon="group.goal" />{{ group.title }}</b>
           <div>
             {{ group.headline }}
-            <small v-if="group.goal === 'event' && !choices.goals.includes('event')">日课已包含这项活动。想多打几次，可勾选活动。</small>
+            <details v-if="group.notes.length" class="notes">
+              <summary>{{ group.goal === 'daily' ? '看派队和次数' : '看练级安排' }}</summary>
+              <small v-for="line in group.notes" :key="line">{{ line }}</small>
+            </details>
+            <small v-if="group.goal === 'event' && !choices.goals.includes('event')">日课已包含这项活动。想调整圈数，可勾选活动。</small>
             <small v-if="group.goal === 'event' && choices.flowerTickets && flower">补票上限 {{ choices.flowerTickets }} 张 · 最多 {{ (choices.flowerTickets * flower.price).toLocaleString() }} 小判</small>
             <small v-if="group.goal === 'training' && choices.releaseBench">本次允许解除队外刀装</small>
           </div>
           <button v-if="group.goal" :aria-label="'调整' + group.title" @click="emit('edit', group.goal)">调整</button>
+          <div v-if="group.goal === 'event' && plan.harvest" class="sortie">
+            <div v-if="forecast" class="estimate">
+              <strong>跑满 {{ forecast.count }} 圈约得 {{ forecast.gain.toLocaleString() }} 玉</strong>
+              <small>{{ forecast.prior ? '上期' : '本期' }}同难度 {{ forecast.runs }} 圈 · 场均 {{ Math.round(forecast.average).toLocaleString() }} 玉</small>
+            </div>
+            <FlowerParty v-if="plan.canFlowerLineup || choices.flowerLineup" />
+          </div>
         </li>
       </ol>
       <div v-if="flower && (flower.upcoming || plan.harvest)" class="outlook">
@@ -59,7 +81,8 @@ const groups = computed(() => (plan.value?.review ?? []).map(group => {
           <span>目标 {{ flower.target.toLocaleString() }} 玉</span>
           <button @click="emit('edit', 'event', true)">看预算 ›</button>
         </div>
-        <small>{{ flower.lines[0] }}{{ flower.dailyRuns ? '每天约 ' + flower.dailyRuns + ' 次。' : '' }}</small>
+        <progress v-if="flower.current != null" :max="flower.target" :value="Math.min(flower.current, flower.target)" aria-label="累计玉进度" />
+        <small>{{ flower.lines[0] }}{{ flower.dailyRuns && flower.sample ? '每天约 ' + flower.dailyRuns + ' 次。' : '' }}</small>
       </div>
     </template>
     <p v-else>正在核对本丸记录…</p>
@@ -82,7 +105,13 @@ summary small { grid-column:1/-1 }
 summary small::after { content:' ＋'; float:right }
 details[open] summary small::after { content:' −' }
 ol { list-style:none; padding:0; margin:8px 0 0 }
-li { display:grid; grid-template-columns:3em 1fr auto; gap:8px; padding:10px 0; align-items:baseline }
+li { display:grid; grid-template-columns:4.4em minmax(0,1fr) auto; gap:4px 8px; padding:10px 0; align-items:baseline }
+li>b { display:flex; gap:6px; align-items:center }
+.notes { background:none; padding:0; border:0; margin-top:4px }
+.notes summary { display:list-item; color:var(--accent); font-size:13px }
+.sortie { grid-column:2/-1 }
+.estimate { display:flex; align-items:baseline; gap:2px 12px; flex-wrap:wrap; color:var(--accent) }
+progress { display:block; width:100%; height:9px; margin:6px 0; accent-color:#986d21 }
 li+li { border-top:1px solid var(--rule) }
 li button { font-size:13px; padding:1px 8px; border:1px solid #a5b5a7; background:var(--chrome); box-shadow:inset 1px 1px white,inset -1px -1px #c3cdc0 }
 .outlook { background:#fcf5d9; padding:8px 12px; border-left:3px solid #d2a650; margin-top:4px }
@@ -95,5 +124,7 @@ li button { font-size:13px; padding:1px 8px; border:1px solid #a5b5a7; backgroun
   summary span { font-size:13px }
   summary small { font-size:12px }
   li { gap:6px; grid-template-columns:2.3em minmax(0,1fr) auto }
+  li>b svg { display:none }
+  .sortie { grid-column:1/-1 }
 }
 </style>
