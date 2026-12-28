@@ -31,6 +31,8 @@ const title = computed(() => {
   return choices.goals.length ? choices.goals.map(key => names[key]).join('、') : '今天想做什么？'
 })
 async function open(key: Goal, showBudget = false) {
+  const fromReview = reviewing.value
+  reviewing.value = false
   focus.value = key
   editing.value = true
   await nextTick()
@@ -41,7 +43,7 @@ async function open(key: Goal, showBudget = false) {
     return
   }
   content.value?.focus({ preventScroll: true })
-  if ((content.value?.getBoundingClientRect().top ?? 0) > window.innerHeight / 2)
+  if (fromReview || (content.value?.getBoundingClientRect().top ?? 0) > window.innerHeight / 2)
     content.value?.scrollIntoView({ block: 'start' })
 }
 </script>
@@ -73,7 +75,7 @@ async function open(key: Goal, showBudget = false) {
       <div v-for="line in plan?.warnings" :key="line">{{ line }}</div>
     </div>
     <DelegateResult v-if="!reviewing && !editing" />
-    <DelegateReview v-if="reviewing" />
+    <DelegateReview v-if="reviewing" @edit="open" />
     <template v-else>
       <div class="side">
         <fieldset>

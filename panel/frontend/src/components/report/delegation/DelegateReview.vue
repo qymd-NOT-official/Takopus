@@ -1,18 +1,30 @@
 <script setup lang="ts">
-import { useDelegate } from './useDelegate'
+import { names, useDelegate, type Goal } from './useDelegate'
 
 const { plan, choices, reviewAdvice, reviewing, busy, held, host, start } = useDelegate()
+const emit = defineEmits<{ edit: [key: Goal] }>()
+const goals = new Map((Object.keys(names) as Goal[]).map(key => [names[key], key]))
+function edit(title: string) {
+  const goal = goals.get(title)
+  if (goal) emit('edit', goal)
+}
 </script>
 
 <template>
   <section v-if="reviewing && plan" class="sheet review">
-    <h3>麻麻露会按这个顺序做</h3>
-    <small>先启动并登录。开工前复核委托内容。已指定的带练队伍和地图不会自动换掉。</small>
-    <div v-for="group in plan.review" :key="group.title" class="group">
-      <b>{{ group.title }}</b>
-      <div>
-        <div v-for="(line, i) in group.lines" :key="i">{{ line }}
-          <small v-if="group.title === '日课' && plan.choreNotes?.[i]">{{ plan.choreNotes[i] }}</small>
+    <header>
+      <h3>本次委托单</h3>
+      <small>先启动并登录，核对后依次执行。<template v-if="choices.goals.includes('training')">已指定的带练队伍和地图不会自动换掉。</template></small>
+    </header>
+    <div v-for="(group, index) in plan.review" :key="group.title" class="group">
+      <div class="stage">
+        <b><span>{{ index + 1 }}</span>{{ group.title }}</b>
+        <button v-if="goals.has(group.title)" :disabled="busy || held" :aria-label="'调整' + group.title" @click="edit(group.title)">调整</button>
+      </div>
+      <div class="tasks">
+        <div v-for="(line, i) in group.lines" :key="i" class="task">
+          <span>{{ line }}</span>
+          <small v-if="group.title === '日课' && plan.choreNotes?.[i]" :class="{ done: ['已领取','已确认完成'].includes(plan.choreNotes[i]) }">{{ plan.choreNotes[i] }}</small>
         </div>
         <small v-if="group.title === '远征' && choices.skipDispatch.length">
           本次不派部队{{ choices.skipDispatch.join('、') }}，独立排班照常。
@@ -43,11 +55,22 @@ const { plan, choices, reviewAdvice, reviewing, busy, held, host, start } = useD
 
 <style scoped>
 .review { grid-column:1/-1; overflow-wrap:anywhere }
-.group { display:grid; grid-template-columns:4em minmax(0,1fr); gap:8px; border-bottom:1px solid #dee6d9; padding:14px 0 }
-.group b { color:#205840 }
+header,.task,.stage b { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 12px }
+header { padding-bottom:10px; border-bottom:2px solid var(--accent) }
+.group { display:grid; grid-template-columns:7em minmax(0,1fr); gap:14px; border-bottom:1px solid var(--rule); padding:10px 0 }
+.stage b { color:var(--accent); gap:8px; font-size:15px }
+.stage span { background:var(--accent); color:white; width:21px; text-align:center; line-height:21px; font: bold 14px/21px monospace }
+.stage button { margin-left:29px; font-size:13px; text-decoration:underline; text-underline-offset:3px }
+.tasks { align-self:center }
+.task { justify-content:space-between; padding:3px 0 }
+.task + .task { border-top:1px dotted var(--rule) }
+.task .done { color:var(--accent); font-weight:600 }
+.done::before { content:'✓ ' }
 .group summary { cursor:pointer }
 .confirm { display:flex; justify-content:flex-end; gap:24px; margin-top:16px }
-@media (max-width: 540px) {
+@media (max-width: 660px) {
   .group { grid-template-columns: 1fr; gap: 4px }
+  .stage { display:flex; align-items:center; justify-content:space-between; background:var(--wash); padding-right:8px }
+  .stage button { padding:5px }
 }
 </style>
