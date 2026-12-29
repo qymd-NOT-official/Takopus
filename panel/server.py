@@ -1730,6 +1730,8 @@ register_script("apply_training_captains", "更换练级支援队长",
 
 
 # ── 日服 ──
+from touken.jp_expedition_routes import ROUTES as JP_ROUTES, preserve_route as preserve_jp_route
+
 # 日服远征手动派遣：与国服设备链路完全分离，走 touken.jp_expedition。
 # 只派一支部队（选时代+小图卡位），出发前验出重伤绝不派遣；
 _JP_EXPEDITION_SAKURA = {
@@ -1745,20 +1747,24 @@ def _build_jp_expedition(config_path, params):
 
 
 register_script("jp-expedition", "日服远征",
-                "日服远征手动派遣：选时代和小图卡位，派一支部队去跑远征。"
+                "选择部队和远征路线，出发前核对游戏中选中的图名。"
                 "出发前验出重伤绝不派遣；验伤或结果不明确就停，绝不假绿。"
                 "可选派遣前补花。",
                 _build_jp_expedition,
                 params=[{"key": "team_no", "type": "select", "label": "部队",
                          "options": [[str(i), f"部队{'一二三四五'[i - 1]}"] for i in range(1, 6)],
                          "default": "1"},
-                        {"key": "era", "type": "select", "label": "时代",
+                        {"key": "route", "type": "select", "label": "远征路线",
+                         "options": [[code, f"{code} · {name} · {duration}"]
+                                     for code, (name, duration) in JP_ROUTES.items()] + [["manual", "沿用旧设置（按卡位）"]],
+                         "default": "A1", "help": "时间按小时和分钟显示。列出全部普通远征，未解锁的路线无法派遣。"},
+                        {"key": "era", "visibleWhen": {"key": "route", "is": "manual"}, "type": "select", "label": "时代",
                          "options": [[str(i), f"时代{'一二三四五'[i - 1]}"] for i in range(1, 6)],
                          "default": "1"},
-                        {"key": "map_slot", "type": "select", "label": "小图卡位",
+                        {"key": "map_slot", "visibleWhen": {"key": "route", "is": "manual"}, "type": "select", "label": "小图卡位",
                          "options": [[str(i), f"卡位{'一二三四'[i - 1]}"] for i in range(1, 5)],
                          "default": "1"},
-                        {"key": "map_name", "type": "text", "label": "日文图名",
+                        {"key": "map_name", "visibleWhen": {"key": "route", "is": "manual"}, "type": "text", "label": "日文图名",
                          "default": "鳥羽・伏見",
                          "help": "选完图后用来确认选中了目标图；默认 鳥羽・伏見（时代一卡位一）"},
                         _JP_EXPEDITION_SAKURA],
@@ -3004,8 +3010,14 @@ async def api_delete_custom_formation(fid: str, server: str = ""):
 def _jp_presets():
     path = JP_DATA_DIR / "state" / "workflows.json"
     if not path.exists():
-        return jp_workflow.legacy_presets(_load_panel_settings("jp"))
-    return _workflow.load_presets(path=path)
+        presets = jp_workflow.legacy_presets(_load_panel_settings("jp"))
+    else:
+        presets = _workflow.load_presets(path=path)
+    for preset in presets:
+        for node in preset["nodes"]:
+            if node.get("type") == "jp-expedition":
+                preserve_jp_route(node.get("params"))
+    return presets
 
 
 def _edit_jp_preset(body, preset_id=None, *, delete=False):
@@ -5577,6 +5589,8 @@ async def api_get_saved_settings(server: str = ""):
     """获取服务器端保存的面板设置（所有脚本的参数记忆）"""
     from .task_parameters import forge_params
     settings = _load_panel_settings(server)
+    if server == "jp":
+        preserve_jp_route(settings.get("params", {}).get("jp-expedition"))
     if server != "jp" and "forge" in settings.get("params", {}):
         settings["params"]["forge"] = forge_params(settings["params"]["forge"])
     return settings

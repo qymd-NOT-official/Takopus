@@ -90,6 +90,10 @@ def plan(params, scripts):
         saved = node.get("params", {})
         if not isinstance(saved, dict) or saved.keys() - fields.keys():
             raise FlowAborted(f"第{number}步参数已变化，请检查后重新保存")
+        if script == "jp-expedition":
+            from touken.jp_expedition_routes import preserve_route
+            saved = saved.copy()
+            preserve_route(saved)
         settings = {}
         for key, field in fields.items():
             default = 0 if key == "max_skips" else field["default"]

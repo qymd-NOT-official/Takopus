@@ -15,7 +15,7 @@ def test_jp_scripts_list_only_jp_scripts():
     expedition = data["scripts"]["jp-expedition"]
     assert expedition["label"] == "日服远征"
     assert {field["key"] for field in expedition["params"]} == {
-        "team_no", "era", "map_slot", "map_name", "sakura_before_dispatch"}
+        "team_no", "route", "era", "map_slot", "map_name", "sakura_before_dispatch"}
     for key in ("jp-expedition", "jp-expedition-collect", "jp-daily"):
         toggle = next(f for f in data["scripts"][key]["params"] if f["key"] == "sakura_before_dispatch")
         assert toggle["default"] is False

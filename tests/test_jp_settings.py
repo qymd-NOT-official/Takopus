@@ -57,3 +57,20 @@ def test_failed_replace_preserves_settings_and_backup(tmp_path, monkeypatch):
         server._save_panel_settings({"scenery": "spring"}, "jp")
     assert path.read_bytes() == original
     assert path.with_suffix(".json.bak").read_bytes() == original
+
+
+def test_old_jp_route_preserved_in_settings_and_workflow(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "JP_DATA_DIR", tmp_path / "jp")
+    client = TestClient(server.app)
+    old = {"era": "2", "map_slot": "1", "map_name": "公武合体運動"}
+    step = {"script": "jp-expedition", "params": old}
+    body = {"params": {"jp-expedition": old, "jp-workflow": {"nodes": [step]}}}
+    assert client.post("/api/saved-settings?server=jp", json=body).status_code == 200
+    path = tmp_path / "jp/state/panel_settings.json"
+    original = path.read_bytes()
+    params = client.get("/api/saved-settings?server=jp").json()["params"]
+    assert params["jp-expedition"] == {**old, "route": "manual"}
+    assert server._jp_presets()[0]["nodes"][0]["params"] == params["jp-expedition"]
+    plan = server.jp_workflow.plan({"nodes": [step]}, server._SCRIPTS)
+    assert plan[0][2]["route"] == "manual"
+    assert path.read_bytes() == original

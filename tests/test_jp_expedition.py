@@ -61,7 +61,7 @@ class FakeDevice:
         self.tokens = list(tokens)
         self.template_hits = {}
         self.frames = []
-        self.last = object()          # 无剧本帧时也保证「有画面」
+        self.last = Image.new('RGB', (1508, 1023))          # 无剧本帧时也保证「有画面」
         self.reloads = 0
         self.base_size = (1508, 1088)
 
@@ -122,7 +122,7 @@ def make_payload(members, status=1, team_no=1):
 
 HEALTHY_TEAM = [(1, 101, 3, 56, 56), (2, 102, 5, 33, 33)]
 HEAVY_TEAM = HEALTHY_TEAM + [(3, 103, 7, 10, 56)]    # 10/56 = 重伤
-MAP_TOKENS = [('鳥羽・伏見', 0.9, 100, 100)]
+MAP_TOKENS = [('鳥羽・伏見の戦い', 0.9, 100, 100)]
 
 
 def make_pack(tmp_path, points=None):
@@ -722,3 +722,29 @@ def test_jp_pack_expedition_assets_calibrated():
                 '@expedition/team-screen', '@expedition/depart',
                 '@directory/expedition', '@menu/expedition'):
         assert pack.resolve_template(ref).endswith('.png')
+
+
+def test_only_selected_expedition_header_is_proof():
+    host = make_host(happy_device(), None)
+    def read_header(frame):
+        assert frame.size == (548, 74)
+        return [('維新の記憶－二世直し一揆', .92, 240, 37)]
+    host._read_tokens = read_header
+    assert host._confirm_map_name('世直し一揆')
+    assert not host._confirm_map_name('鳥羽・伏見の戦い')
+    assert not host._confirm_map_name('二')
+    host._read_tokens = lambda frame: [('鳥羽', .98, 230, 30)]
+    assert not host._confirm_map_name('鳥羽・伏見の戦い')
+
+
+def test_expedition_routes_validate_before_opening_game():
+    from touken.jp_expedition_routes import ROUTES, check_name, route_params
+    assert len(ROUTES) == 20
+    assert route_params('B1') == (2, 1, '公武合体運動')
+    assert route_params('E4') == (5, 4, '奥州合戦')
+    for code in ROUTES:
+        assert check_name(*route_params(code)) == ROUTES[code][0]
+    with pytest.raises(ValueError, match='路线'):
+        list(jp_expedition.run_script(params={'route': 'F1'}))
+    with pytest.raises(ValueError, match='位置不符'):
+        list(jp_expedition.run_script(params={'era': '2', 'map_name': '鳥羽・伏見'}))

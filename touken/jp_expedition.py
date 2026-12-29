@@ -25,10 +25,10 @@ from __future__ import annotations
 
 import copy
 import json
-import re
 import time
 
 from . import jp_browser, jp_game_device, jp_ocr, jp_party, jp_sally
+from .jp_expedition_routes import check_name, kanji, route_params
 from .device_adapter import Point
 from .runtime_paths import JP_DATA_DIR
 
@@ -317,6 +317,12 @@ class JpExpedition(jp_sally.JpNavigator):
             yield f'{tag} ✗ 日服派遣必须告诉我要去哪个图（map_name 必填），停'
             return False
 
+        try:
+            selected_name = check_name(era, map_slot, map_name)
+        except ValueError as exc:
+            yield f'{tag} ✗ {exc}'
+            return False
+
         assets, missing = _resolve_refs(pack, _pick_map_refs(era, map_slot))
         if missing:
             yield f'{tag} ✗ 日服远征素材还没标定齐，缺：' + '；'.join(missing)
@@ -348,7 +354,7 @@ class JpExpedition(jp_sally.JpNavigator):
             yield f'{tag} 🗺️ 点小图卡位{map_slot}…'
             self.device.click(Point(*assets['map']))
             time.sleep(1.0)
-            if self._confirm_map_name(map_name):
+            if self._confirm_map_name(selected_name):
                 selected = True
                 break
         if not selected:
@@ -589,25 +595,18 @@ class JpExpedition(jp_sally.JpNavigator):
     # ==================== 识别小件 ====================
 
     def _confirm_map_name(self, map_name: str) -> bool:
-        """全屏 OCR 确认目标图名在画面上（选中后详情面板和卡列表都有名字）。
-
-        只比汉字、双向包含，防 OCR 吃掉「・」或详略名差异（照抄国服
-        _confirm_map_selected 的口径）。"""
-        target = re.sub(r'[^一-鿿]', '', map_name or '')
-        if len(target) < 2:
-            return True  # 名字太短没法对，别挡路
+        """只核对右上角已选路线。下面四张卡同时可见，不能证明点选成功。"""
+        target = kanji(map_name)
         frame = self.device.screenshot(force=True)
-        if frame is None:
+        if frame is None or len(target) < 2:
             return False
         try:
-            tokens = self._read_tokens(frame)
+            # 日服远征先選択页，基准宽 1508。名称可能与时代和卡号连读。
+            tokens = self._read_tokens(frame.crop((907, 157, 1455, 231)))
         except Exception:
             return False
-        for text, _score, _cx, _cy in tokens:
-            t = re.sub(r'[^一-鿿]', '', str(text))
-            if len(t) >= 2 and (t in target or target in t):
-                return True
-        return False
+        return any(score >= .85 and kanji(text).endswith(target)
+                   for text, score, _, _ in tokens)
 
     # ==================== 记录（只写日服数据目录） ====================
 
@@ -665,7 +664,11 @@ def run_script(config_path=None, params: dict | None = None):
         raise ValueError('时代编号应在 1-5 之间')
     if not 1 <= map_slot <= 4:
         raise ValueError('小图卡位应在 1-4 之间')
-    map_name = str(params.get('map_name') or DEFAULT_MAP_NAME).strip()
+    if params.get('route', 'manual') == 'manual':
+        map_name = str(params.get('map_name') or DEFAULT_MAP_NAME).strip()
+        check_name(era, map_slot, map_name)
+    else:
+        era, map_slot, map_name = route_params(params['route'])
 
     try:
         with jp_game_device.JpGameDevice(jp_browser.JpBrowser()) as device:
