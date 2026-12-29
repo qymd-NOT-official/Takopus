@@ -13,7 +13,7 @@ import time
 from urllib.parse import urlsplit
 
 from . import jp_browser_probe as frames
-from . import jp_listener
+from . import jp_listener, jp_window
 
 
 class BrowserError(RuntimeError):
@@ -76,6 +76,7 @@ class JpBrowser:
         self._page_id: str | None = None
         self._view: dict | None = None
         self._enforce_view = True
+        self._input_rect = None
         self._reload_started_at = 0.0
 
     # ---- 生命周期 ----
@@ -133,15 +134,26 @@ class JpBrowser:
         view = self._call('Page.getLayoutMetrics')['cssLayoutViewport']
         if view.get('clientWidth', 0) <= 0 or view.get('clientHeight', 0) <= 0:
             raise BrowserError('游戏画面尺寸无效，请恢复游戏窗口后重试')
+        rect = self._call('Runtime.evaluate', {
+            'expression': jp_window.MEASURE, 'returnByValue': True,
+        }).get('result', {}).get('value')
+        if isinstance(rect, list):
+            w, h, x, y, width, height = rect
+            if (width <= 0 or height <= 0 or abs(2*x+width-w) > 2
+                    or abs(2*y+height-h) > 2 or min(x, y) < -1):
+                raise BrowserError('日服游戏画面正在调整，请等窗口稳定后重试')
+            return dict(view, clientWidth=jp_window.WIDTH, clientHeight=jp_window.HEIGHT,
+                        game_rect=rect)
         return view
 
     def check_view(self) -> dict:
         """核对窗口尺寸与连接时一致；变了立即熔断，绝不盲点。"""
         current = self._read_view()
         base = self._view or current
-        if self._enforce_view and (current['clientWidth'], current['clientHeight']) != (
-                base['clientWidth'], base['clientHeight']):
+        if self._enforce_view and any(current.get(k) != base.get(k)
+                                      for k in ('clientWidth', 'clientHeight', 'game_rect')):
             raise BrowserError('游戏窗口尺寸已变化，已停止操作；请恢复窗口后重新开始')
+        self._input_rect = current.get('game_rect')
         return current
 
     def relaxed_view(self):
@@ -175,6 +187,8 @@ class JpBrowser:
         if self._socket is None:
             raise BrowserError('尚未连接游戏页面')
         try:
+            if self._input_rect and method == 'Input.dispatchMouseEvent':
+                params = jp_window.map_input(params, self._input_rect)
             self._socket.send(method, params or {})
         except ConnectionError:
             self.close()
@@ -297,14 +311,19 @@ class JpBrowser:
 
     def screenshot(self):
         """取一帧游戏画面（PIL RGB 图）；取帧前先核对窗口尺寸。"""
-        self.check_view()
+        view = self.check_view()
         encoded = self._call('Page.captureScreenshot',
                              {'format': 'png', 'fromSurface': True}, timeout=12)['data']
         from PIL import Image
         raw = base64.b64decode(encoded, validate=True)
         with Image.open(io.BytesIO(raw)) as picture:
             picture.load()
-            return picture.convert('RGB')
+            image = picture.convert('RGB')
+            if view.get('game_rect'):
+                if self.check_view().get('game_rect') != view['game_rect']:
+                    raise BrowserError('游戏窗口尺寸已变化，请重试')
+                return jp_window.restore_frame(image, view['game_rect'])
+            return image
 
     def click(self, nx: float, ny: float, settle: float = 0.1) -> None:
         """按画面归一化坐标点击一次（移动-按下-松开完整序列，只发不等应答）。"""

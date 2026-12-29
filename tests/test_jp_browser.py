@@ -3,7 +3,7 @@ import io
 
 import pytest
 
-from touken import jp_browser, jp_listener
+from touken import jp_browser, jp_listener, jp_window
 
 GAME = {'id': 'game', 'type': 'page',
         'url': 'https://pc-play.games.dmm.com/play/tohken',
@@ -41,6 +41,8 @@ class FakeSocket:
                 'frame_tree', {'frame': {'id': 'root', 'url': GAME['url']}})}
         if method == 'Page.createIsolatedWorld':
             return {'executionContextId': 7}
+        if method == 'Runtime.evaluate' and params['expression'] == jp_window.MEASURE:
+            return {'result': {'value': self.state.get('rect')}}
         if method == 'Runtime.evaluate':
             return {'result': {'value': self.state.get('kick_value', 'kicked')}}
         if method == 'Log.enable':
@@ -300,6 +302,7 @@ def test_kick_startup_evaluates_in_gadget_frame(fake, host):
         {'frame': {'id': 'gadget1', 'url': f'https://{host}/gadgets/ifr?aid=825012'}},
     ]}
     browser = jp_browser.JpBrowser().connect()
+    fake['sockets'][0].calls.clear()
     assert browser.kick_startup() is True
     socket = fake['sockets'][0]
     worlds = [params for method, params in socket.calls
@@ -313,6 +316,7 @@ def test_kick_startup_evaluates_in_gadget_frame(fake, host):
 
 def test_kick_startup_false_when_gadget_missing(fake):
     browser = jp_browser.JpBrowser().connect()   # 默认 frame_tree 只有根
+    fake['sockets'][0].calls.clear()
     assert browser.kick_startup() is False
     socket = fake['sockets'][0]
     assert not any(method == 'Runtime.evaluate' for method, _ in socket.calls)
@@ -321,6 +325,7 @@ def test_kick_startup_false_when_gadget_missing(fake):
 def test_kick_startup_false_when_gadget_is_error_shell(fake):
     fake['frame_tree'] = DEAD_TREE
     browser = jp_browser.JpBrowser().connect()
+    fake['sockets'][0].calls.clear()
     assert browser.kick_startup() is False
 
 
@@ -328,6 +333,7 @@ def test_kick_startup_false_when_main_missing(fake):
     fake['frame_tree'] = GADGET_TREE
     fake['kick_value'] = 'no-main'
     browser = jp_browser.JpBrowser().connect()
+    fake['sockets'][0].calls.clear()
     assert browser.kick_startup() is False
 
 
@@ -341,6 +347,48 @@ def test_kick_startup_true_when_game_frame_already_up(fake):
          ]},
     ]}
     browser = jp_browser.JpBrowser().connect()
+    fake['sockets'][0].calls.clear()
     assert browser.kick_startup() is True
     socket = fake['sockets'][0]
     assert not any(method == 'Runtime.evaluate' for method, _ in socket.calls)
+
+
+def test_compact_window_keeps_template_margins_and_maps_input(fake, monkeypatch):
+    monkeypatch.setattr(jp_browser.time, 'sleep', lambda _: None)
+    fake['rect'] = [1200, 800, 32, 80, 1136, 640]
+    with jp_browser.JpBrowser() as browser:
+        image = browser.screenshot()
+        assert image.size == (1508, 1003)
+        assert image.getpixel((34, 80)) == (255, 255, 255)
+        assert image.getpixel((35, 80)) == (10, 20, 30)
+        browser.click_base(745, 480, 1508)
+        browser.scroll(745 / 1508, 480 / 1003, 100)
+        browser.swipe(745 / 1508, 480 / 1003, 1100 / 1508, 680 / 1003)
+        events = _mouse_events(fake['sockets'][0])
+        assert [(e['x'], e['y']) for e in events[:4]] == [(600, 400)] * 4
+        assert (events[-1]['x'], events[-1]['y']) == pytest.approx((884, 560))
+
+
+def test_compact_window_rejects_margin_and_resize(fake):
+    fake['rect'] = [1136, 640, 0, 0, 1136, 640]
+    with jp_browser.JpBrowser() as browser:
+        with pytest.raises(ValueError):
+            browser.click_base(100, 900, 1508)
+        fake['rect'] = [1136, 800, 0, 80, 1136, 640]
+        with pytest.raises(jp_browser.BrowserError, match='尺寸已变化'):
+            browser.click_base(745, 480, 1508)
+        assert not _mouse_events(fake['sockets'][0])
+
+
+def test_compact_window_launch(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(jp_listener, 'find_browser', lambda: 'chrome.exe')
+    monkeypatch.setattr(jp_listener, 'browser_profile_dir', lambda: tmp_path)
+    monkeypatch.setattr(jp_listener.subprocess, 'Popen', calls.append)
+    monkeypatch.setattr(jp_window, 'follow_window', lambda: calls.append('watch'))
+    jp_listener.launch_browser()
+    assert '--app=' + jp_listener.GAME_URL in calls[0]
+    assert '--user-data-dir=' + str(tmp_path) in calls[0]
+    assert calls[1] == 'watch'
+    jp_listener.launch_browser('about:blank')
+    assert len(calls) == 3 and calls[-1][-1] == 'about:blank'

@@ -105,8 +105,11 @@ def launch_browser(url: str = GAME_URL) -> str:
         f"--user-data-dir={profile}",
         "--no-first-run",
         "--no-default-browser-check",
-        url,
+        *(['--window-size=1152,680', f'--app={url}'] if url == GAME_URL else [url]),
     ])
+    if url == GAME_URL:
+        from .jp_window import follow_window
+        follow_window()
     return browser
 
 
