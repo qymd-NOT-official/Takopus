@@ -29,7 +29,7 @@ def catalog(scripts):
         if not available(key, scripts):
             continue
         category = "chore"
-        if key in ("jp-practice", "jp-sortie", "jp-sakura", "jp-pumpkin", "jp-edocastle"):
+        if key in ("jp-practice", "jp-sortie", "jp-sakura", "jp-pumpkin", "jp-edocastle", "jp-raid"):
             category = "battle"
         elif key == "jp-formation-preset":
             category = "cold"

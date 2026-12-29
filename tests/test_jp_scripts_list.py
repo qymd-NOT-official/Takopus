@@ -7,11 +7,14 @@ def test_jp_scripts_list_only_jp_scripts():
     client = TestClient(server.app)
     data = client.get("/api/scripts?server=jp").json()
     assert set(data["scripts"]) == {"jp-expedition", "jp-pumpkin",
-                                    "jp-edocastle", "jp-sortie",
+                                    "jp-edocastle", "jp-sortie", "jp-raid",
                                     "jp-expedition-collect", "jp-practice", "jp-task-rewards",
                                     "jp-sakura", "jp-forge", "jp-compose", "jp-union", "jp-sugar",
                                     "jp-duty", "jp-dismantle", "jp-inbox-scan", "jp-inbox-supplies", "jp-repair",
                                     "jp-formation-preset", "jp-daily", "jp-workflow"}
+    raid = data["scripts"]["jp-raid"]
+    assert {f["key"]: f["default"] for f in raid["params"]} == {
+        "team_no": "1", "difficulty": "1", "rounds": 1, "allow_empty": False}
     expedition = data["scripts"]["jp-expedition"]
     assert expedition["label"] == "日服远征"
     assert {field["key"] for field in expedition["params"]} == {
@@ -73,6 +76,7 @@ def test_default_scripts_list_never_includes_jp_scripts():
     data = client.get("/api/scripts").json()
     assert "jp-expedition" not in data["scripts"]
     assert "jp-pumpkin" not in data["scripts"]
+    assert "jp-raid" not in data["scripts"]
     assert "jp-edocastle" not in data["scripts"]
     assert "jp-sortie" not in data["scripts"]
     assert "jp-expedition-collect" not in data["scripts"]

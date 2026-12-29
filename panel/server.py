@@ -1799,6 +1799,26 @@ register_script("jp-pumpkin", "日服南瓜",
 # 日服江户城潜入调查（委託行軍版）：委托游戏自动行军，脚本只管
 # 进活动/选难度/选队/委托/出阵/盯完一圈，不认格子。
 # 不碰小判：手形烧完的补充弹窗不认识，按弹窗停车收工。
+def _build_jp_raid(config_path, params):
+    from touken import jp_raid
+    return jp_raid.run_script(config_path, params)
+
+
+register_script("jp-raid", "日服冬季联队战",
+                "用现有手形委托单圈自动行军，不换队、不补票、不用道具。需要自动周回锁定关闭。",
+                _build_jp_raid,
+                params=[{"key": "team_no", "type": "select", "label": "部队",
+                         "options": [[str(i), f"部队{'一二三四五'[i - 1]}"] for i in range(1, 6)],
+                         "default": "1"},
+                        {"key": "difficulty", "type": "select", "label": "难度",
+                         "options": [["1", "易"], ["2", "普"], ["3", "难"], ["4", "超难"]],
+                         "default": "1"},
+                        {"key": "rounds", "type": "number", "label": "最多圈数",
+                         "default": 1, "min": 1, "max": 6},
+                        {"key": "allow_empty", "type": "toggle", "label": "遇到未装备刀装提醒仍出阵",
+                         "default": False}], server="jp")
+
+
 def _build_jp_edocastle(config_path, params):
     from touken import jp_edocastle
     return jp_edocastle.run_script(config_path, params)

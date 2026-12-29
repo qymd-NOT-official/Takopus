@@ -1,0 +1,305 @@
+"""日服冬季連隊戦。仅游戏内单圈自动行军，不补手形、不使用道具。"""
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from . import jp_ocr, jp_party, jp_sally, jp_sortie, jp_vision
+from .device_adapter import Point
+from .flows.raid_loop import RaidLoopMixin
+from .jp_sally import SallyStop
+
+# jp-raid 的手形、周回锁、说明气泡边缘和箭头均裁自 2026-12-30
+# 日服冬季联队战 JpGameDevice.screenshot(force=True) 原帧 1508×1003。
+DIFFICULTIES = ('易', '普', '難', '超難')
+
+
+def _read(image, box):
+    return ''.join(x[0] for x in jp_ocr.read_tokens(image.crop(box)) if x[1] >= .75)
+
+
+def _guide(image, *, on_map=False):
+    if not jp_vision.find(image, 'jp-raid/arrow', roi=(.72, .49, .08, .1), threshold=.92):
+        return False
+    edges = ('map-bubble',) if on_map else ('bubble', 'win-bubble')
+    return any(jp_vision.find(image, 'jp-raid/' + edge, roi=(.40, .32, .1, .1), threshold=.92)
+               for edge in edges)
+
+
+def _difficulty(image, difficulty):
+    # 右上角的「済」不属于难度名。
+    x = 125 + 332 * (difficulty - 1)
+    label = _read(image, (x, 360, x+270, 416))
+    return ('難易度' in label
+            and label.split('難易度')[-1].strip(' ·・') == DIFFICULTIES[difficulty-1])
+
+
+def _winter(image):
+    return (image.size == (1508, 1003)
+            and '連隊戦' in _read(image, (486, 142, 748, 220))
+            and '部隊選択' in _read(image, (1280, 730, 1450, 844))
+            and '御' in _read(image, (880, 304, 1200, 356)))
+
+
+def _selected(image, difficulty):
+    # 选中卡片有亮绿下边，未选中和说明气泡背后的灰暗底色不算。
+    x = 125 + 332 * (difficulty - 1)
+    r, g, b = np.asarray(image.crop((x+20, 537, x+260, 547)))[:, :, :3].T
+    return ((g > 220) & (r < 185) & (b < 145)).mean() > .25
+
+
+class JpRaid(jp_sortie.JpSortie):
+    def open_event(self):
+        scene = self._goto_sortie()
+        image = self.device.screenshot(force=True)
+        if scene == 'map' and _winter(image):
+            return image
+        if scene not in ('era', 'map') or _read(image, (35, 388, 95, 540)) != '催物':
+            raise SallyStop('没有认出催物入口，请回本丸后重试')
+        self.device.click(Point(62, 460))
+        time.sleep(1.3)
+        for _ in range(20):
+            image = self.device.screenshot(force=True)
+            if (_guide(image, on_map=True)
+                    and '連隊戦' in _read(image, (486, 142, 748, 220))):
+                self.device.click(Point(950, 465))
+                time.sleep(1.7)
+                continue
+            if _winter(image):
+                return image
+            time.sleep(.7)
+        raise SallyStop('未确认冬季联队战，请查看本期活动或首次说明')
+
+    def open_team(self, difficulty):
+        image = self.device.screenshot(force=True)
+        if not _winter(image) or not _has_pass(image, 331):
+            raise SallyStop('未确认冬季联队战或现有手形，不补票')
+        x = 125 + 332 * (difficulty - 1)
+        if not _difficulty(image, difficulty):
+            raise SallyStop('没认出指定的难度卡片，停止选图')
+        if not _selected(image, difficulty):
+            self.device.click(Point(x+152, 445))
+            time.sleep(1)
+        image = self.device.screenshot(force=True)
+        if not (_winter(image) and _difficulty(image, difficulty) and _selected(image, difficulty)):
+            raise SallyStop('没有核实联队战难度，请先看完活动说明')
+        self.device.click(Point(1360, 790))
+        self._wait({'team'}, jp_sally.NAV_TIMEOUT, {'loading', 'map', 'unknown'}, '联队战部队选择')
+
+    def _configure_march(self, auto_march):
+        image = self.device.screenshot(force=True)
+        if self.classify(image) != 'team':
+            raise SallyStop('没有确认联队战部队页')
+        active = self._automarch_active(image)
+        self._click_hit('team/automarch-active' if active else 'edo/march-auto',
+                        '自动行军设置', image=image)
+        self._wait({'automarch_dialog'}, 12, {'loading', 'team'}, '核对自动行军')
+        image = self.device.screenshot(force=True)
+        if not jp_vision.find(image, 'jp-raid/loop-locked', roi=(.44, .23, .22, .14), threshold=.93):
+            raise SallyStop('未能确认自动周回处于锁定关闭状态，停止出阵')
+        if not active:
+            if _read(image, (790, 711, 1016, 792)) != '依頼する':
+                raise SallyStop('未确认单圈行军委托按钮')
+            self._click_near('dialog/automarch-request', jp_sally.AUTOMARCH_CONFIRM_OFFSET,
+                             '委托自动行军', image=image)
+            time.sleep(1.3)
+        image = self.device.screenshot(force=True)
+        if self.classify(image) == 'automarch_dialog':
+            self._click_near('dialog/automarch-request', jp_sally.DIALOG_CLOSE_OFFSET,
+                             '关闭自动行军设置', image=image)
+        self._wait({'team'}, 12, {'automarch_dialog', 'loading'}, '返回选队页')
+
+    def _depart(self):
+        self._click_hit('team/depart', '联队战出阵')
+        time.sleep(1.5)
+        image = self.device.screenshot(force=True)
+        self.require_prompt(image)
+
+    def require_prompt(self, image):
+        if not _prompt(image):
+            self._save_debug(image)
+            raise SallyStop('未确认联队战手形、道具或出阵提示，已停止，未点击确认')
+
+
+def _has_pass(image, y):
+    return jp_vision.find(image, 'jp-raid/pass', threshold=.90,
+                          roi=(.37 if y == 209 else .18, (y-28)/image.height,
+                               .26, 56/image.height)) is not None
+
+
+def _prompt(image):
+    if (not _has_pass(image, 209)
+            or _read(image, (693, 115, 803, 165)) != '出陣'
+            or _read(image, (425, 235, 1080, 298)).rstrip('？?') != '通行手形を消費して出陣してもよろしいですか'
+            or _read(image, (636, 763, 855, 832)) != '決定'):
+        return False
+    # 三个倍率道具的勾选框必须均为空，行标题避免误认其他活动的手形窗。
+    for y, name in zip((398, 540, 683), ('二十倍枡', '十倍枡', '三倍枡')):
+        if _read(image, (524, y-69, 702, y-29)) != name:
+            return False
+        inside = np.asarray(image.crop((323, y-9, 342, y+9)))
+        if inside.min() < 200 or np.ptp(inside) > 22:
+            return False
+    return True
+
+
+def _empty_warning(image):
+    return (_read(image, (630, 240, 856, 294)) == '出陣警告'
+            and _read(image, (458, 345, 1032, 501)) ==
+            'いずれかの部隊に刀装を装備していない刀剣がいますこのまま出陣しますか？'
+            and _read(image, (812, 620, 990, 681)) == 'はい')
+
+
+class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
+    config = {'raid': {'auto_buy_ticket': False}}
+
+    def __init__(self, nav, watch, team, allow_empty=False):
+        super().__init__(nav, watch, team, 19, True, 'heavy')
+        self.allow_empty = allow_empty
+        self.record_event = nav.record_event
+
+    def _raid_team_error(self, team):
+        return None if team == self.team and 1 <= team <= 5 else '部队编号不符'
+
+    def _raid_enter_stream(self, cfg):
+        yield '[联队战] 只用现有手形，不使用倍率道具'
+        self.nav._go_home()
+        self.nav.open_event()
+        return '冬季联队战'
+
+    def set_progress(self, text):
+        self.nav.log(text)
+
+    def _raid_march_config(self, cfg, entered):
+        return {'single': True}
+
+    def _raid_auto_march_stream(self, cfg):
+        # 选队后由共享 _click_depart 核验实际委托状态，无法委托即停。
+        yield '[联队战] 核对单圈自动行军'
+        return True
+
+    def _expedition_takeover_requested(self):
+        return False
+
+    def _read_shells_total(self, cfg):
+        image = self.device.screenshot(force=True)
+        if _winter(image):
+            value = _read(image, (1018, 308, 1216, 353)).replace(',', '')
+            if value.isdecimal():
+                return int(value)
+        return None
+
+    def _raid_open_team_stream(self, cfg, difficulty):
+        self.difficulty = difficulty
+        yield f'[联队战] {DIFFICULTIES[difficulty - 1]} · 部队{self.team}'
+        if not _has_pass(self.device.screenshot(force=True), 331):
+            raise SallyStop('未确认剩余手形，不再出阵')
+        if self.nav._last_departure_at is not None:
+            self.nav._go_home()
+            self.nav.open_event()
+        self.nav.open_team(difficulty)
+        if not self.nav._await_party_data(self.watch, after=self.nav._last_departure_at):
+            raise SallyStop('未收到本圈部队状态，停止出阵')
+        return True
+
+    def _raid_departure_config_stream(self, cfg, entered):
+        yield '[联队战] 核对部队伤势和气力'
+        return {'confirm_ui': True}
+
+    def _save_raid_failure_frame(self, reason):
+        self.nav._save_debug(self.device.screenshot(force=True))
+
+    def _match_departure_prompt(self, cfg):
+        self.nav.require_prompt(self.device.screenshot(force=True))
+        return True
+
+    def _deny_heavy_injury_warning(self, cfg):
+        # 只接受特定手形确认页，其余（包括重伤警告）均已拦截。
+        return False
+
+    def _match_departure_button(self, cfg):
+        self.nav.require_prompt(self.device.screenshot(force=True))
+        return Point(745, 798)
+
+    def _raid_watch_round_stream(self, delegated):
+        if not delegated:
+            raise SallyStop('单圈自动行军未启用')
+        deadline = time.monotonic() + 900
+        seen_battle = warned = cleared = False
+        guides = story = 0
+        last_points = None
+        while time.monotonic() < deadline:
+            time.sleep(2)
+            image = self.device.screenshot(force=True)
+            if image.size != (1508, 1003):
+                raise SallyStop('游戏画面尺寸已改变，请检查游戏')
+            marching = '自動行軍中' in _read(image, (640, 146, 880, 207))
+            if marching and _guide(image):
+                guides += 1
+                if guides > 22:
+                    raise SallyStop('首次出阵说明没有结束，请手动查看')
+                self.device.click(Point(950, 465))
+                continue
+            if marching:
+                seen_battle = True
+                points = _read(image, (310, 118, 403, 153))
+                if not points and not cleared:
+                    title = _read(image, (200, 305, 1300, 475)).replace('·', '・')
+                    cleared = f'難易度・{DIFFICULTIES[self.difficulty-1]}クリア' in title
+                if points.isdecimal() and points != last_points:
+                    yield f'[联队战] 行军中，本圈御岁魂 {points}'
+                    last_points = points
+                continue
+            if not seen_battle and not warned and _empty_warning(image):
+                if not self.allow_empty:
+                    raise SallyStop('游戏提示有刀剑未装备刀装，请人工确认')
+                warned = True
+                yield '[联队战] 按本次设置保留原装备'
+                if not _empty_warning(self.device.screenshot(force=True)):
+                    raise SallyStop('空装提醒已变化，停止确认')
+                self.device.click(Point(902, 650))
+                continue
+            screen = self.nav.classify(image)
+            if seen_battle and screen == 'story':
+                story += 1
+                if story > jp_sally.STORY_TAP_LIMIT:
+                    raise SallyStop('获得刀剑演出未结束，请查看游戏')
+                self.nav._tap_story(story)
+                continue
+            if screen == 'dialog':
+                raise SallyStop('遇到未确认的提示，已停止，请查看游戏')
+            if seen_battle and _winter(image):
+                if not cleared:
+                    raise SallyStop('已返回联队战，未确认通关，停止后续圈次')
+                return True, 0
+        self._save_raid_failure_frame('timeout')
+        raise SallyStop('未确认联队战结算，停止出阵')
+
+
+def run_script(config_path=None, params=None):
+    from . import jp_browser, jp_game_device
+    from .flow_control import FlowAborted
+
+    params = params or {}
+    numbers = []
+    for key, limit in (('team_no', 5), ('difficulty', 4), ('rounds', 6)):
+        value = params.get(key, 1)
+        if str(value) not in {str(i) for i in range(1, limit + 1)}:
+            raise ValueError('请检查部队、难度和圈数')
+        numbers.append(int(value))
+    team, difficulty, rounds = numbers
+    try:
+        with jp_game_device.JpGameDevice(jp_browser.JpBrowser()) as device, jp_party.PartyWatch() as watch:
+            nav = JpRaid(device)
+            runner = RaidDeparture(nav, watch, team, params.get('allow_empty') is True)
+            result = yield from runner.raid_stream(
+                max_rounds=rounds, team_no=team, difficulty_no=difficulty,
+                use_triple=False, auto_buy_ticket=False, max_buys=0,
+                auto_march=True, rotate_captain=False)
+            if not result.ok:
+                raise SallyStop(result.status or '联队战未完成')
+            nav._go_home()
+            return result
+    except (jp_party.PartyWatchError, jp_vision.TemplateNotFound, SallyStop) as exc:
+        raise FlowAborted(str(exc)) from exc
