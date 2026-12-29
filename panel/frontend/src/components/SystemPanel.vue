@@ -4,9 +4,8 @@ import { api } from '../api'
 import type { InboxWatchStatus } from '../types'
 import { startJpBrowser } from '../jpListener'
 import QQStatus from './QQStatus.vue'
-import PanelHeader from './PanelHeader.vue'
+import GameIcon from './GameIcon.vue'
 import ParamField from './ParamField.vue'
-import SideNavItem from './SideNavItem.vue'
 import PixelControl from './PixelControl.vue'
 import { applyCompanion, companion, companionOptions } from '../companion'
 import { applyScenery, sceneryOptions } from '../scenery'
@@ -15,6 +14,14 @@ const emit = defineEmits<{ openInboxTask: [] }>()
 const props = defineProps<{ server?: string; inboxRequest?: number }>()
 const isJp = computed(() => props.server === 'jp')
 const selected = ref<'broadcast' | 'inbox' | 'appearance' | 'emulator' | 'connection'>(isJp.value ? 'appearance' : 'broadcast')
+const sections = {
+  broadcast: { icon: 'bell', title: '运行播报' },
+  inbox: { icon: 'chest', title: '收件箱体检' },
+  appearance: { icon: 'home', title: '本丸庭院' },
+  emulator: { icon: 'gear', title: '模拟器设置' },
+  connection: { icon: 'refresh', title: '日服连接' },
+} as const
+const saving = ref(false)
 const loaded = ref(false)
 const connecting = ref(false)
 const probe = ref<Awaited<ReturnType<typeof api.jpBrowserProbe>> | null>(null)
@@ -56,6 +63,7 @@ const emu = ref<any>(null)
 const ready = computed(() => loaded.value && (isJp.value || !!(bot.value && emu.value)))
 const telegramToken = ref('')
 const message = ref('')
+watch(selected, () => { message.value = '' })
 const inbox = ref<InboxWatchStatus | null>(null)
 const inboxBusy = ref(false)
 function setInboxSwitch(key: 'enabled' | 'qq' | 'ntfy', value: unknown) {
@@ -83,7 +91,11 @@ const backdropPresets = [
   { name: '暖木棕', value: '#6a5138' },
   { name: '暮池蓝', value: '#4e5a68' },
 ]
+function clearSaved() {
+  if (message.value.endsWith('已保存')) message.value = ''
+}
 function pickBackdrop(color: string) {
+  clearSaved()
   backdrop.value = color
   document.body.style.setProperty('--space-backdrop', color)
 }
@@ -105,6 +117,8 @@ async function connect() {
   finally { connecting.value = false }
 }
 async function save() {
+  const section = selected.value
+  saving.value = true
   message.value = '正在保存……'
   try {
     if (selected.value === 'appearance') {
@@ -130,9 +144,9 @@ async function save() {
       })
       telegramToken.value = ''
     }
-    message.value = '设置已保存'
+    message.value = selected.value === section ? '已保存' : sections[section].title + '已保存'
   } catch (e) { message.value = e instanceof Error && e.message ? e.message : '保存失败，请检查面板连接' }
-  finally { inboxBusy.value = false }
+  finally { saving.value = false; if (section === 'inbox') inboxBusy.value = false }
 }
 onMounted(async () => {
   try { await load() } catch { message.value = '设置读取失败，请重试' }
@@ -149,28 +163,63 @@ const qqBroadcastEnabled = computed({
 
 <template>
   <p v-if="!ready && message" role="alert">{{ message }} <button @click="load">重试</button></p>
-  <section v-if="ready" class="system-panel">
-    <PanelHeader variant="page" title="系统设置" :subtitle="isJp ? '外观与连接' : '播报、外观与连接'"><template #actions><button v-if="selected !== 'connection'" class="primary" :disabled="selected === 'inbox' && (inboxBusy || !inbox)" @click="save">保存设置</button></template></PanelHeader>
-    <div class="system-layout"><nav class="system-nav"><template v-if="ready"><SideNavItem v-if="!isJp" :active="selected === 'broadcast'" @click="selected = 'broadcast'">播报</SideNavItem><SideNavItem v-if="!isJp" :active="selected === 'inbox'" @click="openInbox">收件箱体检</SideNavItem><SideNavItem :active="selected === 'appearance'" @click="selected = 'appearance'">外观</SideNavItem><SideNavItem v-if="!isJp" :active="selected === 'emulator'" @click="selected = 'emulator'">模拟器</SideNavItem><SideNavItem v-if="isJp" :active="selected === 'connection'" @click="selected = 'connection'">连接</SideNavItem></template></nav>
-      <div class="system-form" :class="`${selected}-form`">
-        <template v-if="selected === 'appearance'"><h3>本丸庭院</h3>
+  <section v-if="ready" class="settings-desk">
+    <nav class="game-tabs" aria-label="设置分类">
+      <button v-if="!isJp" :aria-pressed="selected === 'broadcast'" @click="selected = 'broadcast'"><GameIcon name="bell" />播报</button>
+      <button v-if="!isJp" :aria-pressed="selected === 'inbox'" @click="openInbox"><GameIcon name="chest" />收件箱体检</button>
+      <button :aria-pressed="selected === 'appearance'" @click="selected = 'appearance'"><GameIcon name="leaf" />外观</button>
+      <button v-if="!isJp" :aria-pressed="selected === 'emulator'" @click="selected = 'emulator'"><GameIcon name="gear" />模拟器</button>
+      <button v-if="isJp" :aria-pressed="selected === 'connection'" @click="selected = 'connection'"><GameIcon name="refresh" />连接</button>
+    </nav>
+    <div class="settings-sheet">
+      <header>
+        <GameIcon :name="sections[selected].icon" />
+        <strong>{{ sections[selected].title }}</strong>
+        <span role="status">{{ message }}</span>
+        <button v-if="selected !== 'connection'" class="primary" :disabled="saving || (selected === 'inbox' && (inboxBusy || !inbox))" @click="save">保存设置</button>
+      </header>
+      <div class="options" @input="clearSaved" @change="clearSaved" :class="`${selected}-form`">
+        <template v-if="selected === 'appearance'">
           <div class="scenery-sample" aria-hidden="true"></div>
-          <label>景趣<PixelControl v-model="scenery" as="select" @update:model-value="value => applyScenery(String(value))"><option v-for="option in sceneryOptions" :key="option.value" :value="option.value">{{ option.label }}</option><option value="random">随机景趣</option></PixelControl></label><p>选择后立刻预览，点「保存设置」记住选择。随机景趣每次打开面板选一张，使用期间保持不变。</p><h3>庭院近侍</h3><label>刀剑男士<PixelControl :model-value="companion" as="select" @update:model-value="value => applyCompanion(String(value))"><option v-for="option in companionOptions" :key="option.value" :value="option.value">{{ option.label }}</option></PixelControl></label><p>回到「我的本丸」就能看到近侍，点「保存设置」记住选择。饭团会在一旁陪着他，按住就能摸摸。</p><h3>侧栏底色</h3><div class="swatch-row"><button v-for="preset in backdropPresets" :key="preset.value" type="button" class="swatch" :class="{ active: backdrop === preset.value }" :style="{ background: preset.value }" :title="preset.name" :aria-label="preset.name" @click="pickBackdrop(preset.value)"></button><label class="swatch-custom"><input v-model="backdrop" type="color" @input="pickBackdrop(backdrop)" />自定义</label></div><p>选择颜色后，导航底色会随主题淡化。点「保存设置」记住选择。</p>
+          <div class="pair">
+            <label>景趣
+              <PixelControl v-model="scenery" as="select" @update:model-value="value => applyScenery(String(value))">
+                <option v-for="option in sceneryOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+                <option value="random">随机景趣</option>
+              </PixelControl>
+              <small>选「随机景趣」时，每次打开面板换一张。</small>
+            </label>
+            <label>庭院近侍
+              <PixelControl :model-value="companion" as="select" @update:model-value="value => applyCompanion(String(value))">
+                <option v-for="option in companionOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+              </PixelControl>
+              <small>回「我的本丸」看看近侍，长按旁边的饭团还能摸摸它。</small>
+            </label>
+          </div>
+          <h3>导航底色</h3>
+          <div class="palette">
+            <button v-for="preset in backdropPresets" :key="preset.value" :aria-pressed="backdrop === preset.value" @click="pickBackdrop(preset.value)">
+              <i :style="{ background: preset.value }"></i>{{ preset.name }}
+            </button>
+            <label><input :value="backdrop" type="color" @input="pickBackdrop(($event.target as HTMLInputElement).value)" />自定义</label>
+          </div>
+          <p>选色后立即预览，点「保存设置」记住本页的选择。</p>
           <a v-if="!isJp" href="/legacy">旧版备用</a>
         </template>
-        <template v-else-if="selected === 'emulator'"><h3>模拟器</h3><label>ADB 地址<PixelControl v-model="emu.adb_address" :placeholder="emu.default_address" /></label><p>留空表示自动探测；手动填写后脚本会固定连接这个地址。MuMu 多开时端口是 16384 + 32 × 实例号（例如二号实例是 16416）。改动在下次运行脚本时生效。</p>
+        <template v-else-if="selected === 'emulator'"><h3>连接地址</h3><label>ADB 地址<PixelControl v-model="emu.adb_address" :placeholder="emu.default_address" /></label><p>留空表示自动探测；手动填写后脚本会固定连接这个地址。MuMu 多开时端口是 16384 + 32 × 实例号（例如二号实例是 16416）。改动在下次运行脚本时生效。</p>
           <h3>性能档位</h3>
           <label class="check-label"><input v-model="emu.performance_mode" type="radio" value="eco" />省着点跑（默认）</label>
-          <label class="check-label"><input v-model="emu.performance_mode" type="radio" value="fast" />🔥火力全开</label>
+          <label class="check-label"><input v-model="emu.performance_mode" type="radio" value="fast" />火力全开</label>
           <p>冬季限定功能。充分调用闲置 CPU 资源，将宝贵的电能转化为温暖。任务效率可能下降，但体感温度可能上升。</p>
-          <p>省着点跑：限制识别线程数，CPU 占用平缓，实测速度还略快，笔记本推荐。改动在下次运行脚本时生效。</p></template>
-        <template v-else-if="selected === 'connection'"><h3>日服连接</h3><p>打开日服浏览器，进入游戏后自动更新家底、刀账与本丸近况。这里只更新数据，不会替你出阵或消耗资源。</p><button class="primary" :disabled="connecting" @click="connect">{{ connecting ? '连接中…' : '打开日服浏览器' }}</button>
-          <h3>熄屏画面诊断</h3><p>先进入游戏本丸，再开始诊断。接电后放开鼠标键盘，让屏幕按你的设置自行关闭，约 7 分钟后回来查看结果。期间不点击游戏、不改电源设置、不保存截图。</p>
+          <p>笔记本推荐「省着点跑」，限制同时识别画面的线程数，减少 CPU 占用。</p></template>
+        <template v-else-if="selected === 'connection'"><p>打开日服浏览器，进入游戏后自动更新家底、刀账与本丸近况。这里只更新数据，不会替你出阵或消耗资源。</p><button class="primary" :disabled="connecting" @click="connect">{{ connecting ? '连接中…' : '打开日服浏览器' }}</button>
+          <details class="diagnostic"><summary>熄屏画面诊断</summary><p>先进入游戏本丸，再开始诊断。接电后放开鼠标键盘，让屏幕按你的设置自行关闭，约 7 分钟后回来查看结果。期间不点击游戏、不改电源设置、不保存截图。</p>
           <button class="secondary" :disabled="probeBusy || probe?.state === 'running'" @click="browserProbe(true)">开始画面诊断</button>
           <button class="secondary" :disabled="probeBusy" @click="browserProbe(false)">查看诊断结果</button>
           <p v-if="probe" role="status">{{ probe.state === 'running' ? '诊断进行中' : probe.state === 'done' ? '诊断已结束' : '尚未开始' }} · 成功截图 {{ probe.successful_frames ?? 0 }} 次 · 失败 {{ probe.failed_frames ?? 0 }} 次 · 画面变化 {{ probe.changed_frames ?? 0 }} 次 · 近黑画面 {{ probe.near_black_frames ?? 0 }} 次</p>
           <p v-if="probe?.last_error">{{ probe.last_error }}</p><p>静止画面不等于卡死，画面变化也不代表操作成功。此诊断不检测屏幕是否真的关闭、不测试点击或拖动，不能单独证明熄屏自动化可用。</p>
-          <h3>单次点击测试：先亮屏，再熄屏</h3>
+          </details>
+          <details class="diagnostic"><summary>单次点击测试 · 先亮屏，再熄屏</summary>
           <p>游戏停在本丸，获取截图，在图上标定「结成」。先测亮屏立即点击，再测 10 秒后台，最后测关闭屏幕。每种模式只点一次。旧的第 6 分钟测试仍可用于对照自然熄屏。</p>
           <p>保持游戏画面与窗口尺寸不变。画面变化会跳过点击；不会激活游戏窗口或移动系统鼠标。关闭屏幕请求不等于已验证屏幕熄灭，也不等于结成成功，请核对实际游戏。</p>
           <button class="secondary" :disabled="clickBusy || clickProbe?.state === 'running'" @click="clickTest('prepare')">获取本丸截图并标定</button>
@@ -186,10 +235,11 @@ const qqBroadcastEnabled = computed({
           <p v-if="clickProbe" role="status">{{ clickProbe.detail }} · 完整点击已发送：{{ clickProbe.click_sent ? '是' : '否' }} · 画面变化：{{ clickProbe.picture_changed ? '是' : '否' }}<span v-if="clickProbe.input_attempted && !clickProbe.click_sent"> · 输入可能已部分发送，请核对游戏</span></p>
           <details v-if="clickProbe?.steps?.length"><summary>查看测试步骤与耗时</summary><p v-for="(step, index) in clickProbe.steps" :key="index">{{ step.stage }}：{{ step.seconds }} 秒</p></details>
           <p>截图只在标定时显示，不写入磁盘。画面变化不自动判为进入结成，测试结束后请亲自核对。关闭麻麻露后测试不会继续。</p>
+          </details>
         </template>
         <template v-else-if="selected === 'inbox'">
           <h3 class="inbox-settings-heading">
-            收件箱体检
+            邮件到期提醒
             <button type="button" class="secondary" @click="emit('openInboxTask')">去手动检查</button>
           </h3>
           <p class="inbox-intro">查看游戏收件箱里待领邮件的到期时间。检查时只翻看，邮件仍由你领取。</p>
@@ -217,25 +267,37 @@ const qqBroadcastEnabled = computed({
           <p v-else-if="inboxBusy" role="status">正在读取收件箱设置…</p>
           <button v-else class="secondary" @click="openInbox">重新读取</button>
         </template>
-        <template v-else><h3>运行播报</h3>
-          <label class="check-label"><input v-model="qqBroadcastEnabled" type="checkbox" />QQ 播报</label>
-          <div v-if="qqBroadcastEnabled" class="broadcast-channel-settings"><QQStatus /><label>协议端<PixelControl v-model="bot.qq.provider" as="select"><option value="napcat">NapCat</option><option value="snowluma">SnowLuma</option><option value="custom">其他 OneBot 实现</option></PixelControl></label><label>消息接口<PixelControl v-model="bot.qq.snowluma_http" /></label><label>管理页<PixelControl v-model="bot.qq.snowluma_gui_http" /></label><label>接收播报的 QQ<PixelControl :model-value="(bot.qq.admin_qq || []).join(', ')" @update:model-value="bot.qq.admin_qq = $event" /></label><p>QQ 配置修改后需要重启 Takopus。</p></div>
-          <label class="check-label"><input v-model="bot.telegram.enabled" type="checkbox" />纸飞机渠道</label>
+        <template v-else><p>开工、收工或需要你处理时，麻麻露会通过选中的渠道通知你。</p>
+          <label class="channel">
+            <input v-model="qqBroadcastEnabled" type="checkbox" />
+            <span>QQ 播报<small>通过本机协议端发给指定的 QQ</small></span>
+            <b>{{ qqBroadcastEnabled ? '已勾选' : '未勾选' }}</b>
+          </label>
+          <div v-if="qqBroadcastEnabled" class="broadcast-channel-settings"><QQStatus /><div class="pair"><label>协议端<PixelControl v-model="bot.qq.provider" as="select"><option value="napcat">NapCat</option><option value="snowluma">SnowLuma</option><option value="custom">其他 OneBot 实现</option></PixelControl></label><label>消息接口<PixelControl v-model="bot.qq.snowluma_http" /></label><label>管理页<PixelControl v-model="bot.qq.snowluma_gui_http" /></label><label>接收播报的 QQ<PixelControl :model-value="(bot.qq.admin_qq || []).join(', ')" @update:model-value="bot.qq.admin_qq = $event" /></label></div><p>QQ 配置修改后需要重启 Takopus。</p></div>
+          <label class="channel">
+            <input v-model="bot.telegram.enabled" type="checkbox" />
+            <span>纸飞机渠道<small>通过 Telegram 机器人发送消息</small></span>
+            <b>{{ bot.telegram.enabled ? '已勾选' : '未勾选' }}</b>
+          </label>
           <div v-if="bot.telegram.enabled" class="broadcast-channel-settings"><label>Bot Token<PixelControl v-model="telegramToken" type="password" :placeholder="bot.telegram.has_token ? `已配置（${bot.telegram.token_masked}），留空不改` : '输入 Token'" /></label><label>接收播报的用户 ID<PixelControl :model-value="(bot.telegram.allowed_users || []).join(', ')" @update:model-value="bot.telegram.allowed_users = $event" /></label><p>Token 留空不会改变现有配置。</p></div>
-          <label class="check-label"><input v-model="bot.broadcast.ntfy" type="checkbox" />ntfy 手机推送</label>
-          <p>脚本开工、收工或需要你处理时，会通过启用的渠道告诉你。</p>
+          <label class="channel">
+            <input v-model="bot.broadcast.ntfy" type="checkbox" />
+            <span>ntfy 手机推送<small>在手机上接收运行提醒</small></span>
+            <b>{{ bot.broadcast.ntfy ? '已勾选' : '未勾选' }}</b>
+          </label>
+
         </template>
-        <p v-if="message" class="inline-message">{{ message }}</p>
+
       </div>
     </div>
   </section>
 </template>
 
 <style scoped>
-.system-panel .system-layout { height: 100%; }
+
 .broadcast-channel-settings { margin: -2px 0 16px 18px; padding: 16px 18px; background: var(--paper-panel); border-left: 3px solid var(--fox-gold); }
 .broadcast-channel-settings > p { margin: 8px 0 0; color: var(--ink-dim); font-size: 12px; }
-.system-panel .inbox-form > p.inbox-intro { padding: 0; border: 0; background: none; }
+.settings-desk .inbox-form > p.inbox-intro { padding: 0; border: 0; background: none; }
 .inbox-settings-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
 .inbox-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-block: 18px; }
 .inbox-controls fieldset { min-width: 0; margin: 0; padding: 12px 16px 16px; border: 1px solid var(--paper-line); border-radius: var(--r-sm); }
@@ -245,14 +307,69 @@ const qqBroadcastEnabled = computed({
 @media (max-width: 720px) {
   .broadcast-channel-settings { margin-left: 0; padding: 14px; }
   .inbox-controls { grid-template-columns: minmax(0, 1fr); }
-  .system-nav :deep(button) { min-width: max-content; white-space: nowrap; }
-}
-</style>
 
-<style scoped>
+}
+
+:global(body[data-theme='washi'] .system-page .settings-desk) { padding:clamp(12px,2vw,24px) }
+.settings-desk { color:var(--game-ink); min-width:0; padding-bottom:6px }
+.settings-sheet {
+  background:var(--game-paper); border:2px solid var(--game-ink); box-shadow:var(--game-edge);
+}
+.settings-sheet > header {
+  display:flex; align-items:center; gap:9px; background:var(--game-ink); color:white;
+  padding:9px 16px; min-height:54px; font-size:17px;
+}
+.settings-sheet > header span { flex:1; color:var(--game-gold); font-size:13px; overflow-wrap:anywhere }
+.settings-sheet > header button.primary {
+  background:var(--game-gold); color:var(--game-ink); border:1px solid; border-radius:0;
+  box-shadow:var(--game-edge); padding:7px 18px; font-weight:bold;
+}
+.settings-sheet > header button:enabled:hover { background:white }
+.options { padding:20px 22px; line-height:1.55; overflow-wrap:anywhere }
+.options h3 { margin:20px 0 12px; font-size:16px; padding-bottom:6px; border-bottom:1px solid var(--paper-line) }
+.options h3:first-child,.options > p:first-child { margin-top:0 }
+.options p,.options small { display:block; color:var(--ink-dim); font-size:14px; font-weight:400 }
+.options label { font-weight:600; min-width:0 }
+.options :deep(.pixel-control),.options input[type=time] {
+  display:block; margin:5px 0; width:100%; min-width:0; border:1px solid var(--game-ink);
+  padding:8px 10px; background:#fffef9; color:var(--game-ink); border-radius:0; font-weight:400;
+}
+.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 22px }
+.channel,.options .check-label {
+  display:flex; align-items:center; gap:12px; cursor:pointer; padding:14px;
+  border-top:1px dotted var(--game-ink);
+}
+.channel:has(:checked),.options .check-label:has(:checked) { background:color-mix(in srgb,var(--game-gold) 32%,transparent) }
+.channel:hover,.options .check-label:hover { background:var(--game-shell) }
+.options :is(input[type=checkbox], input[type=radio]) { width:18px; height:18px; accent-color:var(--game-ink); flex:none }
+.channel b { margin-left:auto; font-size:13px; color:var(--ink-dim); white-space:nowrap }
+.channel:has(:checked) b { color:var(--game-ink) }
+.broadcast-channel-settings { margin:0 0 12px; background:var(--game-shell) }
 .scenery-sample {
-  height: 90px;
-  background: var(--stage-scenery, url('/static/img/honmaru_garden_stage.png')) center 72% / cover;
-  image-rendering: pixelated;
+  height:clamp(110px,17vw,200px); border:2px solid var(--game-ink); margin-bottom:16px;
+  background:var(--stage-scenery,url('/static/img/honmaru_garden_stage.png')) center 72% / cover;
+  image-rendering:pixelated;
+}
+.palette { display:flex; gap:8px; flex-wrap:wrap }
+.palette :is(button,label) {
+  display:flex; align-items:center; gap:6px; background:var(--game-paper); color:inherit;
+  border:1px solid var(--game-ink); border-radius:0; cursor:pointer; padding:6px 9px; font-size:14px;
+}
+.palette button[aria-pressed=true] { background:var(--game-gold); box-shadow:var(--game-edge) }
+.palette :is(button,label):hover { outline:1px solid }
+.palette :is(i,input) { width:24px; height:24px; padding:0; border:1px solid var(--game-ink); cursor:pointer }
+.diagnostic { margin-top:16px; padding:12px 0; border-top:1px solid var(--paper-line) }
+.diagnostic > summary { cursor:pointer; font-weight:600 }
+.connection-form button { margin:4px 6px 4px 0 }
+@media(max-width:720px) {
+  .options { padding:12px }
+  .pair { grid-template-columns:1fr }
+  .settings-desk .game-tabs button { flex:auto; white-space:nowrap; min-width:0 }
+  .settings-desk .game-tabs :deep(svg) { display:none }
+  .settings-sheet > header { padding:8px 10px; flex-wrap:wrap }
+  .settings-sheet > header span:not(:empty) { order:4; flex-basis:100% }
+  .settings-sheet > header button { margin-left:auto }
+  .channel { padding:10px 2px; gap:6px }
+  .palette { display:grid; grid-template-columns:repeat(2,1fr) }
 }
 </style>
