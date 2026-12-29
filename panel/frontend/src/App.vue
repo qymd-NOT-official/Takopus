@@ -851,7 +851,7 @@ watch(tab, value => {
           @stop="stop"
           @configure="selected === 'inbox_scan' ? openInboxSettings() : (tab = 'tasks')"
         />
-        <LogPanel :running="logRunning" :stopping="stopping" :task-label="logTaskLabel" :only-script="jpMode ? current || (selectedWorkflow ? workflowKey : selected) : ''" />
+        <LogPanel :scripts="scripts" :running="logRunning" :stopping="stopping" :task-label="logTaskLabel" :only-script="jpMode ? current || (selectedWorkflow ? workflowKey : selected) : ''" />
         <p v-if="message" class="toast" role="status" @click="message = ''">{{ message }}</p>
       </section>
     </MaamaruFrame>

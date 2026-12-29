@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { missionLines } from './missionLog'
+import { formatClock, type LogEntry } from './runTimeline'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import { appServer } from '../server'
 import PanelHeader from './PanelHeader.vue'
 import UiIcon from './UiIcon.vue'
 
-const props = withDefaults(defineProps<{ running?: boolean; stopping?: boolean; taskLabel?: string; onlyScript?: string }>(), { running: false, stopping: false, taskLabel: '', onlyScript: '' })
+const props = withDefaults(defineProps<{ running?: boolean; stopping?: boolean; taskLabel?: string; onlyScript?: string; scripts: Record<string, { label: string }> }>(), { running: false, stopping: false, taskLabel: '', onlyScript: '' })
 const runStatus = computed(() => props.stopping ? '正在停止…' : props.running ? `${props.taskLabel || '任务'}正在执行` : '空闲')
 
-const entries = ref<any[]>([])
+const entries = ref<LogEntry[]>([])
 const raw = ref(false)
 const autoScroll = ref(true)
 const feedbackFailures = ref(0)
@@ -16,11 +18,13 @@ const feedbackDisabled = ref(false)
 const showIssueButton = ref(false)
 const list = ref<HTMLElement | null>(null)
 let source: EventSource | null = null
+let reconnectTimer = 0
 let feedbackResetTimer = 0
 
-const visibleEntries = computed(() => entries.value.filter(entry =>
-  (!props.onlyScript || entry.script === props.onlyScript)
-  && (raw.value || !/^\[(?:NAV|ADB|MAA)\]/.test(entry.message))))
+const filtered = computed(() => props.onlyScript ? entries.value.filter(e => e.script === props.onlyScript) : entries.value)
+const lines = computed(() => missionLines(filtered.value, props.scripts))
+const count = computed(() => raw.value ? filtered.value.length : lines.value.length)
+watch([raw, autoScroll, () => props.onlyScript], scrollEnd)
 const feedbackLabel = computed(() => feedbackDisabled.value ? '狐之助已下班' : '反馈错误')
 const issueUrl = 'https://github.com/qymd-NOT-official/Takopus/issues/new'
 const feedbackLines: Record<number, string> = {
@@ -35,25 +39,6 @@ const feedbackLines: Record<number, string> = {
   10: '我没有日志，你也不去issue，你到底想让我怎样',
 }
 
-const scriptNames: Record<string, string> = {
-  daily: '一键日课', pumpkin: '南瓜', raid: '联队战', sortie: '合战场',
-  yosari: '异去', kyouka: '强化训练', osaka: '挖地', expedition: '远征', practice: '演练', smith: '锻刀',
-  sakura: '刷花', sugar: '炼糖', repair: '手入', snapshot: '库存',
-  rotate_captain: '换队长', formation: '编队换人', apply_formation_preset: '套预设',
-  scheduler: '排班', system: '系统',
-}
-
-function clean(message: string) {
-  return raw.value ? message : String(message).replace(/^\[[^\]]+\]\s*/, '')
-}
-function scriptName(script: string) { return raw.value ? script : (scriptNames[script] || script) }
-function time(ts: number) { return ts ? new Date(ts * 1000).toLocaleTimeString() : '' }
-function level(message: string) {
-  if (/🛑|✗|翻车|异常退出/.test(message)) return 'bad'
-  if (/⚠/.test(message)) return 'warn'
-  if (/✓|✅|完成|成功|已领/.test(message)) return 'ok'
-  return ''
-}
 async function exportFeedback() {
   if (feedbackDisabled.value) return
   try {
@@ -95,7 +80,14 @@ async function exportFeedback() {
 }
 function openIssue() { window.open(issueUrl, '_blank', 'noopener,noreferrer') }
 async function scrollEnd() { await nextTick(); if (autoScroll.value) list.value?.scrollTo({ top: list.value.scrollHeight }) }
-async function load() { entries.value = (await api.logs(200, appServer)).logs || []; scrollEnd() }
+async function load() {
+  const history = (await api.logs(500, appServer)).logs || []
+  // 加载历史期间推送也可能到达，同一条只显示一次。
+  const merged = new Map<number, LogEntry>()
+  for (const entry of [...history, ...entries.value]) merged.set(entry.id, entry)
+  entries.value = [...merged.values()].slice(-500)
+  scrollEnd()
+}
 function connect() {
   source = new EventSource(api.logStreamUrl(appServer))
   source.onmessage = event => {
@@ -110,19 +102,19 @@ function connect() {
       scrollEnd()
     } catch (_) {}
   }
-  source.onerror = () => { source?.close(); source = null; window.setTimeout(connect, 3000) }
+  source.onerror = () => { source?.close(); source = null; reconnectTimer = window.setTimeout(connect, 3000) }
 }
 onMounted(() => { load(); connect() })
-onBeforeUnmount(() => { source?.close(); window.clearTimeout(feedbackResetTimer) })
+onBeforeUnmount(() => { source?.close(); window.clearTimeout(reconnectTimer); window.clearTimeout(feedbackResetTimer) })
 </script>
 
 <template>
   <section class="log-panel" :class="raw ? 'raw-mode' : 'visual-mode'">
-    <PanelHeader title="日志" :subtitle="`${visibleEntries.length} 条`">
+    <PanelHeader title="任务日志" :subtitle="`${count} 条`">
       <template #actions>
       <div class="head-actions">
-        <button class="secondary" :class="{ active: !raw }" :aria-pressed="!raw" @click="raw = false"><UiIcon name="cards" />可视化</button>
-        <button class="secondary" :class="{ active: raw }" :aria-pressed="raw" @click="raw = true"><UiIcon name="code" />源码日志</button>
+        <button class="secondary" :class="{ active: !raw }" :aria-pressed="!raw" @click="raw = false"><UiIcon name="cards" />简明</button>
+        <button class="secondary" :class="{ active: raw }" :aria-pressed="raw" @click="raw = true"><UiIcon name="code" />原始</button>
         <button class="secondary" @click="entries = []"><UiIcon name="eraser" />清屏</button>
         <button class="secondary" :class="{ active: autoScroll }" :aria-pressed="autoScroll" @click="autoScroll = !autoScroll"><UiIcon name="follow" />自动滚动</button>
         <button class="secondary" :disabled="feedbackDisabled" title="整理错误信息并下载可附在 Issue 中的 ZIP" @click="exportFeedback"><UiIcon name="download" />{{ feedbackLabel }}</button>
@@ -131,11 +123,22 @@ onBeforeUnmount(() => { source?.close(); window.clearTimeout(feedbackResetTimer)
       </template>
     </PanelHeader>
     <div ref="list" class="log-list">
-      <p v-if="!visibleEntries.length" class="log-empty">暂时没有记录</p>
-      <div v-for="entry in visibleEntries" :key="entry.id" class="log-row" :class="level(entry.message)">
-        <time>{{ time(entry.ts) }}</time><b>{{ scriptName(entry.script) }}</b><span>{{ clean(entry.message) }}</span>
-      </div>
+      <p v-if="!count" class="log-empty">暂时没有记录</p>
+      <template v-if="raw">
+        <div v-for="entry in filtered" :key="entry.id" class="log-row">
+          <time>{{ formatClock(entry.ts) }}</time><b>{{ entry.script }}</b><span>{{ entry.message }}</span>
+        </div>
+      </template>
+      <template v-else>
+        <template v-for="entry in lines" :key="entry.id">
+          <div v-if="entry.heading" class="log-divider">{{ entry.heading }}</div>
+          <div v-if="entry.message" class="mission-line" :class="entry.tone">
+            <time :title="new Date(entry.ts * 1000).toLocaleString()">{{ formatClock(entry.ts) }}</time>
+            <span>{{ entry.message }}</span>
+          </div>
+        </template>
+      </template>
     </div>
-    <footer class="log-status-bar"><span>{{ visibleEntries.length }} 条进度</span><span role="status" :title="runStatus">● {{ runStatus }}</span></footer>
+    <footer class="log-status-bar"><span>{{ count }} 条进度</span><span role="status" :title="runStatus">● {{ runStatus }}</span></footer>
   </section>
 </template>
