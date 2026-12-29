@@ -155,10 +155,11 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   width: min(400px, 88vw);
   max-height: 70vh;
   overflow-y: auto;
-  background: var(--paper-card);
-  border: 1px solid var(--paper-line);
-  border-radius: 12px;
-  box-shadow: var(--shadow-pop);
+  background: var(--game-paper);
+  border: 2px solid var(--game-ink);
+  box-shadow: 4px 4px #132e4933;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
   padding: 12px;
   z-index: 60;
   display: grid;
@@ -168,15 +169,18 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  color: var(--ink);
+  margin: -12px -12px 0;
+  padding: 10px 12px;
+  background: var(--game-ink);
+  color: white;
 }
-.notice-head span { font-size: 12px; color: var(--ink-dim); }
+.notice-head span { font-size: 13px; color: var(--game-gold); }
 .notice-empty { margin: 4px 0; font-size: 13px; color: var(--ink-dim); }
 
 .notice-card {
   border: 1px solid var(--paper-line);
   border-left-width: 4px;
-  border-radius: var(--r-md);
+  border-radius: 0;
   padding: 10px 12px;
   background: var(--paper);
   display: grid;
@@ -200,7 +204,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   font-size: 11px;
   font-weight: 700;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--paper-panel);
   color: var(--ink-dim);
 }
@@ -224,21 +228,21 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   flex-wrap: wrap;
 }
 .notice-meta { font-size: 11px; color: var(--ink-dim); }
-.notice-actions { display: flex; gap: 6px; }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .notice-actions button {
   border: 1px solid var(--paper-line);
   background: var(--paper-card);
   color: var(--ink);
-  border-radius: 999px;
+  border-radius: 0;
   padding: 3px 12px;
   font-size: 12px;
   cursor: pointer;
 }
 .notice-actions button:disabled { opacity: .5; cursor: default; }
 .notice-actions .notice-go {
-  background: var(--fox-gold);
-  border-color: var(--fox-gold);
-  color: #fff;
+  background: var(--game-gold);
+  border-color: var(--game-ink);
+  color: var(--game-ink);
   font-weight: 700;
 }
 

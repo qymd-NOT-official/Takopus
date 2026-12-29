@@ -323,7 +323,7 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', protectDraft)
                 <div class="wf-step-head">
                   <button type="button" class="wf-step-toggle" :aria-expanded="expanded === node" @click="expanded = expanded === node ? null : node">
                     <span class="wf-number">{{ String(index + 1).padStart(2, '0') }}</span>
-                    <span class="wf-step-label"><strong>{{ defOf(node.type)?.label || node.type }}</strong><span>{{ summary(node) }}</span></span>
+                    <span class="wf-step-label"><strong>{{ defOf(node.type)?.label || node.type }}</strong><span v-if="expanded !== node || summary(node) !== description(node.type)">{{ summary(node) }}</span></span>
                     <span class="wf-chevron" aria-hidden="true">{{ expanded === node ? '−' : '＋' }}</span>
                   </button>
                   <span class="wf-step-tools"><button type="button" :aria-label="`上移第 ${index + 1} 步`" title="上移" :disabled="index === 0" @click="move(index, -1)">↑</button><button type="button" :aria-label="`下移第 ${index + 1} 步`" title="下移" :disabled="index === draft.nodes.length - 1" @click="move(index, 1)">↓</button><button type="button" class="wf-danger" :aria-label="`移除第 ${index + 1} 步`" title="移除步骤" @click="removeNode(index)">×</button></span>
@@ -374,23 +374,30 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', protectDraft)
 </template>
 
 <style scoped>
-.wf-panel { color: var(--ink); }
+.wf-panel {
+  --ink: var(--game-ink);
+  --ink-dim: color-mix(in srgb, var(--game-ink) 75%, var(--game-paper));
+  --paper-card: var(--game-paper);
+  --paper-panel: var(--game-shell);
+  --paper-line: color-mix(in srgb, var(--game-ink) 40%, var(--game-paper));
+  --fox-gold: #995509;
+  color: var(--ink);
+ }
 /* 顶部工房导航已经说明当前位置；编辑器直接从流程列表和正文开始。 */
 .wf-panel button, .wf-dialog button { cursor: pointer; font: inherit; }
 .wf-panel button:disabled, .wf-dialog button:disabled { cursor: default; opacity: .42; }
 .wf-panel button:focus-visible, .wf-dialog button:focus-visible, .wf-dialog input:focus-visible { outline: 2px solid var(--fox-gold); outline-offset: 3px; }
 .wf-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 0; align-items: stretch; padding: 0; }
-/* 侧栏与系统设置导航同款：贴左缘、自成一列米色带。 */
-.wf-library { min-width: 0; padding: 22px 14px; background: #f1e7d6; border-right: 1px solid var(--line); }
-.wf-library > header { display: flex; align-items: center; gap: 9px; margin-bottom: 16px; }
+.wf-library { min-width: 0; padding: 14px; border: 1px solid var(--paper-line); background: var(--paper-panel); }
+.wf-library > header { display: flex; align-items: center; gap: 9px; background: var(--ink); color: white; margin: -15px -15px 12px; padding: 10px 14px; }
 .wf-library h3 { margin: 0; font-size: 13px; }
-.wf-library > header > span { font-size: 11px; color: var(--ink-dim); }
+.wf-library > header > span { font-size: 13px; color: var(--game-gold); }
 .wf-button { min-height: 38px; border: 1px solid var(--paper-line); border-radius: 6px; color: var(--ink); background: var(--paper-card); padding: 9px 15px; font-size: 13px; font-weight: 600; }
 .wf-button:hover:not(:disabled) { border-color: var(--fox-gold); background: var(--paper-panel); }
-.wf-button.wf-primary { background: var(--fox-gold); color: #fffaf0; border-color: var(--fox-gold); }
-.wf-button.wf-primary:hover:not(:disabled) { filter: brightness(.95); background: var(--fox-gold); }
-.wf-new { width: 100%; text-align: left; background: transparent; border-style: dashed; }
-.wf-new.selected { border-color: var(--fox-gold); color: var(--fox-gold); }
+.wf-button.wf-primary { background: var(--game-gold); color: var(--ink); border-color: var(--ink); }
+.wf-button.wf-primary:hover:not(:disabled) { background: var(--ink); color: white; }
+.wf-new { width: 100%; text-align: left; }
+.wf-new.selected { background: var(--game-gold); color: var(--ink); border-color: var(--ink); }
 .wf-presets { display: grid; gap: 6px; margin-top: 14px; }
 .wf-preset { position: relative; text-align: left; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink); min-width: 0; }
 .wf-preset-select { display: block; width: 100%; padding: 12px 38px 12px 12px; text-align: left; border: 0; border-radius: inherit; background: transparent; color: inherit; }
@@ -399,8 +406,8 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', protectDraft)
 .wf-preset:hover { background: var(--paper-panel); }
 .wf-preset.selected { background: var(--paper-card); border-color: var(--paper-line); box-shadow: inset 3px 0 var(--fox-gold); }
 .wf-library-note { font-size: 11px; line-height: 1.9; color: var(--ink-dim); margin: 24px 12px; }
-.wf-editor { margin: 30px; align-self: start; padding: 0; min-width: 0; border: 1px solid #b8aa96; border-radius: 0; background: #fffaf0; box-shadow: 6px 6px 0 #cfc1aa; overflow: visible; }
-.wf-edit-fields { border: 0; margin: 0; padding: 25px 26px 22px; min-width: 0; }
+.wf-editor { margin: 0; align-self: start; min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--game-paper); box-shadow: none; overflow: visible; }
+.wf-edit-fields { border: 0; margin: 0; padding: 4px 10px 18px 22px; min-width: 0; }
 .wf-editor-head { display: flex; gap: 16px; align-items: center; padding-bottom: 24px; }
 .wf-tutorial { margin: -8px 0 20px; padding: 12px 14px; background: var(--paper-panel); border-radius: 5px; color: var(--ink-dim); font-size: 12px; line-height: 1.8; }
 .wf-inherited { color: var(--ink-dim); font-size: 11px; }
@@ -428,16 +435,16 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', protectDraft)
 .wf-empty { text-align: center; padding: 16px 10px 18px; }
 .wf-empty h3 { font-size: 16px; margin: 0 0 8px; }
 .wf-empty p { color: var(--ink-dim); font-size: 12px; margin: 0 0 14px; line-height: 1.8; }
-.wf-insert { display: flex; width: 100%; height: 22px; padding: 0; border: 0; align-items: center; justify-content: center; gap: 8px; background: transparent; color: var(--ink-dim); font-size: 10px; }
+.wf-insert { display: flex; width: 100%; height: 28px; padding: 0; border: 0; align-items: center; justify-content: center; gap: 8px; background: transparent; color: var(--ink-dim); font-size: 10px; }
 .wf-insert::before, .wf-insert::after { content: ''; height: 1px; background: var(--paper-line); flex: 1; opacity: .5; }
-.wf-insert span { opacity: .65; }
+.wf-insert span { font-size: 12px; }
 .wf-insert:hover span, .wf-insert:focus-visible span { opacity: 1; color: var(--fox-gold); }
-.wf-step { border: 0; border-top: 1px solid var(--paper-line); border-radius: 0; background: transparent; scroll-margin: 12px; }
+.wf-step { border: 1px solid var(--paper-line); background: #fffefa; scroll-margin: 10px 0 100px; }
 .wf-step:last-of-type { border-bottom: 1px solid var(--paper-line); }
-.wf-step.is-open { background: color-mix(in srgb, var(--paper-panel) 45%, transparent); box-shadow: inset 3px 0 var(--fox-gold); }
+.wf-step.is-open { background: color-mix(in srgb, var(--game-gold) 18%, var(--game-paper)); border-color: var(--ink); box-shadow: inset 4px 0 var(--game-gold); }
 .wf-step-head { display: flex; align-items: center; padding: 0 9px 0 0; }
-.wf-step-toggle { display: flex; align-items: center; gap: 13px; min-width: 0; flex: 1; border: 0; background: none; color: var(--ink); padding: 16px 12px; text-align: left; }
-.wf-number { align-self: flex-start; margin-top: 1px; width: 28px; height: 28px; flex-shrink: 0; display: grid; place-items: center; color: var(--fox-gold); background: var(--paper-panel); border-radius: 4px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.wf-step-toggle { display: flex; align-items: center; gap: 13px; min-width: 0; flex: 1; border: 0; background: none; color: var(--ink); padding: 10px 12px; text-align: left; }
+.wf-number { display: grid; place-items: center; flex: none; width: 30px; height: 30px; background: var(--game-shell); border: 1px solid var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
 .wf-step-label { min-width: 0; flex: 1; }
 .wf-step-label strong { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 14px; line-height: 1.7; }
 .wf-step-label strong small { font-weight: normal; color: var(--ink-dim); font-size: 10px; border: 1px solid var(--paper-line); padding: 0 5px; border-radius: 3px; }
@@ -472,10 +479,12 @@ button.wf-danger { color: #a04b3a; }
 .wf-search-area { padding: 0 26px 17px; border-bottom: 1px solid var(--paper-line); }
 .wf-search { display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid var(--paper-line); background: var(--paper); border-radius: var(--r-sm); }
 .wf-search > span { color: var(--ink-dim); font-size: 25px; }
+.wf-search:focus-within { outline: 2px solid var(--fox-gold); outline-offset: 1px; }
+.wf-dialog .wf-search input:focus-visible { outline: none; }
 .wf-search input { width: 100%; min-width: 0; background: none; border: 0; padding: 12px 0; color: var(--ink); font: inherit; font-size: 13px; }
 .wf-categories { display: flex; gap: 6px; margin-top: 14px; }
 .wf-categories button { background: transparent; color: var(--ink-dim); border: 1px solid transparent; padding: 6px 13px; font-size: 12px; border-radius: 5px; }
-.wf-categories button[aria-pressed='true'] { background: var(--paper-panel); border-color: var(--paper-line); color: var(--ink); }
+.wf-categories button[aria-pressed='true'] { background: var(--ink); color: white; border-color: var(--ink); }
 .wf-catalog { overflow-y: auto; min-height: 0; padding: 2px 26px 24px; overscroll-behavior: contain; }
 .wf-catalog h3 { margin: 21px 0 10px; font-size: 12px; color: var(--ink-dim); font-weight: 500; }
 .wf-catalog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
@@ -492,6 +501,19 @@ button.wf-danger { color: #a04b3a; }
 .wf-switch { width: min(480px, calc(100% - 32px)); padding: 26px; }
 .wf-switch > p { color: var(--ink-dim); font-size: 13px; line-height: 1.7; }
 .wf-switch-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 24px; }
+.wf-editor::before, .wf-editor::after { display: none; }
+.wf-panel .wf-button, .wf-catalog-grid > button {
+  border: 1px solid var(--ink); border-radius: 0; box-shadow: var(--game-edge); font-size: 14px;
+}
+.wf-new + .wf-new { margin-top: 10px; }
+.wf-step.is-open .wf-number { background: var(--ink); color: var(--game-gold); }
+.wf-step-label > span, .wf-catalog-grid small, .wf-library-note { font-size: 13px; }
+.wf-panel :is(.wf-dialog, .wf-preset-menu, .wf-search, .wf-preset, .wf-categories button) { border-radius: 0; }
+.wf-panel .wf-dialog { border: 2px solid var(--ink); box-shadow: 5px 5px #132e4955; }
+.wf-dialog-head { background: var(--ink); color: white; margin-bottom: 16px; }
+.wf-dialog-head :is(h2, p, .wf-close) { color: inherit; }
+.wf-catalog-grid > button:hover:not(:disabled) { background: var(--game-gold); }
+.wf-catalog-grid strong { font-size: 15px; }
 @media (max-width: 1000px) {
   .wf-layout { grid-template-columns: 190px minmax(0, 1fr); }
   .wf-edit-fields { padding: 20px 18px; }
@@ -499,10 +521,12 @@ button.wf-danger { color: #a04b3a; }
   .wf-step-detail { padding-left: 18px; }
 }
 @media (max-width: 720px) {
+  .wf-new + .wf-new { margin-top: 0; }
+  .wf-panel .wf-new { padding: 6px; font-size: 12px; }
   .wf-layout { grid-template-columns: 1fr; }
-  .wf-library { padding: 14px; border-right: 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  .wf-editor { margin: 16px 14px; box-shadow: 3px 3px 0 #cfc1aa; }
-  .wf-library > header { flex: 1; margin: 0; }
+  .wf-library { padding: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .wf-editor { margin: 12px 0 0; }
+  .wf-library > header { flex: 1; margin: 0; padding: 6px 8px; }
   .wf-new { width: auto; }
   .wf-presets { display: flex; width: 100%; overflow-x: auto; gap: 8px; margin: 0; padding-bottom: 3px; }
   .wf-preset { flex: 0 0 auto; max-width: 210px; border-color: var(--paper-line); }
@@ -539,5 +563,5 @@ button.wf-danger { color: #a04b3a; }
   .wf-switch { padding: 22px 18px; }
 }
 /* 像素主题：侧栏与 .system-nav 同板。 */
-:global(body[data-theme='pixel']) .wf-library { background: #e8dfca; border-color: #c8bea5; }
+
 </style>
