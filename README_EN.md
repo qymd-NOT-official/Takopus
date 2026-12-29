@@ -1,27 +1,43 @@
 # Takopus
 
-**A Touken Ranbu ONLINE assistant that gets to know your Honmaru.**　[简体中文](README.md) · [User guide](docs/user-manual.md) · [Roadmap](docs/delegation-roadmap.md)
+**A Touken Ranbu ONLINE assistant that gets to know your Honmaru.**
 
-Nine years into Touken Ranbu, I still want to play. But if I’ve already finished two of today’s three Yosari runs, can I trust my assistant to remember the other one?
+[Getting started](#getting-started) · [User guide](docs/user-manual.md) · [Roadmap](docs/delegation-roadmap.md) · [简体中文](README.md)
 
-![Takopus planning panel for the Chinese server. Dailies and expeditions are selected, with two Yosari runs and four Hyakki runs complete.](docs/assets/product/takopus-delegation.png)
+Nine years into Touken Ranbu, I still want to play.
 
-*The development build’s daily delegation panel with sample data. You’ll also see Takopus called まあ丸 or 麻麻露 in the app.*
+But I’ve already done two of today’s three Yosari runs. Can I leave the last one to Takopus?
+
+![Hasebe and a rice ball greet you under the wisteria. The journal sits beside forging, duty and event progress.](docs/assets/product/takopus-home.png)
+
+*My Honmaru · Development build with sample data for the Chinese server*
+
+## One run left
+
+Select dailies under **规划 → 今日委托** on the Chinese server. If Takopus confirms you’ve already done two runs out of three, it schedules **just one more**. Before wrapping up, it checks the mission badge and collects rewards if there are any.
+
+Only want to play the event? Select **活动** on its own. To take over, click **我要玩** and wait for the handoff to finish. Click **交还麻麻露** when you’re ready to hand back control.
+
+<details>
+<summary>See the task log and workflow editor</summary>
+
+**Task log** · See who came out of the forge, how many beads you collected and how your resources changed. The summary only includes results tied to this run.
+
+![Sample log showing forging, event runs, mission rewards and the totals for this session.](docs/assets/product/takopus-hall.png)
+
+**Workflow editor** · Make a morning routine of your own. Start the emulator, sign in, collect returning expeditions and stay in the Honmaru.
+
+![A three-step morning workflow with expedition redispatch disabled.](docs/assets/product/takopus-workflow.png)
+
+</details>
 
 ## How far can a set of rules take us?
 
-I’m trying to find out how much an assistant can work out from game mechanics, player guides and one Honmaru’s own history, without a language model.
+I want to see how much an assistant can figure out from game mechanics, player guides and one Honmaru’s history without calling a language model at runtime.
 
-In the screenshot, you picked dailies and expeditions. Your daily checklist already includes six Hyakki runs, four of which are done. You didn’t ask for any extra event runs. Takopus checks progress again before starting and schedules **at most one more Yosari run and two more Hyakki runs**. This plan uses tickets on hand. At the end it looks for the mission badge before going to collect rewards.
+Yesterday, Team 2 was a fully equipped squad of Kiwame tantō. Today you swapped in some trainees. Takopus knows to pick six ordinary swords over five Kiwame tantō as practice opponents. **You still need to check which team you send.**
 
-Just want to play the event? Select it on its own. To take over, click **我要玩** and wait for the handoff to finish. Click **交还麻麻露** when you’re ready to hand back control.
-
-Then there’s the matter of Team 2. Yesterday it was a full squad of Kiwame tantō. Today you might have swapped in a few new recruits.
-
-- **Working today** — Takopus scouts practice opponents and avoids Heishi Shōrinken and Kiwame Hakusan Yoshimitsu. Given a choice between five Kiwame tantō and six ordinary swords, it tries the six ordinary swords first.
-- **Still in development** — Picking your own team for each opponent. Can the trainees pick up some easy experience, or do you need veteran tachi with shields? For now, check your practice team yourself.
-
-Another open question comes up when farming koban in Osaka Castle. Once Heishi gets tired, do you earn more per hour by restoring morale and returning to floor 99, or by switching to floor 88? We need to measure the time spent recovering, changing teams and getting back to the right floor. The [player interview notes](docs/strategy/player-decisions.md) cover the trade-offs in Chinese.
+Then there’s Osaka Castle. When Heishi gets tired, do you earn more koban per hour by restoring morale and going back to floor 99, or by switching to floor 88? Even the time spent changing teams and selecting the floor matters. We’re still [working that one out](docs/strategy/player-decisions.md).
 
 ## What can I hand over?
 
@@ -34,20 +50,7 @@ Another open question comes up when farming koban in Osaka Castle. Once Heishi g
 
 Each server keeps separate settings and records. Standalone tasks work without a complete sword archive or a budget. Event support varies by game version.
 
-<details>
-<summary>More screenshots · Workflows, resources and drops</summary>
-
-These screenshots show earlier builds. Some controls have moved or changed names.
-
-![Custom workflow builder](docs/assets/product/08-workflow-builder.png)
-
-| Resource history | Drops by map |
-|---|---|
-| ![Inventory and balances](docs/assets/product/03-inventory.png) | ![Drops by map](docs/assets/v1.2-drops.png) |
-
 Records start when you sync. You can import earlier entries, add transactions by hand and export to Excel or CSV.
-
-</details>
 
 ## Getting started
 
