@@ -134,7 +134,7 @@ body .mission-hall .home-center .log-list { border:1px solid var(--game-ink); bo
   display:inline-flex; align-items:center; gap:4px; padding:2px 5px;
   background:var(--paper,#fffaf0); border:1px solid #8ca78e66; overflow-wrap:anywhere;
 }
-.mission-rewards img { width:30px; height:30px; object-fit:cover }
+.mission-rewards img { width:24px; height:24px; object-fit:cover }
 .mission-rewards .game-icon { width:18px; height:18px }
 .mission-rewards b { color:#007567; font-variant-numeric:tabular-nums }
 .mission-rewards .spent { color:#99510d }
