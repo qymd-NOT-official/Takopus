@@ -28,6 +28,7 @@
 """
 
 import os
+import re
 import time
 
 from ..runtime_paths import STATUS_DIR
@@ -750,10 +751,29 @@ class DailyMixin:
                               receipts_written=receipts.get("written", 0),
                               training_written=training.get("written", 0))
 
-    def _launch_game_via_adb(self) -> bool:
-        """通过已配置的包名解析入口并启动游戏；不依赖可能被广告遮住的桌面。"""
-        package = (self.config.get("daily", {}).get("logout", {})
-                   .get("package", "com.youzu.djlw"))
+    def _game_package(self):
+        return self.config.get("daily", {}).get("logout", {}).get("package", "com.youzu.djlw")
+
+    def _game_task(self):
+        """只认 Android 的前台和任务栈，不能拿进程存活当作窗口在前台。"""
+        adb = getattr(self.device, "_adb_run", None)
+        if not adb:
+            return "unknown"
+        data = adb(["shell", "dumpsys", "activity", "activities"], timeout=5)
+        if not data:
+            return "unknown"
+        text = data.decode("utf-8", "ignore")
+        package = re.escape(self._game_package())
+        if re.search(rf"(?m)^\s*(?:topResumedActivity|mResumedActivity|ResumedActivity)"
+                     rf"\s*[:=]\s*ActivityRecord\{{[^\n}}]*\s{package}/", text):
+            return "front"
+        if re.search(rf"(?m)^\s*\*?\s*Hist\s+#\d+:\s*ActivityRecord\{{[^\n}}]*\s{package}/", text):
+            return "background"
+        return "absent" if "ActivityRecord{" in text else "unknown"
+
+    def _launch_game_via_adb(self, *, resume=False) -> bool:
+        """与桌面图标一样启动，已有任务回到原界面，避免另起一张游戏画面。"""
+        package = self._game_package()
         resolve = self.device._adb_run([
             "shell", "cmd", "package", "resolve-activity", "--brief",
             "-a", "android.intent.action.MAIN",
@@ -771,25 +791,40 @@ class DailyMixin:
         if not component:
             return False
 
-        # 启动前顺手收走上一局日志：游戏一旦 am start，旧日志立刻没了
-        self._collect_pending_game_records()
+        if not resume:
+            self._collect_pending_game_records()
 
+        # MuMu 桌面实测 MAIN + LAUNCHER，NEW_TASK | RESET_TASK_IF_NEEDED。
+        # 仅指定组件可能在同一任务里重复打开游戏。
         started = self.device._adb_run(
-            ["shell", "am", "start", "-W", "-n", component], timeout=30.0)
-        return started is not None
+            ["shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+             "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000",
+             "-n", component], timeout=30.0)
+        return started is not None and b"Error:" not in started
 
-    def _wait_for_game_entry(self):
+    def _wait_for_game_entry(self, *, existing=False):
         """等待登录页或本丸出现，返回是否确认游戏已进入可接管状态。"""
         unknown = 0  # 连续多少轮一个已知界面都没认出来
+        black = 0
         for i in range(75):  # 最多等 150s
             time.sleep(2.0)
-            self.device.screenshot(force=True)
+            image = self.device.screenshot(force=True)
+            if getattr(image, "size", 0) and image.max() <= 8:
+                unknown = 0
+                black += 1
+                if black == 5:
+                    yield "[日课] 游戏画面全黑，等待加载，不点击"
+                continue
+            black = 0
             if self.device.exists("目录.png", threshold=0.7):
                 yield f"[日课] 游戏已进入本丸（{i * 2 + 2}s）"
                 return True
             if self.device.exists("登录.png", threshold=0.7):
                 yield f"[日课] 登录按钮出现（{i * 2 + 2}s）"
                 return True
+            if image is None:
+                unknown = 0
+                continue
             # 版本更新框会挡在登录前（「检测到更新」→ 选线路），偶尔查一次
             if i % 6 == 3:
                 upd = self.device.ocr("线路一", roi_4to4(200, 300, 900, 600))
@@ -810,16 +845,22 @@ class DailyMixin:
             # 连续几轮认不出来后轻点左上角：问候屏点哪都过；更新框按钮在
             # 屏幕中部、登录页/本丸已在上面拦走，左上角不误触。
             unknown += 1
-            if unknown >= 5:
-                yield "[日课] 卡在不知名的启动屏（可能是启动问候），轻点一下让它继续..."
+            if unknown >= 5 and not existing:
+                if self._game_task() != "front":
+                    yield "[日课] 无法确认游戏在前台，登录失败，未点击其他应用"
+                    return False
+                yield "[日课] 不知名的启动屏，尝试轻点跳过开场问候..."
                 self.device.click(Point(60, 80))
                 unknown = 0
-        yield "[日课] 等待游戏登录页超时；没有继续盲点"
+        if black >= 5:
+            yield "[日课] 游戏持续黑屏，登录超时；请检查游戏，未强制重启"
+        else:
+            yield "[日课] 等待游戏登录页超时；没有继续盲点"
         return False
 
     def _ensure_game_started(self):
         """
-        检查游戏开没开：在本丸就跳过；否则优先让 ADB 按包名直接启动。
+        已在游戏内优先接管，画面不明先核对前后台，再决定是否启动。
         只有 ADB 明确失败，才点击经图标模板 + 文字 OCR 双重确认的桌面入口。
         """
         self.device.screenshot(force=True)
@@ -835,6 +876,17 @@ class DailyMixin:
         if hint:
             yield f"[日课] 游戏已在运行（{hint}），直接接管"
             return True
+
+        task = self._game_task()
+        if task == "front":
+            yield "[日课] 刀剑乱舞已在前台，等待登录页或本丸，不重复启动"
+            return (yield from self._wait_for_game_entry(existing=True))
+        if task == "background":
+            yield "[日课] 刀剑乱舞在后台，切回原来的游戏窗口"
+            if not self._launch_game_via_adb(resume=True):
+                yield "[日课] 切回游戏失败，已停止登录"
+                return False
+            return (yield from self._wait_for_game_entry(existing=True))
 
         if self._launch_game_via_adb():
             yield "[日课] 已绕过 MuMu 桌面遮挡，直接启动刀剑乱舞"

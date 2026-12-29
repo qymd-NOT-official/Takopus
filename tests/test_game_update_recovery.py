@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from touken.flows.login import LoginMixin
 from touken.flows.daily import DailyMixin
@@ -99,6 +99,8 @@ class GameLaunchMaa:
         self.adb_calls.append(args)
         if not self.adb_ok:
             return None
+        if "dumpsys" in args and self.stage == "quote":
+            return b"topResumedActivity=ActivityRecord{1 u0 com.youzu.djlw/.App t1}"
         if "resolve-activity" in args:
             return b"com.youzu.djlw/org.cocos2dx.lua.AppActivity\n"
         if "start" in args:
@@ -246,3 +248,57 @@ class GameUpdateRecoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_game_already_front_waits_through_black_without_restart_or_taps():
+    import numpy as np
+    device = GameLaunchMaa()
+    device._adb_run = Mock(return_value=(
+        b"topResumedActivity=ActivityRecord{90e7494 u0 com.youzu.djlw/org.cocos2dx.lua.AppActivity t364}"))
+    device.screenshot = Mock(return_value=np.zeros((8, 8, 3), dtype=np.uint8))
+    flow = GameLaunchFlow(device)
+    with patch("touken.flows.daily.time.sleep"):
+        messages = list(flow._ensure_game_started())
+    assert any("持续黑屏" in msg for msg in messages)
+    assert device._adb_run.call_count == 1
+    assert not device.clicks
+
+
+def test_existing_foreground_unknown_then_home():
+    device = GameLaunchMaa()
+    device._adb_run = Mock(return_value=b"mResumedActivity: ActivityRecord{abc u0 com.youzu.djlw/.SDK t9}")
+    def frame(force):
+        if device.screenshot.call_count > 8:
+            device.stage = "home"
+        return object()
+    device.screenshot = Mock(side_effect=frame)
+    with patch("touken.flows.daily.time.sleep"):
+        assert generator_result(GameLaunchFlow(device)._ensure_game_started())
+    assert device._adb_run.call_count == 1 and not device.clicks
+
+
+def test_background_task_uses_launcher_intent_and_skips_old_record_hook():
+    device = GameLaunchMaa()
+    flow = GameLaunchFlow(device)
+    original = device._adb_run
+    def adb(args, timeout):
+        if "dumpsys" in args:
+            return (b"topResumedActivity=ActivityRecord{2 u0 com.youzu.djlw.extra/.App t8}\n"
+                    b" * Hist  #0: ActivityRecord{1 u0 com.youzu.djlw/.App t7}")
+        return original(args, timeout)
+    device._adb_run = adb
+    flow._collect_pending_game_records = Mock()
+    with patch("touken.flows.daily.time.sleep"):
+        assert generator_result(flow._ensure_game_started())
+    flow._collect_pending_game_records.assert_not_called()
+    assert device.adb_calls[-1][4:10] == ["-a", "android.intent.action.MAIN", "-c",
+                                        "android.intent.category.LAUNCHER", "-f", "0x10200000"]
+
+
+def test_cold_boot_black_does_not_trigger_greeting_click():
+    import numpy as np
+    device = GameLaunchMaa()
+    device.screenshot = Mock(return_value=np.zeros((8, 8, 3), dtype=np.uint8))
+    with patch("touken.flows.daily.time.sleep"):
+        assert not generator_result(GameLaunchFlow(device)._wait_for_game_entry())
+    assert not device.clicks
