@@ -2567,6 +2567,12 @@ async def favicon():
 
 # ── API：日志 ──
 
+@app.get("/api/log-rewards")
+def api_log_rewards(runs: str = "", server: str = ""):
+    from touken.log_rewards import log_rewards
+    return log_rewards(_telemetry_store_for(_game_server(server)), runs.split(","))
+
+
 @app.get("/api/logs")
 async def get_logs(limit: int = 100, after_id: int = 0, run_id: str = "", server: str = ""):
     store = get_store()

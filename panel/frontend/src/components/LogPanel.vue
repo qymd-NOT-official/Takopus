@@ -5,6 +5,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import { appServer } from '../server'
 import PanelHeader from './PanelHeader.vue'
+import GameIcon from './GameIcon.vue'
+import { useSwordPortraits } from './useSwordPortraits'
 import UiIcon from './UiIcon.vue'
 
 const props = withDefaults(defineProps<{ running?: boolean; stopping?: boolean; taskLabel?: string; onlyScript?: string; scripts: Record<string, { label: string }> }>(), { running: false, stopping: false, taskLabel: '', onlyScript: '' })
@@ -23,6 +25,42 @@ let feedbackResetTimer = 0
 
 const filtered = computed(() => props.onlyScript ? entries.value.filter(e => e.script === props.onlyScript) : entries.value)
 const lines = computed(() => missionLines(filtered.value, props.scripts))
+const { source: portrait, broken } = useSwordPortraits()
+const icons = { 木炭: 'charcoal', 玉钢: 'tamahagane', 冷却材: 'waterTray', 砥石: 'whetstone', 小判: 'koban' } as const
+const rewards = ref<Awaited<ReturnType<typeof api.logRewards>>>({})
+const ends = computed(() => {
+  const last = new Map<string, number>()
+  for (const line of lines.value) if (line.run_id) last.set(line.run_id, line.id)
+  return last
+})
+// 日志密集时限频，收尾后再读一次，等最后一笔入账。
+let rewardTimer = 0
+let generation = 0
+function scheduleRewards(delay: number) {
+  if (rewardTimer || raw.value || !ends.value.size) return
+  rewardTimer = window.setTimeout(async () => {
+    rewardTimer = 0
+    const current = ++generation
+    const runs = [...ends.value.keys()].slice(-24)
+    if (!runs.length || raw.value) return
+    try {
+      const next = await api.logRewards(runs, appServer)
+      if (current !== generation) return
+      rewards.value = next
+      scrollEnd()
+    } catch { /* 账本暂时不可用时仍可看日志 */ }
+  }, delay)
+}
+watch([() => filtered.value[filtered.value.length - 1]?.id, raw, () => props.running], (_, previous) => {
+  if (!ends.value.size || raw.value || previous[2] !== props.running) {
+    window.clearTimeout(rewardTimer)
+    rewardTimer = 0
+    generation++
+  }
+  if (!ends.value.size) rewards.value = {}
+  scheduleRewards(previous[0] === undefined || previous[1] ? 0 : props.running ? 2500 : 600)
+})
+onBeforeUnmount(() => { generation++; window.clearTimeout(rewardTimer) })
 const count = computed(() => raw.value ? filtered.value.length : lines.value.length)
 watch([raw, autoScroll, () => props.onlyScript], scrollEnd)
 const feedbackLabel = computed(() => feedbackDisabled.value ? '狐之助已下班' : '反馈错误')
@@ -135,6 +173,15 @@ onBeforeUnmount(() => { source?.close(); window.clearTimeout(reconnectTimer); wi
           <div v-if="entry.message" class="mission-line" :class="entry.tone">
             <time :title="new Date(entry.ts * 1000).toLocaleString()">{{ formatClock(entry.ts) }}</time>
             <span>{{ entry.message }}</span>
+          </div>
+          <div v-if="ends.get(entry.run_id) === entry.id && rewards[entry.run_id]?.length" class="mission-rewards">
+            <strong>本次累计</strong>
+            <span v-for="item in rewards[entry.run_id]" :key="[item.label, item.portrait, item.sword].join(':')">
+              <img v-if="portrait(item.portrait)" :src="portrait(item.portrait)" alt="" @error="broken.add(portrait(item.portrait))">
+              <GameIcon v-else-if="icons[item.label as keyof typeof icons]" :name="icons[item.label as keyof typeof icons]" />
+              {{ item.label }}
+              <b :class="{ spent: item.amount < 0 }">{{ item.sword ? '×' : item.amount > 0 ? '+' : '' }}{{ item.amount.toLocaleString() }}</b>
+            </span>
           </div>
         </template>
       </template>

@@ -123,3 +123,18 @@ body .mission-hall .home-center .log-list { border:1px solid var(--game-ink); bo
   .mission-line { grid-template-columns:58px minmax(0,1fr); gap:6px; font-size:13px }
   .log-divider::before { width:54px }
 }
+
+.mission-rewards {
+  display:flex; flex-wrap:wrap; align-items:center; gap:5px 8px;
+  margin:6px 0 12px; padding:8px; background:color-mix(in srgb,#419474 9%,transparent);
+  border-left:3px solid #47866f; font-size:13px; color:var(--game-ink);
+}
+.mission-rewards strong { margin-right:4px }
+.mission-rewards span {
+  display:inline-flex; align-items:center; gap:4px; padding:2px 5px;
+  background:var(--paper,#fffaf0); border:1px solid #8ca78e66; overflow-wrap:anywhere;
+}
+.mission-rewards img { width:30px; height:30px; object-fit:cover }
+.mission-rewards .game-icon { width:18px; height:18px }
+.mission-rewards b { color:#007567; font-variant-numeric:tabular-nums }
+.mission-rewards .spent { color:#99510d }

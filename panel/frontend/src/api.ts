@@ -331,6 +331,9 @@ export const api = {
   addGameplayGoal: (value: Record<string, unknown>) => request<{ ok: boolean; goal: any; estimate: any }>('/api/planning/gameplay-goal', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
   }),
+  logRewards: (runs: string[], server = '') =>
+    request<Record<string, Array<{ label: string; portrait: number | null; amount: number; sword: boolean }>>>(
+      `/api/log-rewards?runs=${encodeURIComponent(runs.join(','))}&server=${server}`),
   logs: (limit = 200, server = '') => request<{ logs: any[] }>(`/api/logs?limit=${limit}&server=${server}`),
   logsForRun: (runId: string, limit = 3000, server = '') => request<{ logs: any[] }>(`/api/logs?run_id=${encodeURIComponent(runId)}&limit=${limit}&server=${server}`),
   logStreamUrl: (server: string) => `/api/logs/stream?server=${server}`,
