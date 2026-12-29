@@ -353,7 +353,17 @@ def _field_rows(image, team_no, expected_team, expected_payload, *, battle_level
     records = jp_party._sword_map(expected_payload)
     members = {m.slot: m for m in expected_team.members}
     areas, expected, bars = [], [], {}
-    # 同源运行帧 march-cal/run1、run2 的 0001-field，按实际行距逐行对齐。
+    # 同为 1508 宽，日服鸟羽实机的队号金底和白卡分界在 x=114，
+    # 早期 march-cal 帧在 x=128。只按卡片定位，不能挑一条看起来满血的槽。
+    strip = np.asarray(image.crop((85, 219, 96, 309)), dtype=int)
+    gold = ((strip[:, :, 0] > 190) & (strip[:, :, 1] > 165)
+            & (strip[:, :, 2] < 185) & (strip[:, :, 0] - strip[:, :, 2] > 50))
+    white = (np.asarray(image.crop((116, 0, 124, image.height))) > 235).all(2).mean(1) > .8
+    wide = gold.mean() > .6 and white[220:276].all()
+    boxes = (((84, 221, 114, 260), (577, 215, 624, 244),
+              (535, 263, 624, 292), (118, 281, 371, 313)) if wide else
+             ((99, 216, 128, 248), (576, 215, 629, 238),
+              (534, 260, 630, 282), (132, 276, 371, 305)))
     for slot in range(1, 7):
         y = round((slot - 1) * 102.2)
         member = members.get(slot)
@@ -362,6 +372,13 @@ def _field_rows(image, team_no, expected_team, expected_payload, *, battle_level
             if (np.asarray(image.crop((480, 214+y, 651, 304+y))) > 235).all(2).mean() > .5:
                 return False
             continue
+        if wide:
+            # 从每行白卡左边缘找上沿，避免固定行距误差逐行累积。
+            starts = [top for top in range(216+y-15, 216+y+16)
+                      if not white[top-1] and white[top:top+60].all()]
+            if len(starts) != 1:
+                return False
+            y = starts[0] - 216
         record = records.get(member.serial_id, {})
         level = record.get('level')
         sword_id = record.get('sword_id')
@@ -369,12 +386,12 @@ def _field_rows(image, team_no, expected_team, expected_payload, *, battle_level
         if (type(level) is not int or level < 1 or not info or not info[1].get('name')
                 or not member.hp_max or not member.hp):
             return False
-        bar = np.asarray(image.crop((392, 270+y, 471, 273+y)))
+        bar = np.asarray(image.crop((384, 275+y, 464, 278+y) if wide else
+                                    (392, 270+y, 471, 273+y)))
         bars[len(expected)+2] = (bar, member)
         expected.extend(['一二三四五'[team_no-1], str(level),
                          f'{member.hp_max}/{member.hp_max}', info[1]['name']])
-        for left, top, right, bottom in ((99, 216, 128, 248), (576, 215, 629, 238),
-                                          (534, 260, 630, 282), (132, 276, 371, 305)):
+        for left, top, right, bottom in boxes:
             area = image.crop((left, y+top, right, y+bottom))
             areas.append(np.asarray(area.resize((area.width*3, area.height*3))))
     # 每块只有一行，直接批量识别，不通过检测框猜行号。
@@ -452,7 +469,7 @@ def _click_match(nav, image, hit, dx: int = 0, dy: int = 0) -> None:
     nav.device.click(Point(int(hit.nx * w) + dx, int(hit.ny * h) + dy))
 
 
-def _pick_formation(nav, image, formation_mode: str, fallback: str) -> None:
+def _pick_formation(nav, image, formation_mode: str, fallback: str, *, retry=True) -> None:
     """在已确认的陣形選択屏上把阵形点掉（单击即开战）。
 
     auto 模式优先点带「有利」蓝牌的阵形卡（游戏自己标好了有利阵形，
@@ -463,13 +480,20 @@ def _pick_formation(nav, image, formation_mode: str, fallback: str) -> None:
             nav.log('认到「有利」阵形标记，点它')
             _click_match(nav, image, adv, dx=ADVANTAGE_CENTER_DX)
             return
-        nav.log('这局没标有利阵形，落兜底阵形')
     plate = _find_optional(image, FORMATION_TEMPLATES[fallback])
     if not plate:
+        # 入场动画中可能只有部分阵牌清晰。只补读一次，重新确认画面和有利标记。
+        if retry:
+            time.sleep(.5)
+            fresh = nav.device.screenshot(force=True)
+            if nav.classify(fresh) == 'unknown' and _is_formation_screen(fresh):
+                return _pick_formation(nav, fresh, formation_mode, fallback, retry=False)
         nav._save_debug(image)
         raise jp_sally.SallyStop(
             f'阵形选择屏上没认出「{fallback}」的按钮，已停止；'
             '请人工查看游戏（截图已存到 debug）')
+    if formation_mode == 'auto':
+        nav.log('未识别到有利标记，使用兜底阵形')
     nav.log(f'点「{fallback}」阵形')
     _click_match(nav, image, plate, dx=CARD_CENTER_DX)
 

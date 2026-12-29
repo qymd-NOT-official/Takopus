@@ -386,6 +386,22 @@ def test_march_formation_card_missing_stops(monkeypatch, templates_ready):
     assert host.device.clicks == []
 
 
+@pytest.mark.parametrize('next_screen', ['unknown', 'dialog'])
+def test_formation_rechecks_partial_animation(monkeypatch, next_screen):
+    host, _, _ = make_host()
+    host.classify = lambda image: next_screen
+    monkeypatch.setattr(jp_march, '_is_formation_screen', lambda image: True)
+    cards = iter([None, _hit()])
+    monkeypatch.setattr(jp_march, '_find_optional', lambda image, name: next(cards))
+    if next_screen == 'dialog':
+        with pytest.raises(jp_sally.SallyStop):
+            jp_march._pick_formation(host, host.device.screenshot(force=True), 'manual', '逆行阵')
+        assert not host.device.clicks
+    else:
+        jp_march._pick_formation(host, host.device.screenshot(force=True), 'manual', '逆行阵')
+        assert len(host.device.clicks) == 1
+
+
 def test_march_error_screen_raises_comm_error(templates_ready):
     host, _, _ = make_host()
     _scripted(host, ['error'])
@@ -643,6 +659,18 @@ def _full_field(monkeypatch, *, texts=('一', '92', '40/40', '三日月宗近'),
 ])
 def test_field_rejects_wrong_identity_or_hp(monkeypatch, texts, score):
     image, payload = _full_field(monkeypatch, texts=texts, score=score)
+    assert not jp_march._field_rows(image, 1, _expected(), payload)
+
+
+def test_field_wide_card_uses_actual_hp_bar(monkeypatch):
+    image, payload = _full_field(monkeypatch)
+    image.paste((220, 192, 135), (84, 216, 114, 315))
+    image.paste('white', (114, 216, 125, 315))
+    # 旧位置始终有绿色，不能用它掩盖新位置的缺血。
+    assert not jp_march._field_rows(image, 1, _expected(), payload)
+    image.paste((60, 204, 11), (384, 275, 464, 278))
+    assert jp_march._field_rows(image, 1, _expected(), payload)
+    image.paste('gray', (463, 275, 464, 278))
     assert not jp_march._field_rows(image, 1, _expected(), payload)
 
 
