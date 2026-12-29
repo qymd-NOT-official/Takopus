@@ -31,6 +31,7 @@ from . import activity_automation
 from .formation_workflow import CROSS_TEAM
 from .log_store import get_store
 from .honmaru_home import create_home_router
+from .sword_portraits import create_portrait_router
 from .template_lab import create_template_lab_router
 from .flow_lab import create_flow_lab_router
 from .event_briefing_api import create_event_briefing_router
@@ -109,6 +110,7 @@ async def _lifespan(_app):
 
 app = FastAPI(title="まあ丸 近侍面板", lifespan=_lifespan)
 app.include_router(create_home_router(STATUS_DIR / "honmaru_home.json", JP_DATA_DIR / "state" / "honmaru_home.json"))
+app.include_router(create_portrait_router(STATUS_DIR / "sword_portraits", RESOURCE_DIR / "image" / "头像"))
 app.include_router(create_template_lab_router())
 app.include_router(create_flow_lab_router())
 app.include_router(create_event_briefing_router())

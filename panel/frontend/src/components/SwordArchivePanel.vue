@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import SwordPortrait from './SwordPortrait.vue'
+import { useSwordPortraits } from './useSwordPortraits'
 import { api } from '../api'
 import PaperCard from './PaperCard.vue'
 import PanelHeader from './PanelHeader.vue'
@@ -44,6 +46,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ runInventory: [] }>()
 
+const { picker, visible: portraitsVisible, toggle: togglePortraits, busy: importing, notice: portraitNotice,
+  customCount, choose: choosePortrait, upload: importPortraits, source: portraitSource, broken } = useSwordPortraits()
 const data = ref<SwordArchiveResponse | null>(null)
 const loading = ref(true)
 const error = ref('')
@@ -275,6 +279,14 @@ onMounted(load)
         <div><small>要练的刀</small><b>{{ summary.keepers }} 振</b></div>
         <div><small>待核对</small><b>{{ summary.attention_count }} 条</b></div>
       </div>
+      <details class="portrait-library">
+        <summary>本地头像库 · 已导入 {{ customCount }} 张</summary>
+        <p>两服按刀帐番号共用。点刀名旁的小图可单独换头像，批量导入请按番号命名，如 003.png、004_极_三日月宗近.png。</p>
+        <p>请选择有权使用的头像，支持 PNG、JPEG、WebP，单张不超过 5 MB。仅在本机保存缩略图。</p>
+        <button type="button" class="secondary" :disabled="importing" @click="choosePortrait()">导入头像</button>
+        <input ref="picker" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="importPortraits">
+      </details>
+      <p v-if="portraitNotice" role="status" class="archive-notice">{{ portraitNotice }}</p>
       <p v-if="server === 'jp' && done && data?.roster_complete === false" class="archive-notice">已恢复目前读到的刀剑记录；进入「结成」更新完整名单后，可确认当前所持数量。</p>
       <p v-if="!done && data" class="archive-notice">
         {{ data.reason || '还没有所持刀剑名单' }}。进入本丸后点“更新刀帐”。
@@ -292,20 +304,24 @@ onMounted(load)
         <div class="archive-toolbar">
           <PixelControl v-model="query" type="search" placeholder="输入刀名找一找" aria-label="搜索刀名" />
           <em>{{ visibleEntries.length }} 振</em>
+          <button type="button" class="secondary portrait-toggle" :aria-pressed="portraitsVisible" @click="togglePortraits">{{ portraitsVisible ? '只看刀种' : '显示头像' }}</button>
         </div>
         <SegmentedControl v-model="swordType" :items="typeItems" label="按刀种筛选" class="archive-type-switch" />
         <ul v-if="displayEntries.length" class="archive-list">
           <template v-for="(entry, index) in displayEntries" :key="entry.observation_id">
             <li v-if="archiveView === 'all' && index === watchedCount && watchedCount > 0" class="archive-watch-divider" aria-hidden="true"><span>整本刀帐</span></li>
             <li class="archive-entry" :class="{ editing: expandedEntryId === entry.observation_id }">
-              <div class="archive-entry-name">
-                <b>{{ archiveName(entry) }}</b>
-                <i v-if="entry.human?.favorite" class="archive-mark favorite">常用</i>
-                <i v-if="entry.human?.watch" class="archive-mark watch">特别关心</i>
-                <i v-if="entry.human?.keeper" class="archive-mark keeper">要练</i>
+              <div class="portrait-name">
+                <SwordPortrait :entry="entry" :src="portraitSource(entry.portrait_no)" :busy="importing" @failed="broken.add($event)" @choose="choosePortrait(entry)" />
+                <div class="archive-entry-name">
+                  <b>{{ archiveName(entry) }}</b>
+                  <i v-if="entry.human?.favorite" class="archive-mark favorite">常用</i>
+                  <i v-if="entry.human?.watch" class="archive-mark watch">特别关心</i>
+                  <i v-if="entry.human?.keeper" class="archive-mark keeper">要练</i>
 
-                <small v-if="ordinals.get(entry.observation_id)">第 {{ ordinals.get(entry.observation_id) }} 振</small>
-                <i v-if="entry.human?.stale" class="archive-stale">待复核</i>
+                  <small v-if="ordinals.get(entry.observation_id)">第 {{ ordinals.get(entry.observation_id) }} 振</small>
+                  <i v-if="entry.human?.stale" class="archive-stale">待复核</i>
+                </div>
               </div>
               <button type="button" class="archive-edit-toggle" :aria-expanded="expandedEntryId === entry.observation_id" @click="toggleEntryEditor(entry)">{{ expandedEntryId === entry.observation_id ? '收好' : '整理' }}</button>
               <div class="archive-entry-facts">
@@ -535,5 +551,21 @@ onMounted(load)
   .archive-number b { font-size: 13px; overflow-wrap: anywhere; }
   .archive-birthday { grid-column: 2 / -1; display: flex; gap: 8px; }
   .archive-entry-name b { font-size: 15px; }
+}
+.archive-list { container-type:inline-size }
+@container (min-width:800px) {
+  .archive-entry { grid-template-columns:minmax(210px, 31%) minmax(0, 1fr) auto; padding-block:10px; gap:7px 12px }
+  .archive-entry .archive-edit-toggle { grid-column:3; grid-row:1 }
+  .archive-entry .archive-entry-facts { grid-column:2; grid-row:1; grid-template-columns:44px 68px minmax(86px,1fr) minmax(94px,1fr) 105px; gap:10px }
+  .archive-entry .archive-number { overflow-wrap:anywhere }
+}
+.portrait-name { display:flex; gap:10px; min-width:0; align-items:center }
+.portrait-library { margin-top:12px; font-size:13px; line-height:1.6 }
+.portrait-library summary { cursor:pointer; color:var(--game-ink) }
+.portrait-library p { margin:5px 0; color:var(--ink-dim) }
+.portrait-toggle { justify-self:end }
+@media(max-width:720px) {
+  .archive-toolbar { grid-template-columns:minmax(0,1fr) auto }
+  .archive-toolbar em { display:none }
 }
 </style>

@@ -42,6 +42,26 @@ def _catalog_no(sword_catalog_id):
     return int(match.group(1)) if match else None
 
 
+def _portrait_no(entry, form):
+    """仅用于头像。优先保留实际番号，尤其是源氏兄弟的各个特阶段。"""
+    from . import sword_db
+    catalog = entry.get("sword_catalog_id")
+    base = _catalog_no(catalog)
+    if not base or form not in ("normal", "kiwame"):
+        return None
+    actual = entry.get("portrait_no")
+    if isinstance(actual, int) and not entry.get("form_overridden"):
+        found = sword_db.find_game_sword(actual)
+        return actual if found and found[0] == catalog and found[2] == form else None
+    if form == "normal" and base in (107, 112):
+        return None  # 只有形态时无法区分特阶段
+    for no in range(base, base + 5):
+        found = sword_db.find_game_sword(no)
+        if found and found[0] == catalog and found[2] == form:
+            return no
+    return None
+
+
 def _attention_sort_key(item: dict) -> tuple:
     """等你拿主意排序：刀帐番号升序（认不出的殿后），同番号按显现
     日期（老的在前），再按 observation_id 稳定收尾。"""
@@ -186,6 +206,7 @@ def build_sword_archive(store, profile=None) -> dict:
             if collision:
                 reasons.append("duplicate_fingerprint")
         out_entries.append({
+            "portrait_no": _portrait_no(entry, form_status),
             "observation_id": entry.get("observation_id"),
             "serial_id": entry.get("serial_id"),
             "data_source": entry.get("data_source") or "ocr",
@@ -312,7 +333,7 @@ def build_jp_sword_archive(store) -> dict:
         found = sword_db.find_game_sword(raw.get("sword_id") or 0)
         catalog, info, form = found if found else (None, {}, "unknown")
         entries.append({
-            **raw, "observation_id": f"jp:{serial}", "data_source": "jp",
+            **raw, "portrait_no": raw.get("sword_id"), "observation_id": f"jp:{serial}", "data_source": "jp",
             "sword_catalog_id": catalog or f"jp_{raw.get('sword_id') or serial}",
             "name_zh": _sword_name(raw.get("sword_id"), sword_db),
             "tou_level": raw.get("ranbu_level"), "kiwame_date": None,

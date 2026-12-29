@@ -300,7 +300,7 @@ def candidate_pool(store):
         except (ValueError, TypeError):
             manifest = None
         entry = {
-            "observation_id": f"youzu:{serial}", "serial_id": int(serial),
+            "observation_id": f"youzu:{serial}", "serial_id": int(serial), "portrait_no": sid,
             "row_no": None, "page_no": None, "source_snapshot_id": None,
             "sword_catalog_id": catalog, "same_team_exclusion_key": catalog,
             "name_zh": info.get("name_zh") or info.get("name") or f"刀帐{sid}",

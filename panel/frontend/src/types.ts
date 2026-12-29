@@ -955,6 +955,7 @@ export interface SwordArchiveHuman {
 export type SwordMachineFormStatus = SwordFormStatus | null
 
 export interface SwordArchiveEntry {
+  portrait_no?: number | null
   kiwame_exp?: { curve: string; required_level: number; base: number; projected: number | null; approximate: boolean } | null
   acquisition?: { label: string; location?: string; mailbox_id?: string; origin_message?: string; inbox_at?: string; received_at?: string } | null
   observation_id: string
