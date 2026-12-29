@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import MissionIcon from './MissionIcon.vue'
 import { computed } from 'vue'
 import type { ParamField, ScriptInfo, ScriptParams } from '../types'
 import { matchesRule } from '../visibility'
 
 const props = defineProps<{
   info: ScriptInfo
+  task: string
   iconSrc?: string
   params: ScriptParams
   running: boolean
@@ -36,15 +38,14 @@ const summary = computed(() => props.info.params.filter(visible).slice(0, 4))
 <template>
   <article class="overview-task-card">
     <header>
-      <div><h2><img v-if="iconSrc" :src="iconSrc" alt="">{{ info.label }}</h2><p>{{ info.desc }}</p></div>
+      <div><h2><MissionIcon v-if="iconSrc" :task="task" :src="iconSrc" />{{ info.label }}</h2><p>{{ info.desc }}</p></div>
       <span class="status" :class="{ running }">{{ running ? '运行中' : '待命' }}</span>
     </header>
-    <div class="overview-summary">
+    <div v-if="summary.length" class="overview-summary">
       <span v-for="field in summary" :key="field.key"><small>{{ field.label }}</small><b>{{ display(field) }}</b></span>
     </div>
-    <button v-if="!configureLabel" class="overview-details" type="button" @click="emit('configure')">▸ 查看全部设置</button>
     <footer>
-      <button class="secondary" @click="emit('configure')">{{ configureLabel || '⚙ 调整配置' }}</button>
+      <button class="secondary" @click="emit('configure')">{{ configureLabel || '调整设置' }}</button>
       <button v-if="running" class="danger" @click="emit('stop')">紧急停止</button>
       <button v-else class="primary" :disabled="busy" @click="emit('run')">{{ busy ? '有任务运行中' : runLabel || '开始任务' }}</button>
     </footer>

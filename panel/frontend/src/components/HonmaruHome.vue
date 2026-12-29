@@ -389,7 +389,7 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
         </div>
         <p v-else class="home-muted">已同步记录中没有远征、锻刀或手入倒计时。</p>
         <div v-if="active" class="work-status">{{ currentActivityTitle }} {{ currentActivityStep }}</div>
-        <button v-if="active" class="game-key action" @click="emit('office')">去执务台　▸</button>
+        <button v-if="active" class="game-key action" @click="emit('office')">去任务大厅　▸</button>
         <button v-else-if="!isJp" class="game-key action" @click="emit('planning')">查看今日委托　▸</button>
         <button v-if="isJp" class="game-key action" :disabled="launchingGame" @click="launchGame">{{ launchingGame ? '启动中…' : '启动游戏' }}</button>
         <HonmaruStatus v-if="isJp" :situation="situation" :now="now" />

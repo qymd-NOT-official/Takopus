@@ -115,7 +115,7 @@ async function checkGameInventory() {
       const ocrStatus = reading.ocr === 'skipped' ? '游戏数据齐全，无需盘点' : reading.ocr === 'ok' ? '已完成' : reading.ocr === 'partial' ? '部分读到' : '未完成'
       gameInventoryNotice.value = `游戏记录：${recordStatus}；画面盘点：${ocrStatus}。确认了 ${count} 项家底${count === 8 ? '，可以在下方查看。' : '；没读到的项目仍保留原记录，可以重试。'}`
     } else {
-      gameInventoryNotice.value = '本次读取没有完成结果，可能已停止；请查看执务台记录后重试。'
+      gameInventoryNotice.value = '本次读取没有完成结果，可能已停止；请查看任务大厅记录后重试。'
     }
     gameInventoryBusy.value = false
     await load()
@@ -1167,7 +1167,7 @@ watch([reportMode, inventoryFormOpen, manualSessionFormOpen], async () => {
             <div class="ledger-onboarding-actions"><button type="button" class="primary" @click="openOnboardingImport">选旧账预览</button><button type="button" class="secondary" :disabled="ledgerOnboardingBusy === 'step-3'" @click="advanceLedgerOnboarding(3)">没有旧账，下一步</button></div>
           </div>
           <div v-else class="ledger-onboarding-copy">
-            <div><b>有目标再规划，暂时没有也没关系</b><p>家底能用于预算；圈速和收益要靠后续短跑慢慢积累。{{ props.ledgerMode ? '也可以补记自己打过的活动。' : '接下来去执务台挑一个任务，核对部队和消耗，先短跑一次。' }}现在不必先做完整规划。</p></div>
+            <div><b>有目标再规划，暂时没有也没关系</b><p>家底能用于预算；圈速和收益要靠后续短跑慢慢积累。{{ props.ledgerMode ? '也可以补记自己打过的活动。' : '接下来去任务大厅挑一个任务，核对部队和消耗，先短跑一次。' }}现在不必先做完整规划。</p></div>
             <div class="ledger-onboarding-actions"><button type="button" class="primary" @click="openOnboardingGoal">去规划立目标</button><button type="button" class="secondary" :disabled="ledgerOnboardingBusy === 'complete'" @click="finishLedgerOnboarding">暂时不立，完成设置</button></div>
           </div>
         </section>

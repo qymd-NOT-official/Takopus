@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { groupScripts, type serverFeatures } from '../serverFeatures'
 import type { ScriptInfo } from '../types'
+import MissionIcon from './MissionIcon.vue'
 import SideNavItem from './SideNavItem.vue'
 
 const props = defineProps<{
@@ -54,13 +55,15 @@ function choose(key: string) {
     <details v-for="group in groups" :key="group.label + query.trim()" class="task-nav-group" open>
       <summary>{{ group.label }}</summary>
       <h3>{{ group.label }}</h3>
+      <div class="directory-items">
       <SideNavItem v-for="item in group.items" :key="item.key" :active="selected === item.key"
         :running="current === item.key" @click="choose(item.key)">
-        <span><img class="task-menu-icon" :src="item.icon" alt="">{{ item.label }}
-          <span v-if="item.key === '$formation'" class="task-menu-jump">→刀剑页</span>
+        <span><MissionIcon class="task-menu-icon" :task="item.key" :src="item.icon" />{{ item.label }}
+          <span v-if="item.key === '$formation'" class="task-menu-jump">↗</span>
         </span>
         <small v-if="current === item.key">运行中</small>
       </SideNavItem>
+      </div>
     </details>
   </nav>
 </template>

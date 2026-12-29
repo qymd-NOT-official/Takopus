@@ -25,6 +25,7 @@ import Onigiri from './components/Onigiri.vue'
 import ImmediateExpeditionFields from './components/ImmediateExpeditionFields.vue'
 import InboxWatchTaskInfo from './components/InboxWatchTaskInfo.vue'
 import GameBar from './components/GameBar.vue'
+import MissionIcon from './components/MissionIcon.vue'
 import GameIcon from './components/GameIcon.vue'
 import type { HonmaruProfile } from './types'
 import HonmaruHome from './components/HonmaruHome.vue'
@@ -179,7 +180,7 @@ const taskIcons: Record<string, string> = {
   sakura: 'sakura.png', practice: 'practice.png', expedition: 'expedition.png', smith: 'forge.png',
   sugar: 'sugar.png', snapshot: 'snapshot.png', repair: 'repair-tools.png', workflow: 'workflow.svg',
   'formation-preset': 'practice.png', 'expedition-collect': 'expedition.png', forge: 'forge.png',
-  compose: 'forge.png', union: 'sugar.png', dismantle: 'forge.png', 'task-rewards': 'daily.png', duty: 'digging.png',
+  compose: 'forge.png', union: 'sugar.png', dismantle: 'dismantle.png', 'task-rewards': 'daily.png', duty: 'digging.png',
 }
 
 const selectedInfo = computed(() => scripts.value[selected.value])
@@ -213,19 +214,22 @@ function entryRunning(key: string) {
   return running.value && (current.value === key || (current.value === workflowKey && key === 'wf:' + runningWorkflow.value?.id))
 }
 const homeScriptIndex = computed(() => homeEntries.value.findIndex(entry => entry.key === selected.value))
-function chooseAdjacentHome(direction: -1 | 1) {
-  const next = homeScriptIndex.value + direction
-  if (next < 0 || next >= homeEntries.value.length) return
-  selected.value = homeEntries.value[next].key
+function selectMission(key: string) {
+  selected.value = key
+  if (window.matchMedia('(max-width: 900px)').matches) {
+    homeFunctionsNav.value?.closest('.home-functions')?.nextElementSibling?.scrollIntoView({ block: 'start' })
+  }
 }
 function revealSelection() {
-  const nav = homeFunctionsNav.value
-  const active = nav?.querySelector<HTMLElement>('button.active')
+  if (window.matchMedia('(max-width: 900px)').matches) return
+  const nav = homeFunctionsNav.value?.closest<HTMLElement>('.home-functions')
+  const active = nav?.querySelector<HTMLElement>('nav button.active')
   if (!nav || !active) return
   const box = nav.getBoundingClientRect()
   const item = active.getBoundingClientRect()
   const left = item.left < box.left || item.right > box.right ? item.left - box.left + (item.width - box.width) / 2 : 0
-  const top = item.top < box.top ? item.top - box.top : Math.max(0, item.bottom - box.bottom)
+  const topEdge = box.top + (nav.querySelector('.home-functions-head')?.clientHeight ?? 0)
+  const top = item.top < topEdge ? item.top - topEdge : Math.max(0, item.bottom - box.bottom)
   if (left || top) nav.scrollBy({ left, top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
 }
 // ---- 常用功能自定义（编辑模式：排序、收起、把工作流钉进来）----
@@ -697,7 +701,7 @@ watch(tab, value => {
     </aside>
     <nav v-if="!ledgerMode && workshopActive" class="workshop-nav" aria-label="功能">
       <div class="workshop-tabs game-tabs">
-        <button type="button" :aria-pressed="tab === 'office'" @click="openWorkshopTab('office')"><GameIcon name="overview" />执务台</button>
+        <button type="button" :aria-pressed="tab === 'office'" @click="openWorkshopTab('office')"><GameIcon name="overview" />任务大厅</button>
         <button type="button" :aria-pressed="tab === 'tasks'" @click="openWorkshopTab('tasks')"><GameIcon name="book" />功能总览</button>
         <button type="button" :aria-pressed="tab === 'workflow'" @click="openWorkshopTab('workflow')"><GameIcon name="edit" />流程搭建</button>
         <button v-if="!jpMode && devToolsEnabled" type="button" :aria-pressed="tab === 'devtools'" @click="openWorkshopTab('devtools')"><GameIcon name="gear" />开发工具</button>
@@ -756,15 +760,15 @@ watch(tab, value => {
       </section>
     </MaamaruFrame>
     <MaamaruFrame v-else-if="!loading && tab === 'home'" variant="single" page-class="single-layout personal-home-page"><HonmaruHome ref="homeView" @profile="homeProfile = $event" :mood="stageMood" :server="appServer" :activity="jpMode ? null : dashboardRun" :busy="jpMode ? false : running" @office="tab = 'office'" @report="tab = 'report'" @records="reportEntry = 'records'; tab = 'report'" @planning="tab = 'planning'" @resume-raid="openRaidRecovery" /></MaamaruFrame>
-    <MaamaruFrame v-else-if="!loading && tab === 'office'" variant="overview" page-class="overview-layout">
+    <MaamaruFrame v-else-if="!loading && tab === 'office'" variant="overview" page-class="overview-layout mission-hall">
       <aside class="home-functions" :class="{ editing: editingHome }">
         <div class="home-functions-head">
-          <h2>常用功能</h2>
-          <span v-if="homeScriptIndex >= 0 && !editingHome">{{ homeScriptIndex + 1 }} / {{ homeEntries.length }}</span>
+          <h2><GameIcon name="book" />常用任务</h2>
+          <button v-if="!editingHome" type="button" class="home-customize" @click="openWorkshopTab('tasks')">全部玩法 →</button>
           <button type="button" class="home-customize" @click="editingHome ? finishHomeEdit() : startHomeEdit()">{{ editingHome ? '完成' : '自定义' }}</button>
         </div>
         <div class="home-functions-carousel">
-          <button type="button" class="home-functions-arrow previous" aria-label="上一个常用功能" :disabled="editingHome || homeScriptIndex <= 0" @click="chooseAdjacentHome(-1)">‹</button>
+          <p v-if="!editingHome && !homeEntries.length">点「自定义」添加常用任务。</p>
         <nav ref="homeFunctionsNav">
           <template v-if="editingHome">
             <div v-for="(entry, index) in editEntries" :key="entry.key" class="home-entry-row">
@@ -773,7 +777,7 @@ watch(tab, value => {
                 :class="{ active: selected === entry.key }"
                 @click="selected = entry.key"
               >
-                <span><img class="task-menu-icon" :src="taskIcon(entry.kind === 'workflow' ? 'workflow' : entry.key)" alt="">{{ entry.label }}<small v-if="entry.kind === 'script' && eventHidden.includes(entry.key)">（未开放）</small></span>
+                <span><MissionIcon class="task-menu-icon" :task="entry.key" :src="taskIcon(entry.kind === 'workflow' ? 'workflow' : entry.key)" />{{ entry.label }}<small v-if="entry.kind === 'script' && eventHidden.includes(entry.key)">（未开放）</small></span>
               </button>
               <span class="home-entry-tools">
                 <button type="button" title="往上挪" :disabled="index === 0 || savingHomeLayout" @click="moveHomeEntry(index, -1)">↑</button>
@@ -788,19 +792,19 @@ watch(tab, value => {
               :key="entry.key"
               :data-script="entry.key"
               :class="{ active: selected === entry.key, running: entryRunning(entry.key) }"
-              @click="selected = entry.key"
+              :aria-pressed="selected === entry.key"
+              @click="selectMission(entry.key)"
             >
-              <span><img class="task-menu-icon" :src="taskIcon(entry.kind === 'workflow' ? 'workflow' : entry.key)" alt="">{{ entry.label }}</span><small v-if="entryRunning(entry.key)">运行中</small>
+              <span><MissionIcon class="task-menu-icon" :task="entry.key" :src="taskIcon(entry.kind === 'workflow' ? 'workflow' : entry.key)" />{{ entry.label }}</span><small v-if="entryRunning(entry.key)">运行中</small>
             </button>
           </template>
         </nav>
-          <button type="button" class="home-functions-arrow next" aria-label="下一个常用功能" :disabled="editingHome || homeScriptIndex < 0 || homeScriptIndex >= homeEntries.length - 1" @click="chooseAdjacentHome(1)">›</button>
         </div>
         <div v-if="editingHome" class="home-edit-panel">
           <h3>收起来的功能</h3>
           <p v-if="!hiddenHomeEntries.length" class="home-edit-empty">还没有收起来的功能</p>
           <div v-for="entry in hiddenHomeEntries" :key="entry.key" class="home-edit-row">
-            <span><img class="task-menu-icon" :src="taskIcon(entry.kind === 'workflow' ? 'workflow' : entry.key)" alt="">{{ entry.label }}</span>
+            <span><MissionIcon class="task-menu-icon" :task="entry.key" :src="taskIcon(entry.kind === 'workflow' ? 'workflow' : entry.key)" />{{ entry.label }}</span>
             <button type="button" :disabled="savingHomeLayout" @click="restoreHomeEntry(entry.key)">加回</button>
           </div>
           <h3>我的工作流</h3>
@@ -810,22 +814,34 @@ watch(tab, value => {
             <button type="button" :disabled="savingHomeLayout" @click="pinHomeWorkflow(preset.id)">钉上</button>
           </div>
         </div>
-        <p v-if="eventHiddenLabels.length" class="home-functions-hidden-note">{{ eventHiddenLabels.join('、') }} 未开放，先收起来了</p>
+        <details v-if="eventHiddenLabels.length" class="hall-closed">
+          <summary>未开放的活动 · {{ eventHiddenLabels.length }}</summary>
+          {{ eventHiddenLabels.join('、') }}
+        </details>
       </aside>
       <section class="home-center">
         <div v-if="running && current === workflowKey" class="workflow-live-bar"><strong>{{ stopping ? "正在停止…" : workflowRunningLabel }}</strong><button type="button" class="secondary" @click="viewRunningWorkflow">查看流程</button><button type="button" class="danger" :disabled="stopping" @click="stop">{{ stopping ? '正在停止…' : '停止工作流' }}</button></div>
         <div v-if="selectedWorkflow && !(running && current === workflowKey)" class="workflow-live-bar"><strong>「{{ selectedWorkflow.name }}」 · {{ selectedWorkflow.nodes.length }} 块积木</strong><button type="button" class="secondary" @click="selectedWorkflow && openWorkflowPreset(selectedWorkflow.id)">调整</button><button type="button" class="primary" :disabled="running || stopping || startingWorkflow" @click="runSelectedWorkflow">跑这条</button></div>
         <div v-else-if="selected.startsWith('wf:') && !(running && current === workflowKey)" class="workflow-live-bar"><strong>这条工作流已经被删啦，去「自定义」里收拾一下常用功能吧</strong></div>
-        <div v-if="selected === dailyKey && !(running && current === workflowKey)" class="workflow-live-bar">
-          <strong>{{ dailyKey === 'daily' ? '今日委托' : '日服日课' }}</strong>
+        <div v-if="selected === dailyKey && !(running && current === workflowKey)" class="mission-daily">
+          <div class="mission-title"><img :src="taskIcon(dailyKey)" alt="">
+            <div><h2>{{ dailyKey === 'daily' ? '今日委托' : '日服日课' }}</h2>
+              <p>{{ dailyKey === 'daily' ? '到规划页核对今天的日课、活动、练级和远征。' : '按日服日课设置执行，可先查看或调整安排。' }}</p>
+            </div>
+          </div>
+          <div class="mission-actions">
           <button type="button" class="secondary" @click="openDailyWorkflow">{{ dailyKey === 'daily' ? '查看委托' : '调整日课' }}</button>
           <button v-if="running && current === dailyKey" type="button" class="danger" :disabled="stopping" @click="stop">{{ stopping ? '正在停止…' : '停止日课' }}</button>
           <button v-else-if="dailyKey !== 'daily'" type="button" class="primary" :disabled="running || stopping || startingWorkflow || !!startingScript" @click="run">执行日课</button>
+          </div>
+        </div>
+        <div v-if="!selectedInfo && !selected.startsWith('wf:') && !(running && current === workflowKey)" class="mission-actions">
+          <button type="button" class="secondary" @click="openWorkshopTab('tasks')">打开功能总览 →</button>
         </div>
         <OverviewTaskCard
           v-if="selectedInfo && selected !== dailyKey && !(running && current === workflowKey)"
           :info="selectedInfo"
-          :icon-src="taskIcon(selected)"
+          :task="selected" :icon-src="taskIcon(selected)"
           :params="params[selected] || {}"
           :running="running && current === selected"
           :busy="running"

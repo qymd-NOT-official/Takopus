@@ -4,6 +4,7 @@ import Aura from '@primeuix/themes/aura'
 import App from './App.vue'
 import './style.css'
 import './rail.css'
+import './missionHall.css'
 
 const app = createApp(App)
 

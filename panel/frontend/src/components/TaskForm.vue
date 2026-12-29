@@ -84,7 +84,7 @@ function update(key: string, value: unknown) {
     <slot name="context" />
     <div v-if="!visibleFields.length && !hasAdvanced && !$slots.context" class="task-empty-state">
       <strong>这个功能无需设置</strong>
-      <span>可以直接在这里启动，也可以回执务台把它放进常用功能。</span>
+      <span>可以直接在这里启动，也可以回任务大厅把它放进常用任务。</span>
     </div>
     <div v-if="hasAdvanced" class="advanced-settings-slot">
       <span class="advanced-settings-label">{{ advancedLabel || '特有高级设置' }}</span>

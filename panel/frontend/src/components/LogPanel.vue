@@ -131,6 +131,7 @@ onBeforeUnmount(() => { source?.close(); window.clearTimeout(feedbackResetTimer)
       </template>
     </PanelHeader>
     <div ref="list" class="log-list">
+      <p v-if="!visibleEntries.length" class="log-empty">暂时没有记录</p>
       <div v-for="entry in visibleEntries" :key="entry.id" class="log-row" :class="level(entry.message)">
         <time>{{ time(entry.ts) }}</time><b>{{ scriptName(entry.script) }}</b><span>{{ clean(entry.message) }}</span>
       </div>
