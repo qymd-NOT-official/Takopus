@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useSwordPortraits } from './useSwordPortraits'
+import SwordPortrait from './SwordPortrait.vue'
+import GameIcon from './GameIcon.vue'
+import { duplicateOrdinals, SWORD_TYPE_OPTIONS } from '../archive'
 import { api } from '../api'
 import type { CustomFormation, CustomFormationSlotEntry, FormationCandidate, HonmaruFormationProfile } from '../types'
 import {
+  occupiedSeat,
   candidateEvidenceGaps,
   candidateFormLabel,
   candidateName,
@@ -64,22 +69,19 @@ const pool = computed(() => profile.value?.candidate_pool || null)
 const poolDone = computed(() => Boolean(pool.value?.done))
 const entries = computed(() => poolDone.value ? pool.value?.entries || [] : [])
 
-interface CandidateGroup { name: string; rows: FormationCandidate[] }
-
-const candidateGroups = computed<CandidateGroup[]>(() => {
-  const grouped = new Map<string, FormationCandidate[]>()
-  for (const entry of entries.value) {
-    const key = candidateName(entry)
-    const rows = grouped.get(key) || []
-    rows.push(entry)
-    grouped.set(key, rows)
-  }
-  return [...grouped]
-    .map(([name, rows]) => ({ name, rows }))
-    .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
-})
-
-
+const { source, broken } = useSwordPortraits()
+const swordType = ref('')
+const archiveRows = computed(() => new Map(archive.value?.entries.map(row => [row.observation_id, row])))
+const ordinals = computed(() => duplicateOrdinals(archive.value?.entries ?? []))
+const seats = computed(() => Array.from({ length: 6 }, (_, index) => {
+  const no = index + 1
+  const slot = draftSlots.value[no]
+  const match = slot?.observation_id ? archiveRows.value.get(slot.observation_id) : undefined
+  const row = match && match.sword_catalog_id === slot.sword_catalog_id && match.form_status === slot.form_status ? match : undefined
+  const horse = HORSE_OPTIONS.find(option => option.value === slot?.horse)?.label ?? slot?.horse
+  const equipment = [ ...Object.values(slot?.troops ?? {}), horse, slot?.charm, slot?.treasure?.name ].filter(Boolean)
+  return { no, slot, row, equipment }
+}))
 
 async function load() {
   loading.value = true
@@ -115,7 +117,7 @@ const pickerTag = ref<'favorite' | 'watch' | 'keeper' | 'all'>('all')
 const archive = ref<Awaited<ReturnType<typeof api.swordArchive>> | null>(null)
 const pickerTags = [{ value: 'favorite', label: '常用' }, { value: 'watch', label: '特别关心' }, { value: 'keeper', label: '要练' }, { value: 'all', label: '整本' }] as const
 function candidateMarks(entry: FormationCandidate) {
-  return archive.value?.entries.find(row => row.observation_id === entry.observation_id)?.human
+  return archiveRows.value.get(entry.observation_id)?.human
 }
 const presetQuery = ref('')
 const presetSaving = ref(false)
@@ -136,6 +138,9 @@ function discardDraft() {
   else if (action === 'close') closePresetEditor()
 }
 
+const currentPreset = computed(() => presets.value.find(p => p.id === editingId.value))
+const occupied = computed(() => new Map(candidates.value.map(entry =>
+  [entry.observation_id, occupiedSeat(draftSlots.value, pickerSlot.value, entry)])))
 const draftSlotCount = computed(() => presetSlotCount({ slots: draftSlots.value }))
 const draftError = computed(() => validatePresetDraft({
   name: draftName.value,
@@ -143,12 +148,14 @@ const draftError = computed(() => validatePresetDraft({
   slots: draftSlots.value,
 }))
 
-// 预设选刀池直接复用本丸档案的候选分组（同名多振逐振列出，同一口径）。
-const presetFilteredGroups = computed(() => {
+const sortedCandidates = computed(() => [...entries.value].sort((a, b) =>
+  candidateName(a).localeCompare(candidateName(b), 'zh-CN')))
+const candidates = computed(() => {
   const needle = presetQuery.value.trim()
-  return candidateGroups.value.map(group => ({ ...group, rows: group.rows.filter(entry =>
-    pickerTag.value === 'all' || candidateMarks(entry)?.[pickerTag.value])
-  })).filter(group => group.rows.length && (!needle || group.name.includes(needle)))
+  return sortedCandidates.value.filter(entry =>
+    (!needle || candidateName(entry).includes(needle)) &&
+    (!swordType.value || archiveRows.value.get(entry.observation_id)?.sword_type === swordType.value) &&
+    (pickerTag.value === 'all' || candidateMarks(entry)?.[pickerTag.value]))
 })
 
 function cloneSlots(slots: Record<string, CustomFormationSlotEntry>): Record<string, CustomFormationSlotEntry> {
@@ -161,7 +168,7 @@ async function loadPresets() {
   try {
     const body = await api.customFormations(props.server)
     presets.value = body.formations || []
-    if (!editorOpen.value && presets.value.length) openPresetEditor(presets.value[0])
+    if (!editorOpen.value) openPresetEditor(presets.value[0])
   } catch (cause) {
     presetsError.value = cause instanceof Error ? cause.message : '预设名单没有翻开'
   } finally {
@@ -188,8 +195,9 @@ function openPresetEditor(preset?: CustomFormation) {
     draftTeam.value = 1
     draftSlots.value = {}
   }
-  pickerSlot.value = null
+  pickerSlot.value = preset ? null : 1
   equipmentSlot.value = null
+  swordType.value = ''
   presetQuery.value = ''
   presetMessage.value = ''
   presetFailed.value = false
@@ -222,7 +230,7 @@ function toggleEquipmentEditor(no: number) {
 }
 
 function assignPresetCandidate(entry: FormationCandidate) {
-  if (pickerSlot.value == null || !presetCandidatePickable(entry)) return
+  if (pickerSlot.value == null || occupied.value.get(entry.observation_id) || !presetCandidatePickable(entry)) return
   const next = cloneSlots(draftSlots.value)
   next[String(pickerSlot.value)] = {
     ...formationSlotForCandidate(entry),
@@ -236,6 +244,7 @@ function assignPresetCandidate(entry: FormationCandidate) {
   // 选完自动滑到下一个空位，一口气能把六个格子点完
   const rest = [1, 2, 3, 4, 5, 6].find(no => no !== pickerSlot.value && !next[String(no)])
   pickerSlot.value = rest ?? null
+  presetQuery.value = ''
 }
 
 function clearPresetSlot(no: number) {
@@ -310,6 +319,7 @@ function clearSlotTreasure(no: number) {
 
 async function savePreset() {
   if (presetSaving.value) return
+  presetFailed.value = false
   const problem = validatePresetDraft({
     name: draftName.value,
     target_team: draftTeam.value,
@@ -374,39 +384,15 @@ onMounted(() => { load(); loadPresets() })
       <template v-else>
         <section class="formation-presets">
           <aside class="formation-preset-sidebar" aria-label="我的部队预设">
-          <header class="formation-presets-head">
-            <div>
-              <h3>我的部队预设</h3>
-            </div>
-            <button
-              type="button"
-              class="secondary"
-              :disabled="presetsLoading || presets.length >= MAX_PRESETS"
-              :title="presets.length >= MAX_PRESETS ? '最多存 5 套预设，先删掉一套不用的' : ''"
-              @click="openPresetEditor()"
-            >{{ presets.length >= MAX_PRESETS ? '最多 5 套' : '＋ 新建预设' }}</button>
-          </header>
-
-          <p v-if="presetsError" class="formation-error" role="alert">{{ presetsError }}</p>
-          <p v-else-if="presetsLoading && !presets.length" class="formation-empty">正在翻预设名单……</p>
-          <template v-else>
-            <p v-if="!presets.length" class="formation-empty">{{ props.server === 'jp' ? '还没有预设编队。先存下常用阵容，再到功能页套用。' : '还没有预设编队。把常用的阵容存下来，下次整套换上，不用一格一格点。' }}</p>
-            <p v-if="props.server === 'jp' && presets.length" class="formation-hintline">可在功能页套用预设。默认只换入未编队的刀剑。开启「允许跨队调人」后，也可从其他待命部队调走队员，其他队长和后续任务用队会保留。同名时核对等级、乱舞和最大生存，分不清会停下请你确认。未指定的位置保持原样。装备仅记录计划。中途停止时，已完成的换人会保留。</p>
-            <ul v-if="presets.length" class="formation-preset-list">
-              <li v-for="preset in presets" :key="preset.id" class="formation-preset-card" :class="{ selected: editorOpen && editingId === preset.id }">
-                <button type="button" class="formation-preset-info" :aria-pressed="editorOpen && editingId === preset.id" :disabled="presetSaving" @click="openPresetEditor(preset)">
-                  <b>{{ preset.name }}</b>
-                  <span class="formation-badges">
-                    <i>{{ TEAM_LABELS[preset.target_team - 1] }} · {{ presetSlotCount(preset) }}/6 位</i>
-                  </span>
-                </button>
-                <div class="formation-preset-tools">
-                  <button type="button" class="danger" :aria-label="`删除预设「${preset.name}」`" :disabled="presetSaving" @click="removePreset(preset)">删除</button>
-                </div>
-              </li>
-            </ul>
-            <p v-if="presets.length >= MAX_PRESETS" class="formation-hintline">最多存 5 套预设；想存新的，先删掉一套不用的。</p>
-          </template>
+            <b v-if="!presets.length && !presetsLoading">我的部队预设</b>
+            <button v-for="preset in presets" :key="preset.id" type="button" class="formation-preset-info"
+              :aria-pressed="editorOpen && editingId === preset.id" :disabled="presetSaving" @click="openPresetEditor(preset)">
+              {{ preset.name }} <small>{{ TEAM_LABELS[preset.target_team - 1] }} · {{ presetSlotCount(preset) }}/6</small>
+            </button>
+            <button type="button" class="secondary new-preset" :disabled="presetsLoading || presetSaving || presets.length >= MAX_PRESETS"
+              @click="openPresetEditor()">{{ presets.length >= MAX_PRESETS ? '最多 5 套' : '＋ 新建预设' }}</button>
+            <p v-if="presetsError" class="formation-error" role="alert">{{ presetsError }}</p>
+            <p v-else-if="presetsLoading && !presets.length" class="formation-empty">正在翻预设名单……</p>
           </aside>
           <section class="formation-preset-detail" aria-label="调整部队预设">
           <div v-if="pendingAction" class="formation-preset-warn" role="alertdialog" aria-label="未保存的预设修改">
@@ -414,54 +400,53 @@ onMounted(() => { load(); loadPresets() })
             <div class="formation-discard-actions"><button type="button" class="secondary" @click="pendingAction = ''">继续编辑</button><button type="button" class="secondary" @click="discardDraft">放下修改</button></div>
           </div>
           <div v-if="editorOpen" class="formation-preset-editor">
-            <h4>{{ editingId ? '编辑预设' : '新建预设' }}</h4>
-            <div class="formation-preset-form">
+            <div class="editor-bar">
               <label class="formation-preset-field">
                 <span>预设名字</span>
                 <input v-model="draftName" type="text" maxlength="20" placeholder="比如：演练主力队">
               </label>
               <label class="formation-preset-field">
-                <span>覆盖部队</span>
+                <span>目标部队</span>
                 <select v-model.number="draftTeam">
                   <option v-for="(label, index) in TEAM_LABELS" :key="label" :value="index + 1">{{ label }}</option>
                 </select>
               </label>
+            <div class="formation-preset-actions">
+              <span class="formation-save-state">{{ draftDirty ? '有修改尚未保存' : editingId ? '✓ 已保存' : '新预设' }}</span>
+              <button type="button" class="primary" :disabled="presetSaving || Boolean(draftError)" @click="savePreset">{{ presetSaving ? '正在收好……' : '保存预设' }}</button>
+              <button type="button" class="secondary" :disabled="presetSaving" @click="closePresetEditor">取消</button>
             </div>
-            <p class="formation-hintline">{{ props.server === 'jp' ? '从日服刀帐选择具体一振；刀装和宝物仅记录计划。保存不会调整游戏里的部队。' : '从刀帐选择具体一振。选好后点该位置的「设置装备」，填写刀装和宝物；留空的位置应用时保持原样。' }}</p>
-            <p v-if="draftSlotCount === 0" class="formation-preset-warn">{{ props.server === 'jp' ? '也可以先存一份空预设，之后再补人。' : '一个位置都没指定也行，存是能存，但应用时没有可做的事，会直接停下。' }}</p>
+            </div>
+            <p v-if="presetFailed && presetMessage" class="formation-error" role="alert">{{ presetMessage }}</p>
+            <p v-if="draftError && draftDirty" class="formation-preset-warn">{{ draftError }}</p>
             <ol class="formation-preset-slots">
-              <li v-for="no in [1, 2, 3, 4, 5, 6]" :key="no">
-                <button
-                  type="button"
-                  class="formation-preset-slot"
-                  :class="{ active: pickerSlot === no, filled: Boolean(draftSlots[String(no)]) }"
-                  :aria-pressed="pickerSlot === no"
-                  @click="togglePresetPicker(no)"
-                >
-                  <b>{{ no }}号位</b>
-                  <span>{{ presetSlotSummary(draftSlots[String(no)]) }}</span>
+              <li v-for="{ no, slot, row, equipment } in seats" :key="no" :class="{ active: pickerSlot === no || equipmentSlot === no }">
+                <div class="seat-number">
+                  <b>{{ no === 1 ? '01 · 队长' : '0' + no }}</b>
+                  <button v-if="slot" class="formation-preset-clear" type="button" :aria-label="`清除 ${no} 号位，恢复成不动`" @click="clearPresetSlot(no)">×</button>
+                </div>
+                <button type="button" class="formation-preset-slot" :aria-pressed="pickerSlot === no"
+                  :title="presetSlotSummary(slot)" @click="togglePresetPicker(no)">
+                  <template v-if="slot">
+                    <SwordPortrait v-if="row" preview :entry="row" :src="source(row.portrait_no)" :busy="false" @failed="broken.add($event)" />
+                    <GameIcon v-else name="training" />
+                    <b>{{ slot.name_zh || slot.sword_catalog_id || '名字未确认' }}</b>
+                    <small>{{ slot.form_status === 'kiwame' ? '极' : slot.form_status === 'normal' ? '普通' : '未确认' }} · {{ slot.selection_policy === 'locked_highest_level' ? '上锁最高级' : 'Lv.' + (slot.level ?? '—') }}</small>
+                  </template>
+                  <template v-else><strong>＋</strong>选刀<small>保持原样</small></template>
                 </button>
-                <button
-                  v-if="draftSlots[String(no)]"
-                  type="button"
-                  class="formation-preset-clear"
-                  :aria-label="`清除 ${no} 号位，恢复成不动`"
-                  title="清除，恢复成不动"
-                  @click="clearPresetSlot(no)"
-                >×</button>
-                <button
-                  v-if="draftSlots[String(no)]"
-                  type="button"
-                  class="formation-equipment-open secondary"
-                  :aria-expanded="equipmentSlot === no"
-                  @click="toggleEquipmentEditor(no)"
-                >{{ equipmentSlot === no ? '收起装备' : '设置装备（刀装／马／御守／宝物）' }}</button>
+                <button v-if="slot" type="button" class="formation-equipment-open" :aria-expanded="equipmentSlot === no"
+                  :aria-label="`${no} 号位设置装备`" :title="equipment.join('、')" @click="toggleEquipmentEditor(no)">
+                  {{ equipmentSlot === no ? '收起装备' : '设置装备' }}
+                  <small v-if="equipment.length">{{ equipment.join(' · ') }}</small>
+                </button>
               </li>
             </ol>
-
+            <p v-if="!draftSlotCount" class="formation-hintline">点号位选刀，选完自动跳到下一个空位。空预设可以保存，套用时不会换人。</p>
+            <p v-else-if="pickerSlot && draftSlots[pickerSlot]" class="formation-hintline">换人会保留 {{ pickerSlot }} 号位的装备计划。</p>
             <div v-if="equipmentSlot != null && draftSlots[String(equipmentSlot)]" class="formation-treasure-editor">
-              <b>{{ equipmentSlot }}号位的装备</b>
-              <p>每格先选种类，再选品级；新春刀装不用选品级。留空的格子保持原样；这振刀没有该格或仓库找不到时会停止应用。</p>
+              <b>{{ equipmentSlot }} 号位 · {{ draftSlots[equipmentSlot].name_zh }} 的装备</b>
+              <p>换人会沿用这个位置的装备计划。每格先选种类，再选品级；新春刀装不用选品级。留空的格子保持原样；这振刀没有该格或仓库找不到时会停止应用。</p>
               <div class="formation-preset-form">
                 <div v-for="position in [1, 2, 3]" :key="position" class="formation-preset-field">
                   <span>刀装第 {{ position }} 格</span>
@@ -525,50 +510,45 @@ onMounted(() => { load(); loadPresets() })
             </div>
 
             <div v-if="pickerSlot != null" class="formation-preset-picker">
-              <div class="formation-picker-modes" role="group" aria-label="刀帐标签">
-                <button v-for="tag in pickerTags" :key="tag.value" type="button" class="secondary" :aria-pressed="pickerTag === tag.value" @click="pickerTag = tag.value">{{ tag.label }}</button>
+              <div class="picker-bar">
+                <b>{{ pickerSlot }} 号位选刀 · {{ candidates.length }} 振</b>
+                <div class="formation-picker-modes" role="group" aria-label="刀帐标签">
+                  <button v-for="tag in pickerTags" :key="tag.value" type="button" :aria-pressed="pickerTag === tag.value" @click="pickerTag = tag.value">{{ tag.label }}</button>
+                </div>
+                <select v-model="swordType" aria-label="按刀种筛选">
+                  <option value="">全部刀种</option>
+                  <option v-for="kind in SWORD_TYPE_OPTIONS" :key="kind">{{ kind }}</option>
+                </select>
+                <input v-model="presetQuery" aria-label="搜索刀名" type="search" placeholder="搜索刀名">
               </div>
-              <label class="formation-search">
-                <span>给 {{ pickerSlot }} 号位选刀</span>
-                <input v-model="presetQuery" type="search" placeholder="输入刀名">
-                <em>{{ presetFilteredGroups.reduce((sum, group) => sum + group.rows.length, 0) }} 振</em>
-              </label>
               <p v-if="!poolDone" class="formation-empty">请先更新刀帐，再选择具体一振。</p>
-              <div v-else-if="presetFilteredGroups.length" class="formation-preset-candidates">
-                <section v-for="group in presetFilteredGroups" :key="group.name" class="formation-candidate-group">
-                  <h4 v-if="group.rows.length > 1"><b>{{ group.name }}</b><small>同名 {{ group.rows.length }} 振，按档案逐振选</small></h4>
-                  <button
-                    v-for="(entry, index) in group.rows"
-                    :key="entry.observation_id"
-                    type="button"
-                    class="formation-candidate"
-                    :class="{ 'lacks-evidence': !presetCandidatePickable(entry) }"
-                    :disabled="!presetCandidatePickable(entry)"
-                    :title="!presetCandidatePickable(entry) ? '档案里没认出这振的名字，先重新跑一次「刀帐盘点」再来' : ''"
-                    @click="assignPresetCandidate(entry)"
-                  >
-                    <b>{{ group.rows.length > 1 ? `第 ${index + 1} 振` : group.name }}</b>
-                    <span class="formation-badges">
-                      <i :class="{ kiwame: entry.form_status === 'kiwame' }" :title="(entry.form_evidence || []).join('；')">{{ candidateFormLabel(entry) }}</i>
-                      <i>Lv.{{ entry.level ?? '—' }}</i>
-                      <i v-for="tag in pickerTags.filter(tag => tag.value !== 'all' && candidateMarks(entry)?.[tag.value])" :key="tag.value">{{ tag.label }}</i>
-                      <i v-for="gap in candidateEvidenceGaps(entry)" :key="gap" class="formation-gap">缺{{ gap }}</i>
-                    </span>
-                  </button>
-                </section>
+              <div v-else-if="candidates.length" class="formation-preset-candidates">
+                <button v-for="entry in candidates" :key="entry.observation_id" type="button" class="formation-candidate"
+                  :disabled="!!occupied.get(entry.observation_id) || !presetCandidatePickable(entry)" :title="presetCandidatePickable(entry) ? entry.form_evidence?.join('；') : '名字未确认，请更新刀帐'"
+                  @click="assignPresetCandidate(entry)">
+                  <SwordPortrait v-if="archiveRows.has(entry.observation_id)" preview :entry="archiveRows.get(entry.observation_id)!"
+                    :src="source(archiveRows.get(entry.observation_id)?.portrait_no)" :busy="false" @failed="broken.add($event)" />
+                  <span>
+                    <b>{{ candidateName(entry) }}</b>
+                    <small v-if="occupied.get(entry.observation_id)" class="seat-taken">{{ occupied.get(entry.observation_id) }}号位</small>
+                    <small v-if="ordinals.has(entry.observation_id)"> 第 {{ ordinals.get(entry.observation_id) }} 振</small>
+                    <small class="attributes">{{ archiveRows.get(entry.observation_id)?.sword_type }} {{ candidateFormLabel(entry) }} · Lv.{{ entry.level ?? '—' }} · 乱舞 {{ entry.tou_level ?? '—' }}</small>
+                    <small v-if="entry.survival != null">生存 {{ entry.survival }}/{{ entry.survival_max ?? '—' }} · 记录气力 {{ entry.fatigue ?? '—' }}</small>
+                    <small v-for="tag in pickerTags.filter(tag => tag.value !== 'all' && candidateMarks(entry)?.[tag.value])" :key="tag.value"> {{ tag.label }}</small>
+                    <small v-for="gap in candidateEvidenceGaps(entry)" :key="gap"> 缺{{ gap }}</small>
+                  </span>
+                </button>
               </div>
               <p v-else class="formation-empty">这个范围里没有符合条件的刀。</p>
             </div>
 
-            <p v-if="presetMessage" class="formation-preset-message" :class="{ failed: presetFailed }" :role="presetFailed ? 'alert' : 'status'">{{ presetMessage }}</p>
-            <div class="formation-preset-actions">
-              <span class="formation-save-state">{{ draftDirty ? '有修改尚未保存' : editingId ? '✓ 已保存' : '新预设' }}</span>
-              <button type="button" class="primary" :disabled="presetSaving || Boolean(draftError)" @click="savePreset">{{ presetSaving ? '正在收好……' : '保存预设' }}</button>
-              <button type="button" class="secondary" :disabled="presetSaving" @click="closePresetEditor">取消</button>
-            </div>
-            <p v-if="draftError" class="formation-hintline">{{ draftError }}</p>
+            <footer>
+              <span>保存只记录预设，留空的位置套用时保持原样。{{ server === 'jp' ? '日服装备仅记录计划。' : '' }}</span>
+              <button v-if="currentPreset" type="button" class="danger" :disabled="presetSaving" @click="removePreset(currentPreset)">删除预设</button>
+            </footer>
+            <p v-if="props.server === 'jp' && presets.length" class="formation-hintline">可在功能页套用预设。默认只换入未编队的刀剑。开启「允许跨队调人」后，也可从其他待命部队调走队员，其他队长和后续任务用队会保留。同名时核对等级、乱舞和最大生存，分不清会停下请你确认。未指定的位置保持原样。装备仅记录计划。中途停止时，已完成的换人会保留。</p>
           </div>
-          <div v-else class="formation-detail-empty"><h3>安排一套常用阵容</h3><p>从左边选一套预设，或新建一套，再在这里调整刀剑和装备。</p></div>
+          <div v-else class="formation-detail-empty"><h3>安排一套常用阵容</h3><p>从上方选一套预设，或新建一套，再在这里调整刀剑和装备。</p></div>
           </section>
         </section>
       </template>
@@ -576,110 +556,4 @@ onMounted(() => { load(); loadPresets() })
   </section>
 </template>
 
-<style scoped>
-/* 只管布局与编队特有零件；颜色、按钮、卡片全走全局样式与现有组件。 */
-.formation-panel { min-width: 0; }
-.formation-workspace { overflow: hidden; }
-.formation-notice { margin: 12px 18px 16px; padding: 10px 13px; color: #9f3d28; background: color-mix(in srgb, #f4dfd7 68%, var(--paper-card)); border: 1px solid #d8a195; border-radius: 8px; font-size: 12px; }
-.formation-hintline { margin: 8px 18px 14px; color: var(--ink-dim); font-size: 12px; }
-.formation-treasure-editor { margin: 12px 18px; padding: 12px; border: 1px solid var(--paper-line); border-radius: 9px; }
-.formation-treasure-editor p { margin: 5px 0 10px; color: var(--ink-dim); font-size: 12px; }
-.formation-treasure-editor .secondary { margin-top: 9px; }
-.formation-equipment-subtitle { display: block; margin-top: 14px; }
-.formation-accessory-form { margin-top: 14px; }
-.formation-search { display: grid; grid-template-columns: auto minmax(120px, 1fr) auto; align-items: center; gap: 9px; margin-bottom: 9px; color: var(--ink-dim); font-size: 12px; }
-.formation-search input { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--paper-line); border-radius: 8px; }
-.formation-search em { font-style: normal; white-space: nowrap; }
-.formation-candidate-group { border: 1px solid var(--paper-line); border-radius: 9px; overflow: hidden; }
-.formation-candidate-group h4 { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 7px 11px; background: color-mix(in srgb, var(--paper) 55%, var(--paper-card)); border-bottom: 1px solid var(--paper-line); font-size: 12px; }
-.formation-candidate-group h4 small { color: var(--ink-dim); font-size: 10px; font-weight: 400; }
-.formation-candidate { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 9px 11px; text-align: left; background: var(--paper); border: 0; border-top: 1px solid var(--paper-line); cursor: pointer; font-size: 12px; }
-.formation-candidate:first-of-type { border-top: 0; }
-.formation-candidate.active { background: var(--fox-gold-pale); box-shadow: inset 3px 0 0 var(--fox-gold); }
-.formation-candidate:disabled { cursor: default; }
-.formation-badges { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-.formation-badges i { padding: 2px 6px; font-size: 10px; font-style: normal; background: var(--paper-card); border: 1px solid var(--paper-line); border-radius: 999px; }
-.formation-badges i.kiwame { color: #8a5a18; border-color: color-mix(in srgb, var(--fox-gold) 65%, var(--paper-line)); }
-.formation-badges .formation-gap { color: #9f3d28; border-color: #d8a195; }
-.formation-error, .formation-empty { display: grid; gap: 3px; margin: 16px 18px; padding: 18px; color: var(--ink-dim); background: var(--paper-card); border: 1px dashed var(--paper-line); border-radius: 10px; font-size: 13px; }
-.formation-error { color: #9f3d28; }
-/* 预设编队管理区：列表 + 就地展开的编辑器，视觉零件与选人区同源。 */
-.formation-presets { display: grid; grid-template-columns: 286px minmax(0, 1fr); min-height: 560px; }
-.formation-preset-sidebar { padding: 22px 16px; background: color-mix(in srgb, var(--paper) 80%, var(--fox-gold-pale)); border-right: 1px solid var(--paper-line); min-width: 0; }
-.formation-preset-detail { padding: 38px; min-width: 0; }
-.formation-detail-empty { padding: 60px 20px; text-align: center; color: var(--ink-dim); }
-.formation-detail-empty h3 { color: var(--ink); }
-.formation-preset-sidebar .formation-empty { margin: 16px 0; padding: 12px; }
-.formation-presets-head { display: grid; gap: 20px; }
-.formation-presets-head h3 { margin: 0; font-size: 14px; }
-.formation-presets-head p { max-width: 560px; margin: 4px 0 0; color: var(--ink-dim); font-size: 12px; line-height: 1.6; }
-.formation-presets-head button { width: 100%; min-height: 44px; padding: 9px 14px; text-align: left; background: transparent; border-style: dashed; font-size: 14px; }
-.formation-preset-list { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
-.formation-preset-card { display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid transparent; border-radius: 9px; }
-.formation-preset-card.selected { background: var(--paper-card); border-color: var(--paper-line); box-shadow: inset 3px 0 var(--fox-gold); }
-.formation-preset-info { display: grid; gap: 7px; min-width: 0; flex: 1; text-align: left; padding: 12px 8px; color: var(--ink); border: 0; background: transparent; cursor: pointer; }
-.formation-preset-info:focus-visible { outline: 2px solid var(--fox-gold); outline-offset: 2px; }
-.formation-preset-info b { font-size: 13px; overflow-wrap: anywhere; }
-.formation-preset-info .formation-badges { justify-content: flex-start; }
-.formation-preset-tools { display: flex; flex: 0 0 auto; gap: 6px; }
-.formation-preset-tools button { min-height: 30px; padding: 5px 6px; font-size: 11px; color: var(--ink-dim); background: transparent; border-color: transparent; box-shadow: none; }
-.formation-preset-tools button:hover { color: #8f3524; border-color: var(--paper-line); }
-.formation-preset-editor { padding: 24px; background: var(--paper-card); border: 1px solid var(--paper-line); box-shadow: 6px 6px 0 var(--paper-line); }
-.formation-preset-editor h4 { margin: 0 0 20px; padding-bottom: 14px; border-bottom: 1px solid var(--paper-line); font-size: 20px; }
-.formation-preset-editor .formation-hintline { margin: 8px 0 0; }
-.formation-presets > .formation-hintline { margin: 10px 0 0; }
-.formation-preset-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
-.formation-preset-field { display: grid; gap: 5px; color: var(--ink-dim); font-size: 12px; }
-.formation-preset-field input, .formation-preset-field select { width: 100%; min-width: 0; padding: 8px 10px; color: var(--ink); background: var(--paper-card); border: 1px solid var(--paper-line); border-radius: 8px; }
-.formation-troop-selects { display: grid; grid-template-columns: minmax(0, 1fr) 68px; gap: 6px; }
-.formation-troop-selects select:only-child { grid-column: 1 / -1; }
-.formation-preset-warn { margin: 10px 0 0; padding: 8px 11px; color: #7a5312; background: color-mix(in srgb, #f4e8cf 72%, var(--paper-card)); border: 1px solid #d9bd84; border-radius: 8px; font-size: 12px; }
-.formation-preset-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
-.formation-preset-slots li { position: relative; min-width: 0; }
-.formation-preset-slot { display: grid; gap: 3px; width: 100%; min-height: 54px; padding: 9px 28px 9px 11px; text-align: left; background: var(--paper); border: 1px solid var(--paper-line); border-radius: 9px; cursor: pointer; }
-.formation-preset-slot b { font-size: 11px; color: var(--ink-dim); }
-.formation-preset-slot span { font-size: 12px; overflow-wrap: anywhere; }
-.formation-preset-slot.filled { background: color-mix(in srgb, var(--fox-gold-pale) 45%, var(--paper)); }
-.formation-preset-slot.active { border-color: var(--fox-gold); box-shadow: 3px 3px 0 color-mix(in srgb, var(--paper-line) 60%, transparent); }
-.formation-equipment-open { width: 100%; margin-top: 5px; min-height: 30px; padding: 5px 8px; font-size: 11px; }
-.formation-preset-clear { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; color: var(--ink-dim); background: var(--paper-card); border: 1px solid var(--paper-line); border-radius: 50%; font-size: 12px; line-height: 1; cursor: pointer; }
-.formation-preset-clear:hover { color: #8f3524; border-color: #d8a195; }
-.formation-preset-picker { margin-top: 10px; }
-.formation-picker-modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.formation-picker-modes button { min-height: 30px; padding: 5px 10px; font-size: 12px; }
-.formation-picker-modes button[aria-pressed="true"] { border-color: var(--fox-gold); background: var(--fox-gold-pale); }
-.formation-preset-candidates { display: grid; gap: 8px; max-height: 300px; margin-top: 8px; overflow: auto; }
-.formation-ranked-choice { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, auto)); align-items: center; }
-.formation-ranked-choice > b { min-width: 0; padding: 8px 10px; font-size: 12px; overflow-wrap: anywhere; }
-.formation-ranked-choice .formation-candidate { width: auto; height: 100%; border-top: 0; border-left: 1px solid var(--paper-line); white-space: nowrap; }
-.formation-preset-message { margin: 10px 0 0; font-size: 12px; color: #2f5527; }
-.formation-preset-message.failed { color: #8f3524; }
-.formation-preset-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--paper-line); }
-.formation-save-state { flex: 1; color: var(--ink-dim); font-size: 12px; }
-.formation-discard-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.formation-preset-actions button { min-height: 34px; padding: 6px 18px; font-size: 12px; }
-@media (max-width: 900px) {
-  .formation-workspace { display: flex; flex-direction: column; overflow: visible; }
-  .formation-presets { grid-template-columns: 1fr; }
-  .formation-preset-sidebar { border-right: 0; border-bottom: 1px solid var(--paper-line); }
-  .formation-preset-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .formation-preset-detail { padding: 18px; }
-}
-@media (max-width: 620px) {
-  .formation-preset-detail { padding: 14px; }
-  .formation-preset-editor { padding: 16px; }
-  .formation-preset-list { grid-template-columns: 1fr; }
-  .formation-candidate { align-items: flex-start; flex-direction: column; gap: 4px; }
-  .formation-badges { justify-content: flex-start; }
-  .formation-preset-card { align-items: flex-start; flex-direction: column; }
-  .formation-preset-tools { width: 100%; }
-  .formation-preset-tools button { flex: 1; }
-  .formation-preset-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .formation-ranked-choice { grid-template-columns: 1fr 1fr; }
-  .formation-ranked-choice > b { grid-column: 1 / -1; }
-  .formation-ranked-choice .formation-candidate { width: 100%; border-top: 1px solid var(--paper-line); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .formation-candidate, .formation-preset-slot { transition: none; }
-}
-</style>
+<style scoped src="./formationPanel.css"></style>

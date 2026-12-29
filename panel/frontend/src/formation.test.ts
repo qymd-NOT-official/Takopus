@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CustomFormation, FormationCandidate } from './types'
 import {
+  occupiedSeat,
   candidateEvidenceGaps,
   candidateFormLabel,
   candidateName,
@@ -151,4 +152,11 @@ describe('预设编队', () => {
     expect(presetCandidatePickable(entry({ name_zh: null }))).toBe(true)
     expect(presetCandidatePickable(entry({ level: null }))).toBe(true)
   })
+})
+
+it('换人时同一位刀的不同振不能并排，可在原位替换，不按同名猜', () => {
+  const slots = { 2: { observation_id: '9:40', sword_catalog_id: '00003', form_status: 'normal' } }
+  expect(occupiedSeat(slots, 1, entry({ form_status: 'kiwame' }))).toBe(2)
+  expect(occupiedSeat(slots, 2, entry())).toBeNull()
+  expect(occupiedSeat(slots, 1, entry({ sword_catalog_id: null, same_team_exclusion_key: null }))).toBeNull()
 })

@@ -115,3 +115,14 @@ export function presetSlotSummary(entry: CustomFormationSlotEntry | null | undef
 export function presetCandidatePickable(entry: Pick<FormationCandidate, 'sword_catalog_id' | 'name_zh'>): boolean {
   return Boolean(entry.sword_catalog_id || entry.name_zh)
 }
+
+// 同队限制只比较明确的档案标识，名字相同不足以认定冲突。
+export function occupiedSeat(slots: CustomFormation['slots'], picking: number | null, entry: FormationCandidate) {
+  const key = entry.same_team_exclusion_key || entry.sword_catalog_id
+  for (const [seat, slot] of Object.entries(slots)) {
+    if (Number(seat) === picking) continue
+    if (entry.observation_id && slot.observation_id === entry.observation_id) return Number(seat)
+    if (key && key === (slot.same_team_exclusion_key || slot.sword_catalog_id)) return Number(seat)
+  }
+  return null
+}
