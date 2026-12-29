@@ -1,15 +1,15 @@
 /* 任务大厅沿用刀帐的选中色和页签，操作与运行记录并排。 */
 body .shell .mission-hall > .maamaru-surface {
-  grid-template-columns:minmax(340px,40%) minmax(0,1fr);
+  grid-template-columns:clamp(282px,30%,318px) minmax(0,1fr);
   grid-template-rows:minmax(0,1fr);
 }
 .shell .mission-hall .home-functions,
 .shell .mission-hall .home-center {
   border:0; padding:0; min-width:0; min-height:0;
 }
-.shell .mission-hall .home-functions { container-type:inline-size; overflow:auto }
+.shell .mission-hall .home-functions { overflow:auto }
 .shell .mission-hall .home-functions-head {
-  display:flex; align-items:center; gap:8px; padding:8px 10px; background:var(--game-ink);
+  display:flex; align-items:center; gap:6px; padding:5px 8px; background:var(--game-ink);
   position:sticky; top:0; z-index:1;
 }
 body .mission-hall .home-functions-head h2 {
@@ -23,19 +23,19 @@ body .mission-hall .home-functions-head .home-customize {
 body .mission-hall .home-functions-head .home-customize:hover { background:var(--game-gold); color:var(--game-ink) }
 .mission-hall .home-functions-carousel { display:block; margin-top:9px }
 .mission-hall .home-functions:not(.editing) nav {
-  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; scroll-snap-type:none;
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; scroll-snap-type:none;
   overflow:visible;
 }
 body .shell .mission-hall .home-functions:not(.editing) nav > button {
   display:flex; position:relative; align-items:center; justify-content:center; min-width:0; width:100%;
-  padding:9px 3px; min-height:83px; box-shadow:var(--game-edge); border:1px solid var(--game-ink);
+  padding:6px 2px; min-height:64px; font-size:13px; box-shadow:var(--game-edge); border:1px solid var(--game-ink);
   margin:0 0 2px; text-align:center; line-height:1.4; white-space:normal; overflow-wrap:anywhere;
 }
 body .mission-hall .home-functions:not(.editing) nav > button > span {
-  display:flex; flex-direction:column; gap:6px; white-space:normal; overflow:visible;
+  display:flex; flex-direction:column; gap:4px; white-space:normal; overflow:visible;
 }
 .mission-hall .home-functions:not(.editing) .task-menu-icon {
-  width:32px; height:32px; flex:0 0 32px; object-fit:contain; image-rendering:pixelated;
+  width:24px; height:24px; flex:0 0 24px; object-fit:contain; image-rendering:pixelated;
 }
 body .shell .mission-hall .home-functions:not(.editing) nav > button.active {
   background:var(--game-gold); box-shadow:inset 0 0 0 2px var(--game-ink);
@@ -76,9 +76,6 @@ body .mission-hall .home-center .log-panel { flex:1 0 235px; height:auto; min-he
 .mission-hall .log-panel .head-actions { flex-wrap:wrap; min-width:0 }
 body .mission-hall .home-center .log-list { border:1px solid var(--game-ink); border-radius:0; background:var(--game-paper) }
 .mission-hall .log-empty { color:var(--ink-dim); text-align:center; margin:28px 0; font-size:13px }
-@container (min-width:480px) {
-  .mission-hall .home-functions:not(.editing) nav { grid-template-columns:repeat(4,minmax(0,1fr)) }
-}
 @media(min-width:1100px) {
   body .shell .tasks-frame > .maamaru-surface { grid-template-columns:clamp(292px,31%,410px) minmax(0,1fr) }
   .task-directory .directory-items { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
