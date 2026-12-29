@@ -5,7 +5,6 @@ import SwordPortrait from './SwordPortrait.vue'
 import { useSwordPortraits } from './useSwordPortraits'
 import { api } from '../api'
 import PaperCard from './PaperCard.vue'
-import PanelHeader from './PanelHeader.vue'
 import SwordGrowth from './report/SwordGrowth.vue'
 import KiwameEstimate from './KiwameEstimate.vue'
 import SwordReadActions from './SwordReadActions.vue'
@@ -51,6 +50,7 @@ const data = ref<SwordArchiveResponse | null>(null)
 const loading = ref(true)
 const error = ref('')
 const saving = ref(false)
+const libraryOpen = ref(false)
 const query = ref('')
 const swordType = ref<string>(ARCHIVE_ALL_TYPES)
 const archiveView = ref<'attention' | 'watch' | 'keeper' | 'favorite' | 'all'>('attention')
@@ -283,39 +283,31 @@ onMounted(load)
 
 <template>
   <section class="archive-panel">
-    <PaperCard variant="task" tag="section" class="archive-heading">
-      <PanelHeader title="刀帐档案" :subtitle="overviewSubtitle" variant="embedded">
-        <template #actions>
-          <SwordReadActions :server="server" :running="running" :current="current" :stopping="stopping" :starting="starting"
-            @updated="load" @error="error = $event" @run-inventory="emit('runInventory')" />
-        </template>
-      </PanelHeader>
-      <div v-if="summary" class="archive-summary">
-        <div><small>共</small><b>{{ summary.total }} 振</b></div>
-        <div><small>你确认过</small><b>{{ summary.human_confirmed }} 振</b></div>
-        <div><small>要练的刀</small><b>{{ summary.keepers }} 振</b></div>
-        <div><small>待核对</small><b>{{ summary.attention_count }} 条</b></div>
-      </div>
-      <details class="portrait-library">
-        <summary>本地头像库 · 已导入 {{ customCount }} 张</summary>
-        <p>两服按刀帐番号共用。点详情里的头像可单独换头像，批量导入请按番号命名，如 003.png、004_极_三日月宗近.png。</p>
-        <p>请选择有权使用的头像，支持 PNG、JPEG、WebP，单张不超过 5 MB。仅在本机保存缩略图。</p>
-        <button type="button" class="secondary" :disabled="importing" @click="choosePortrait()">导入头像</button>
-        <input ref="picker" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="importPortraits">
-      </details>
-      <p v-if="portraitNotice" role="status" class="archive-notice">{{ portraitNotice }}</p>
-      <p v-if="server === 'jp' && done && data?.roster_complete === false" class="archive-notice">已恢复目前读到的刀剑记录；进入「结成」更新完整名单后，可确认当前所持数量。</p>
-      <p v-if="!done && data" class="archive-notice">
-        {{ data.reason || '还没有所持刀剑名单' }}。进入本丸后点“更新刀帐”。
-      </p>
-    </PaperCard>
+    <div class="archive-heading">
+      <SegmentedControl v-if="data && !error" v-model="archiveView" class="archive-view-switch" :items="viewItems" label="查看刀帐" />
+      <small v-if="data" :title="overviewSubtitle">{{ data.observed_at ? fmtTime(data.observed_at) : '未更新' }}</small>
+      <button type="button" class="library-toggle" :aria-expanded="libraryOpen" aria-controls="portrait-library"
+        @click="libraryOpen = !libraryOpen">{{ libraryOpen ? '▼' : '▶' }} 头像库</button>
+      <SwordReadActions :server="server" :running="running" :current="current" :stopping="stopping" :starting="starting"
+        @updated="load" @error="error = $event" @run-inventory="emit('runInventory')" />
+    </div>
+    <section v-show="libraryOpen" id="portrait-library" class="portrait-library">
+      <p>本地已导入 {{ customCount }} 张</p>
+      <p>两服按刀帐番号共用。点详情里的头像可单独换头像，批量导入请按番号命名，如 003.png、004_极_三日月宗近.png。</p>
+      <p>请选择有权使用的头像，支持 PNG、JPEG、WebP，单张不超过 5 MB。仅在本机保存缩略图。</p>
+      <button type="button" class="secondary" :disabled="importing" @click="choosePortrait()">导入头像</button>
+      <input ref="picker" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="importPortraits">
+    </section>
+    <p v-if="portraitNotice" role="status" class="archive-notice">{{ portraitNotice }}</p>
+    <p v-if="server === 'jp' && done && data?.roster_complete === false" class="archive-notice">已恢复目前读到的刀剑记录；进入「结成」更新完整名单后，可确认当前所持数量。</p>
+    <p v-if="!done && data" class="archive-notice">
+      {{ data.reason || '还没有所持刀剑名单' }}。进入本丸后点“更新刀帐”。
+    </p>
 
     <p v-if="error" class="archive-error" role="alert">{{ error }}</p>
     <div v-else-if="loading && !data" class="archive-empty">正在翻刀帐……</div>
 
     <template v-else-if="data">
-      <SegmentedControl v-model="archiveView" class="archive-view-switch" :items="viewItems" label="查看刀帐" />
-
       <PaperCard v-if="archiveView !== 'attention'" variant="task" tag="section" class="archive-book">
         <div class="archive-toolbar">
           <PixelControl v-model="query" type="search" placeholder="搜索刀名" aria-label="搜索刀名" />
@@ -458,6 +450,7 @@ onMounted(load)
           </li>
         </ul>
       </details>
+      <small v-if="summary" class="archive-foot">{{ overviewSubtitle }} · 你确认过 {{ summary.human_confirmed }} 振</small>
     </template>
   </section>
 </template>
@@ -466,16 +459,9 @@ onMounted(load)
 /* 一条中轴线：三块卡片铺满同一容器。全局 task-card 的 max-width 和
    margin:0 auto 都要关掉——网格里 auto 外边距会打断拉伸，卡片会缩成
    内容宽悬在中间（编队页"东一块西一块"就是这么来的）。 */
-.archive-panel { display: grid; gap: 13px; align-content: start; }
+.archive-panel { display: grid; gap: 9px; align-content: start; }
 .archive-panel :deep(.task-card) { max-width: none; margin: 0; }
 .archive-history summary { cursor: pointer; color: var(--ink-dim); }
-.archive-view-switch { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; padding: 0; }
-.archive-view-switch :deep(button) { min-width: 0; }
-.archive-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.archive-summary > div { display: grid; gap: 3px; padding: 13px 16px; border-left: 1px solid var(--paper-line); }
-.archive-summary > div:first-child { border-left: 0; }
-.archive-summary small { color: var(--ink-dim); font-size: 10px; }
-.archive-summary b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .archive-notice { margin: 12px 16px 14px; padding: 10px 13px; color: #9f3d28; background: color-mix(in srgb, #f4dfd7 68%, var(--paper-card)); border: 1px solid #d8a195; border-radius: 8px; font-size: 12px; }
 .archive-error { margin: 0; padding: 12px 14px; color: #9f3d28; background: color-mix(in srgb, #f4dfd7 68%, var(--paper-card)); border: 1px solid #d8a195; border-radius: 9px; font-size: 12px; }
 .archive-sub { margin: 2px 0 10px; color: var(--ink-dim); font-size: 12px; letter-spacing: .06em; }
@@ -517,15 +503,20 @@ onMounted(load)
 .archive-level button { min-height: 30px; padding: 4px 13px; font-size: 12px; }
 .archive-level-bad { color: #9f3d28; font-size: 11px; }
 
-/* 刀帐按账页排版：筛选轻一些，数值沿固定列阅读。 */
-.archive-heading :deep(.embedded-head) { padding: 0 0 10px; margin-bottom: 0; }
-.archive-heading :deep(h2) { font-size: 21px; }
-.archive-summary { display: flex; flex-wrap: wrap; gap: 8px 24px; padding-top: 10px; }
-.archive-summary > div { display: flex; align-items: baseline; gap: 7px; padding: 0; border: 0; }
-.archive-summary b { font-size: 15px; }
-.archive-heading { padding: 18px 20px; }
-.portrait-library { margin-top:12px; font-size:13px; line-height:1.6 }
-.portrait-library summary { cursor:pointer; color:var(--game-ink) }
+
+.archive-heading { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; font-size:13px }
+.archive-heading > small,.archive-foot { color:var(--ink-dim); font-size:12px }
+.archive-heading > small { margin-left:auto }
+.archive-view-switch { display:flex; flex-wrap:wrap; gap:4px; border:0; background:none; padding:0 }
+.archive-panel .archive-view-switch :deep(button) { display:flex; align-items:center; gap:6px; padding:4px 9px; min-height:31px; font-size:13px; border:0; box-shadow:none; background:transparent; color:var(--game-ink) }
+.archive-panel .archive-view-switch :deep(button:hover) { background:var(--game-gold) }
+.archive-panel .archive-view-switch :deep(button.active) { background:var(--game-ink); color:var(--game-paper) }
+.archive-panel .archive-view-switch :deep(em) { color:inherit; background:none; padding:0; font-size:12px; font-style:normal }
+.archive-panel .archive-view-switch :deep(button.active em) { color:var(--game-gold) }
+.archive-heading :deep(.sword-read-actions button) { min-height:31px; padding:4px 10px }
+.archive-heading :deep(.sword-read-actions summary) { padding:7px 0 }
+.portrait-library { font-size:13px; line-height:1.6; padding:10px; background:var(--game-paper); border:1px solid var(--paper-line) }
+.archive-heading .library-toggle { cursor:pointer; color:var(--game-ink); background:none; border:0; padding:4px 0; box-shadow:none; font:inherit }
 .portrait-library p { margin:5px 0; color:var(--ink-dim) }
 
 :global(body[data-theme='washi'] .roster-page .archive-panel) { padding:clamp(10px,1.5vw,24px) }
@@ -563,13 +554,15 @@ onMounted(load)
   .sheet,.archive-list { scroll-margin-top:75px }
   .back { display:block; grid-row:2; justify-self:start }
   .identity { grid-row:1 }
-  .archive-view-switch { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .archive-view-switch { flex-basis:100% }
+  .archive-heading > small { margin:0 auto 0 0 }
 }
 @media(max-width:550px) {
   .archive-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .identity { gap:8px; padding:10px }
   .identity :deep(.sword-portrait) { width:55px; height:48px }
   .identity h3,.identity strong { font-size:17px }
-  .archive-heading { padding:12px }
+  .archive-heading { gap:6px 10px }
+  .archive-panel .archive-view-switch :deep(button) { flex:1; flex-direction:column; gap:2px; padding:4px 0; font-size:12px; white-space:nowrap }
 }
 </style>
