@@ -156,11 +156,11 @@ def test_at_home_uses_calibrated_template():
 def test_tap_point_follows_base_size():
     device = FakeDevice(["home"])
     JpHost(device)._collect_tap()
-    assert (device.clicks[-1].x, device.clicks[-1].y) == (640, 600)
+    assert (device.clicks[-1].x, device.clicks[-1].y) == (640, 396)
 
     device2 = FakeDevice(["home"], base=(1600, 900))
     JpHost(device2)._collect_tap()
-    assert (device2.clicks[-1].x, device2.clicks[-1].y) == (800, 750)
+    assert (device2.clicks[-1].x, device2.clicks[-1].y) == (800, 495)
 
 
 # ==================== 结算观察哨 ====================
@@ -317,6 +317,36 @@ def test_no_route_record_never_triggers_detour(tmp_path, monkeypatch):
     assert not device.clicks
 
 
+def test_redispatch_reopens_parked_list_before_going_home(tmp_path, monkeypatch):
+    monkeypatch.setattr(jp_collect, "JP_DATA_DIR", tmp_path)
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / "expeditions.json").write_text('{"1": {"era": 1, "slot": 1}}')
+    device = FakeDevice(["expedition", "home"])
+    host = JpHost(device)
+    host.watch = Mock()
+    order = []
+    before = {"party": {"1": {"status": 2}}, "conquest_summary": [{"party_no": 1, "field_id": 1}]}
+
+    def navigate(target):
+        order.append(target)
+        yield "已重新打开远征"
+
+    def click(template, what, image=None):
+        order.append(template)
+        if template == "common/back":
+            assert host._before_collection == before
+            device.click(jp_collect.Point(200, 180))
+
+    host._click_hit = click
+    host._wait = Mock()
+    host.navigate_to_stream = navigate
+    host._fresh_party = Mock(return_value=before)
+    run(host)
+    assert order == ["home/catalog", "远征", "common/back"]
+    host._wait.assert_called_once()
+    host._fresh_party.assert_called_once()
+
+
 def test_redispatch_verifies_route_but_does_not_leave_visible_settlement(tmp_path, monkeypatch):
     monkeypatch.setattr(jp_collect, "JP_DATA_DIR", tmp_path)
     (tmp_path / "state").mkdir()
@@ -329,3 +359,56 @@ def test_redispatch_verifies_route_but_does_not_leave_visible_settlement(tmp_pat
     run(host)
     assert len(device.clicks) == 1
     assert host._before_collection == before
+
+
+@pytest.mark.parametrize("numeral, confidence, expected", [
+    ("一", .99, (1, 1, 1, "鳥羽・伏見の戦い", "大成功")),
+    ("二", .99, None),
+    ("一", .7, None),
+])
+def test_result_team_name_requires_independent_number(monkeypatch, numeral, confidence, expected):
+    frame = Image.new("RGB", (1508, 1024))
+    engine = Mock()
+    engine.text_rec.return_value = ([(numeral, confidence)], None)
+    monkeypatch.setattr(jp_collect.jp_ocr, "_get_engine", lambda: engine)
+    tokens = iter(("第一部隊", "鳥羽・伏見の戦い", "大成功"))
+    monkeypatch.setattr(jp_collect.jp_ocr, "read_tokens", lambda _: [(next(tokens), .99, 0, 0)])
+    assert jp_collect._settlement_details(frame) == expected
+
+
+@pytest.mark.parametrize("scenario", [
+    "confirmed", "different map", "second frame changed", "team busy", "failed",
+    "unknown", "missing after", "conflicting before", "multiple results",
+])
+def test_visible_return_redispatch(tmp_path, monkeypatch, scenario):
+    monkeypatch.setattr(jp_collect, "JP_DATA_DIR", tmp_path)
+    (tmp_path / "state").mkdir()
+    record = {"era": 1, "slot": 1, "map_name": "鳥羽・伏見"}
+    if scenario == "different map":
+        record.update(slot=2, map_name="世直し一揆")
+    (tmp_path / "state" / "expeditions.json").write_text(json.dumps({"1": record}))
+    host = JpHost(FakeDevice(["settlement", "home"]))
+    host.watch = Mock()
+    host.watch.latest.return_value = None
+    outcome = {"failed": "失败", "unknown": "unknown"}.get(scenario, "大成功")
+    first = (1, 1, 1, "鳥羽・伏見の戦い", outcome)
+    second = first if scenario != "second frame changed" else None
+    monkeypatch.setattr(jp_collect, "_settlement_details", Mock(side_effect=[first, second]))
+    run(host)
+    if scenario == "multiple results":
+        host._settlement_count = 2
+    if scenario == "conflicting before":
+        host._before_collection = {"party": {"1": {"status": 1}}}
+    after = {"party": {"1": {"status": 2 if scenario == "team busy" else 1}}}
+    host._fresh_party = Mock(return_value={} if scenario == "missing after" else after)
+    calls = []
+
+    def dispatch(nav, team, era, slot, name):
+        calls.append((team, era, slot, name))
+        yield "已出发"
+        return True
+
+    monkeypatch.setattr(jp_collect.jp_expedition, "dispatch_stream", dispatch)
+    with patch("touken.jp_expedition_sakura.before_dispatch", return_value=iter(())):
+        list(host.redispatch_stream())
+    assert calls == ([(1, 1, 1, "鳥羽・伏見の戦い")] if scenario == "confirmed" else [])

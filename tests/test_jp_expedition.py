@@ -87,6 +87,9 @@ class FakeDevice:
     def reload(self):
         self.reloads += 1
 
+    def close_dmm_campaign_banner(self):
+        return False
+
     def relaxed_view(self):
         import contextlib
         return contextlib.nullcontext()
@@ -267,6 +270,27 @@ def test_pick_map_retries_once_when_name_not_confirmed(tmp_path):
     assert device.clicks.count(ERA_PT) == 2   # 两组时代/小图各点过两次
     assert device.clicks.count(MAP_PT) == 2
     assert any('重选一次' in m for m in msgs)
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_campaign_cover_rechecks_selected_route_before_team_click(tmp_path, changed):
+    device = happy_device(cls=SequenceDevice)
+    button = device.template_hits.pop(TEAM_SELECT)
+    host = make_host(device, None)
+    host.current_location = '远征'
+
+    def close():
+        device.template_hits[TEAM_SELECT] = button
+        if changed:
+            device.tokens = [('世直し一揆', .99, 250, 40)]
+        return True
+
+    device.close_dmm_campaign_banner = close
+    msgs, ok = run(host._expedition_pick_map_stream(1, 1, '鳥羽・伏見', pack=make_pack(tmp_path)))
+    assert ok == (not changed)
+    assert any('DMM' in line for line in msgs)
+    assert device.team_select_clicked == (not changed)
+    assert (1300, 760) not in device.clicks
 
 
 def test_pick_map_gives_up_when_name_never_confirmed(tmp_path):

@@ -51,6 +51,12 @@ class JpGameDevice:
     def startup_download_failure(self) -> str | None:
         return self._browser.startup_download_failure()
 
+    def close_dmm_campaign_banner(self) -> bool:
+        if not self._browser.close_dmm_campaign_banner():
+            return False
+        self._last_frame = None
+        return True
+
     def relaxed_view(self):
         return self._browser.relaxed_view()
 

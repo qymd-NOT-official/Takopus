@@ -7,22 +7,23 @@
 
 素材标定状态（诚实声明）：
 - 本丸模板 home/catalog：已标定（resource/base/image/jp/，来自运行帧）。
-- ROI 与点击点：两服游戏画面同构，从国服配置（1280×720）按比例迁移。
-- 结算标题「遠征結果」与横幅「遠征」「帰」待日服归来实机标定。
+- A1 归来实机标定标题、队名、图名与点击点。横幅要求「遠征」「帰」同时出现。
   认不出的过场只等待，不点击或再派。
 - 日服收据通道（JSON 收据仲裁）未建：_collection_facts 恒返回 []，
   结算一律走视觉流水账（JP_DATA_DIR/collect_journal.jsonl，认不出
-  的字段诚实记 unknown，不臆造）。再派另行用游戏前后两次队伍状态核对。
+  的字段诚实记 unknown，不臆造）。再派核对原图记录、结算或归来前状态和归来后状态。
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import time
+import numpy as np
 
 from contextlib import ExitStack
 
-from .. import jp_browser, jp_expedition, jp_game_device, jp_party, jp_sally
+from .. import jp_browser, jp_expedition, jp_game_device, jp_ocr, jp_party, jp_sally
+from ..jp_expedition_routes import ROUTES, check_name, kanji, route_params
 from ..device_adapter import Point, Region
 from ..runtime_paths import JP_DATA_DIR
 from .expedition_collect import ExpeditionCollectMixin
@@ -32,7 +33,7 @@ from .expedition_collect import ExpeditionCollectMixin
 # 运行时乘日服基准尺寸（jp_vision.base_size() 锁存的标定空间）。
 _SETTLEMENT_TITLE_ROI = (0.375, 0.0, 0.25, 0.1111)   # 国服 [480,0,800,80]
 _BANNER_ROI = (0.2969, 0.25, 0.4062, 0.4167)         # 国服 [380,180,900,480]
-_TAP_POINT = (0.5, 0.8333)                           # 国服 [640,600]
+_TAP_POINT = (0.5, 0.55)  # 日服 1508×1088 基准的下方有页外内容，点场景中部
 
 # 日语 OCR 词（标定状态见模块 docstring）
 _SETTLEMENT_TITLE_WORD = "遠征結果"
@@ -43,6 +44,52 @@ _HOME_TEMPLATE = "home/catalog"
 
 # 结算屏指纹采样区（中部主体，避开四角动态元素），用于同屏去重
 _FINGERPRINT_CROP = (0.25, 0.15, 0.75, 0.85)
+
+
+def _settlement_details(frame):
+    """只接受标准部队名和完整路线。改名或布局不明时不靠单张图续派。"""
+    if frame is None or frame.width != 1508 or frame.height < 880:
+        return None
+
+    def text(box):
+        tokens = jp_ocr.read_tokens(frame.crop(box))
+        return tokens[0][0].strip() if len(tokens) == 1 and tokens[0][1] >= .95 else ''
+
+    try:
+        team = text((35, 135, 260, 210))
+        # 部队名可以自定义，额外比对队长卡左侧的部队编号。
+        number = frame.crop((84, 221, 114, 260)).resize((90, 117))
+        readings, _ = jp_ocr._get_engine().text_rec([np.asarray(number.convert("RGB"))])
+        if len(readings) != 1:
+            return None
+        numeral, confidence = readings[0]
+        if confidence < .95 or numeral not in tuple("一二三四五") or team != f"第{numeral}部隊":
+            return None
+        route = kanji(text((907, 79, 1455, 144)))
+        result = text((806, 120, 1060, 221))
+    except (ValueError, RuntimeError, TypeError, ImportError, AttributeError):
+        return None
+    codes = [code for code, (name, _) in ROUTES.items() if route.endswith(kanji(name))]
+    if len(codes) != 1:
+        return None
+    outcome = {"大成功": "大成功", "成功": "成功", "失敗": "失败"}.get(result, "unknown")
+    return ("一二三四五".index(numeral) + 1, *route_params(codes[0]), outcome)
+
+
+def _visible_route(details, records):
+    if not details:
+        return None
+    team, era, slot, name, _ = details
+    saved = records.get(str(team))
+    if (not isinstance(saved, dict) or type(saved.get('era')) is not int
+            or type(saved.get('slot')) is not int or (saved['era'], saved['slot']) != (era, slot)):
+        return None
+    try:
+        if not isinstance(saved.get('map_name'), str) or check_name(era, slot, saved['map_name']) != name:
+            return None
+    except ValueError:
+        return None
+    return team, (era, slot, name)
 
 
 def _confirmed_original_routes(before, after, records, settlements):
@@ -102,6 +149,7 @@ class JpExpeditionCollectViewMixin:
         watch = getattr(self, "watch", None)
         self._before_collection = {}
         self._settlement_count = 0
+        self._visible_settlement = None
         if self._return_visible(scene):
             yield "[收菜] 远征已自动归来，直接接续结算"
             if watch is not None:
@@ -114,6 +162,13 @@ class JpExpeditionCollectViewMixin:
             yield "[收菜] 已在本丸，检查自动归来的部队"
             return True
 
+        # 刚派完停在远征列表时，新开的收取任务没有进入列表时的队伍状态。
+        # 从目录重进一次，避免提前回本丸把归来队伍结算掉。
+        if verify_route and scene == 'expedition':
+            self._click_hit('home/catalog', '远征页目录', image=frame)
+            self._wait(frozenset({'directory'}), jp_sally.NAV_TIMEOUT,
+                       frozenset({'expedition', 'unknown', 'loading'}), '打开目录')
+            scene = 'directory'
         boundary = time.time()
         if scene == 'shiki_menu' or (verify_route and scene != 'expedition'):
             if verify_route:
@@ -191,12 +246,12 @@ class JpExpeditionCollectViewMixin:
         诚实契约与国服一致：只观察、不点击；认不出的一律记 unknown——
         部队号读不出不会默认成某队，结果读不出不会默认成「成功」。
         seen 是调用方持有的像素指纹列表：同一屏没翻动时凭指纹只报一次新。
-        日服 v1 不读队伍/地图/奖励字段（日语版面 OCR 词表未标定），
-        只确认「这是一张结算屏」并留指纹。
+        队伍与地图需两帧一致，奖励明细仍保留 unknown。
         """
         if not self._collect_at_settlement():
             return None
         # 转场半途保护（与国服同款）：标题连看两帧都在才认，防读进翻页动画
+        first = self.device.screenshot()
         time.sleep(0.4)
         self._collect_refresh_frame()
         if not self._collect_at_settlement():
@@ -208,9 +263,14 @@ class JpExpeditionCollectViewMixin:
                 return {"new": False}
             seen.append(fingerprint)
 
+        details = _settlement_details(first)
+        if details and details != _settlement_details(self.device.screenshot()):
+            details = None
+        self._visible_settlement = details
+        team, era, slot, name, result = details or (None, None, None, None, "unknown")
         return {"new": True, "via": via, "sequence": sequence,
-                "team_no": None, "era": None, "slot": None, "map_name": None,
-                "result": "unknown", "rewards": "unknown",
+                "team_no": team, "era": era, "slot": slot, "map_name": name,
+                "result": result, "rewards": "unknown",
                 "fingerprint": fingerprint, "observed_at": int(time.time())}
 
     def _record_visual_settlement(self, obs: dict, sequence: int):
@@ -240,7 +300,11 @@ class JpExpeditionCollectViewMixin:
         if not getattr(self, "_settlement_count", 0):
             return
         before = getattr(self, "_before_collection", {})
-        if not before:
+        details = getattr(self, "_visible_settlement", None) if self._settlement_count == 1 else None
+        if details and details[-1] == "失败":
+            yield "[收菜] 本次远征失败，不重复派遣"
+            return
+        if not before and (not details or details[-1] not in ("成功", "大成功")):
             yield "[收菜] 未确认收取前的远征队伍，本次跳过再派"
             return
         try:
@@ -250,10 +314,20 @@ class JpExpeditionCollectViewMixin:
         if not isinstance(records, dict) or not records:
             yield "[收菜] 没有可核对的原图记录，本次跳过再派"
             return
+        visible = _visible_route(details, records)
+        if details and not visible:
+            yield "[收菜] 结算画面与上次派遣记录不符，本次跳过再派"
+            return
         boundary = time.time()
         yield from self.navigate_to_stream("远征")
         after = self._fresh_party(boundary)
         routes = _confirmed_original_routes(before, after, records, self._settlement_count)
+        if visible:
+            team, route = visible
+            if not before and jp_party.party_status(after, team) == 1:
+                routes = {team: route}
+            elif team not in routes:
+                routes = {}
         if not routes:
             yield "[收菜] 没有同时核对上归来队伍和原图，本次跳过再派"
             return

@@ -374,6 +374,12 @@ class JpExpedition(jp_sally.JpNavigator):
                 if deploy:
                     self.device.click(deploy)
                     time.sleep(1.5)
+                elif attempt == 0 and self.device.close_dmm_campaign_banner():
+                    yield f'{tag} 已关闭挡住部队选择的 DMM 活动浮窗，重新核对路线'
+                    time.sleep(.5)
+                    if not self._confirm_map_name(selected_name):
+                        yield f'{tag} ✗ 关闭浮窗后未确认选中「{map_name}」，停止派遣'
+                        return False
             time.sleep(0.5)
         if not team_ui_ok:
             yield f'{tag} ✗ 部队选择界面没打开（条件不满足按钮可能是灰的？），停'
