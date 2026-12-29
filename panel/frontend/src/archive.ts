@@ -309,3 +309,18 @@ export function attentionTarget(item: SwordArchiveAttentionItem): ArchiveAnnotat
     reasons: item.reasons,
   }
 }
+
+export function matchesRoster(entry: SwordArchiveEntry, form: string, level: string, hp: string, server?: string) {
+  const known = entry.form_status === 'normal' || entry.form_status === 'kiwame'
+  if (form && (form === 'pending' ? known : form !== entry.form_status)) return false
+  if (hp && (entry.survival == null || !entry.survival_max ||
+    (entry.survival < entry.survival_max) !== (hp === 'hurt'))) return false
+  if (!level) return true
+  if (entry.level == null) return false
+  if (level === 'low') return entry.level < 50
+  if (level === 'high') return entry.level >= 50
+  // 日服极开花后两种上限并存，形态存疑时不能按普通刀断言满级。
+  if (server === 'jp' && !known && entry.level >= 99 && entry.level < 199) return false
+  const cap = server === 'jp' && entry.form_status === 'kiwame' ? 199 : 99
+  return (entry.level >= cap) === (level === 'max')
+}

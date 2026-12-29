@@ -12,6 +12,7 @@ import {
   filterArchiveEntries,
   formConfirmBody,
   groupAttentionItems,
+  matchesRoster,
   keeperBody,
   levelConfirmBody,
   parseLevelInput,
@@ -419,3 +420,15 @@ describe('game sword identity', () => {
     expect(formConfirmBody(target, 'normal').serial_id).toBe(123);
   });
 });
+
+it('名册按服区分满级，缺失的伤势和存疑的形态不强行归类', () => {
+  const sword = entry({ form_status: 'kiwame', survival: 29, survival_max: 50 })
+  expect(matchesRoster(sword, 'kiwame', 'max', 'hurt')).toBe(true)
+  expect(matchesRoster(sword, '', 'max', '', 'jp')).toBe(false)
+  expect(matchesRoster(sword, '', 'training', 'hurt', 'jp')).toBe(true)
+  expect(matchesRoster({ ...sword, level: 199 }, '', 'max', '', 'jp')).toBe(true)
+  expect(matchesRoster(entry(), 'pending', 'max', '', 'jp')).toBe(false)
+  expect(matchesRoster(entry(), '', '', 'full')).toBe(false)
+  expect(matchesRoster(entry({ level: null }), '', 'low', '')).toBe(false)
+  expect(matchesRoster(entry({ level: 50 }), 'pending', 'high', '')).toBe(true)
+})

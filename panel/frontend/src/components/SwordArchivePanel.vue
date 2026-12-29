@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import SwordVitals from './SwordVitals.vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import SwordPortrait from './SwordPortrait.vue'
 import { useSwordPortraits } from './useSwordPortraits'
 import { api } from '../api'
@@ -24,6 +25,7 @@ import {
   filterArchiveEntries,
   formConfirmBody,
   groupAttentionItems,
+  matchesRoster,
   keeperBody,
   levelConfirmBody,
   parseLevelInput,
@@ -33,9 +35,6 @@ import {
 } from '../archive'
 
 // 刀帐档案：先按「待核对 / 特别关心 / 要练 / 常用 / 整本」选择要看的范围。
-// 整本行默认只读，改判形态、三种标记与撤销收进单行「整理」；待核对仍直接给操作。
-// 编号/筛选/分组/置顶/请求体全在 archive.ts，这里只做展示和递请求。
-// entry.human?.watch 全程点属性访问，别解构——和 vue 的 watch API 撞名。
 
 const props = defineProps<{
   server?: string
@@ -55,7 +54,16 @@ const saving = ref(false)
 const query = ref('')
 const swordType = ref<string>(ARCHIVE_ALL_TYPES)
 const archiveView = ref<'attention' | 'watch' | 'keeper' | 'favorite' | 'all'>('attention')
-const expandedEntryId = ref<string | null>(null)
+const selected = ref('')
+const form = ref('')
+const level = ref('')
+const health = ref('')
+const roster = ref<HTMLElement>()
+const sheet = ref<HTMLElement>()
+function clearFilters() {
+  query.value = form.value = level.value = health.value = ''
+  swordType.value = ARCHIVE_ALL_TYPES
+}
 // 每条「等级没读出来」的等级草稿，按 attentionKey 各自独立绑定，互不串行
 const levelDrafts = ref<Record<string, string>>({})
 
@@ -86,6 +94,7 @@ const viewTitle = computed(() => {
 })
 const visibleEntries = computed(() => {
   const filtered = filterArchiveEntries(sortedEntries.value, query.value, swordType.value)
+    .filter(item => matchesRoster(item, form.value, level.value, health.value, props.server))
   if (archiveView.value === 'watch') return filtered.filter(entry => entry.human?.watch)
   if (archiveView.value === 'keeper') return filtered.filter(entry => entry.human?.keeper)
   if (archiveView.value === 'favorite') return filtered.filter(entry => entry.human?.favorite)
@@ -95,6 +104,17 @@ const visibleEntries = computed(() => {
 // 特别关心置顶：搜完筛完再切，特别关心的一组顶在整本前面，中间画分隔线
 const watchSplit = computed(() => partitionWatchEntries(visibleEntries.value))
 const displayEntries = computed(() => [...watchSplit.value.watched, ...watchSplit.value.rest])
+const entry = computed(() => displayEntries.value.find(item => item.observation_id === selected.value) ?? displayEntries.value[0])
+watch([archiveView, query, swordType, form, level, health], () => {
+  selected.value = ''
+  roster.value?.scrollTo(0, 0)
+})
+function selectSword(id: string) {
+  selected.value = id
+  if (window.matchMedia('(max-width: 850px)').matches) sheet.value?.scrollIntoView({ block: 'start' })
+}
+const editing = ref(false)
+watch(() => entry.value?.observation_id, () => { editing.value = false })
 const watchedCount = computed(() => watchSplit.value.watched.length)
 const attentionGroups = computed(() => groupAttentionItems(attention.value))
 
@@ -159,9 +179,6 @@ async function load() {
   }
 }
 
-function toggleEntryEditor(entry: SwordArchiveEntry) {
-  expandedEntryId.value = expandedEntryId.value === entry.observation_id ? null : entry.observation_id
-}
 
 async function annotate(body: SwordAnnotationBody): Promise<boolean> {
   if (saving.value) return false
@@ -281,7 +298,7 @@ onMounted(load)
       </div>
       <details class="portrait-library">
         <summary>本地头像库 · 已导入 {{ customCount }} 张</summary>
-        <p>两服按刀帐番号共用。点刀名旁的小图可单独换头像，批量导入请按番号命名，如 003.png、004_极_三日月宗近.png。</p>
+        <p>两服按刀帐番号共用。点详情里的头像可单独换头像，批量导入请按番号命名，如 003.png、004_极_三日月宗近.png。</p>
         <p>请选择有权使用的头像，支持 PNG、JPEG、WebP，单张不超过 5 MB。仅在本机保存缩略图。</p>
         <button type="button" class="secondary" :disabled="importing" @click="choosePortrait()">导入头像</button>
         <input ref="picker" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="importPortraits">
@@ -300,61 +317,81 @@ onMounted(load)
       <SegmentedControl v-model="archiveView" class="archive-view-switch" :items="viewItems" label="查看刀帐" />
 
       <PaperCard v-if="archiveView !== 'attention'" variant="task" tag="section" class="archive-book">
-        <h3 class="archive-sub">{{ viewTitle }} · {{ visibleEntries.length }} 振</h3>
         <div class="archive-toolbar">
-          <PixelControl v-model="query" type="search" placeholder="输入刀名找一找" aria-label="搜索刀名" />
-          <em>{{ visibleEntries.length }} 振</em>
-          <button type="button" class="secondary portrait-toggle" :aria-pressed="portraitsVisible" @click="togglePortraits">{{ portraitsVisible ? '只看刀种' : '显示头像' }}</button>
+          <PixelControl v-model="query" type="search" placeholder="搜索刀名" aria-label="搜索刀名" />
+          <PixelControl as="select" v-model="swordType" aria-label="刀种">
+            <option v-for="t in typeItems" :key="t.value" :value="t.value">{{ t.value === ARCHIVE_ALL_TYPES ? '全部刀种' : t.label }} ({{ t.badge }})</option>
+          </PixelControl>
+          <PixelControl as="select" v-model="form" aria-label="形态">
+            <option value="">全部形态</option><option value="normal">普通</option><option value="kiwame">极</option><option value="pending">未确认或存疑</option>
+          </PixelControl>
+          <PixelControl as="select" v-model="level" aria-label="等级">
+            <option value="">全部等级</option><option value="training">未满级</option><option value="max">已满级</option>
+            <option value="low">50 级以下</option><option value="high">50 级及以上</option>
+          </PixelControl>
+          <PixelControl as="select" v-model="health" aria-label="伤势">
+            <option value="">全部伤势</option><option value="hurt">带伤</option><option value="full">满血</option>
+          </PixelControl>
+          <button type="button" class="secondary" @click="clearFilters">重置筛选</button>
         </div>
-        <SegmentedControl v-model="swordType" :items="typeItems" label="按刀种筛选" class="archive-type-switch" />
-        <ul v-if="displayEntries.length" class="archive-list">
-          <template v-for="(entry, index) in displayEntries" :key="entry.observation_id">
-            <li v-if="archiveView === 'all' && index === watchedCount && watchedCount > 0" class="archive-watch-divider" aria-hidden="true"><span>整本刀帐</span></li>
-            <li class="archive-entry" :class="{ editing: expandedEntryId === entry.observation_id }">
-              <div class="portrait-name">
+        <div class="pages">
+          <section class="index">
+            <div class="index-title">{{ viewTitle }} · {{ displayEntries.length }} 振
+              <button type="button" class="portrait-toggle" :aria-pressed="portraitsVisible" @click="togglePortraits">{{ portraitsVisible ? '只看刀种' : '显示头像' }}</button>
+            </div>
+            <div ref="roster" class="archive-list">
+              <template v-for="(item, index) in displayEntries" :key="item.observation_id">
+                <div v-if="archiveView === 'all' && index === watchedCount && watchedCount" class="divider">其余刀剑</div>
+                <button class="roster-row" type="button" :aria-pressed="entry?.observation_id === item.observation_id" @click="selectSword(item.observation_id)">
+                  <SwordPortrait preview :entry="item" :src="portraitSource(item.portrait_no)" :busy="false" @failed="broken.add($event)" />
+                  <span><b>{{ item.human?.watch ? '★ ' : '' }}{{ archiveName(item) }}</b>
+                    <small>{{ item.sword_type || '未知' }} · {{ archiveFormLabel(item) }}<template v-if="ordinals.has(item.observation_id)"> · 第 {{ ordinals.get(item.observation_id) }} 振</template></small>
+                  </span>
+                  <strong>Lv.{{ item.level ?? '—' }}</strong>
+                </button>
+              </template>
+            </div>
+          </section>
+          <div ref="sheet" class="sheet">
+            <article v-if="entry" :key="entry.observation_id">
+              <button type="button" class="secondary back" @click="roster?.scrollIntoView()">↑ 返回名册</button>
+              <div class="identity">
                 <SwordPortrait :entry="entry" :src="portraitSource(entry.portrait_no)" :busy="importing" @failed="broken.add($event)" @choose="choosePortrait(entry)" />
-                <div class="archive-entry-name">
-                  <b>{{ archiveName(entry) }}</b>
-                  <i v-if="entry.human?.favorite" class="archive-mark favorite">常用</i>
-                  <i v-if="entry.human?.watch" class="archive-mark watch">特别关心</i>
-                  <i v-if="entry.human?.keeper" class="archive-mark keeper">要练</i>
-
-                  <small v-if="ordinals.get(entry.observation_id)">第 {{ ordinals.get(entry.observation_id) }} 振</small>
-                  <i v-if="entry.human?.stale" class="archive-stale">待复核</i>
+                <div>
+                  <small :title="entry.form_evidence?.join('；')">{{ entry.sword_type || '刀种未知' }} · {{ archiveFormLabel(entry) }} <template v-if="ordinals.has(entry.observation_id)"> · 第 {{ ordinals.get(entry.observation_id) }} 振</template></small>
+                  <h3>{{ archiveName(entry) }}</h3>
                 </div>
+                <strong>Lv.{{ entry.level ?? '—' }}<small v-if="entry.human?.level != null">你填的</small></strong>
               </div>
-              <button type="button" class="archive-edit-toggle" :aria-expanded="expandedEntryId === entry.observation_id" @click="toggleEntryEditor(entry)">{{ expandedEntryId === entry.observation_id ? '收好' : '整理' }}</button>
-              <div class="archive-entry-facts">
-                <i class="archive-form" :class="entry.form_status" :title="(entry.form_evidence || []).join('；')">{{ archiveFormLabel(entry) }}</i>
-                <span class="archive-number"><small>等级</small><b>Lv.{{ entry.level ?? '—' }}</b><i v-if="entry.human?.level != null" class="archive-confirmed archive-level-tag" title="你填写的等级">你填的</i></span>
-                <span class="archive-number"><small>累计经验</small><b>{{ entry.exp == null ? '—' : entry.exp.toLocaleString() }}</b></span>
-                <span class="archive-number"><small>乱舞</small><b>Lv.{{ entry.tou_level ?? '—' }}</b><small v-if="entry.ranbu_exp != null">{{ entry.ranbu_exp.toLocaleString() }} 习合值</small></span>
-                <span class="archive-birthday"><small>显现</small>{{ entry.kiwame_date || (server === 'jp' ? '待更新' : '—') }}</span>
+              <div class="archive-entry-actions">
+                <button type="button" class="archive-pill favorite" :class="{ active: entry.human?.favorite }" :aria-pressed="Boolean(entry.human?.favorite)" :disabled="saving" title="顺手就要用的刀，再点取消" @click="toggleFavorite(entry)">{{ entry.human?.favorite ? '常用 ✓' : '常用' }}</button>
+                <button type="button" class="archive-pill watch" :class="{ active: entry.human?.watch }" :aria-pressed="Boolean(entry.human?.watch)" :disabled="saving" title="置顶特别盯着，再点取消" @click="toggleWatch(entry)">{{ entry.human?.watch ? '特别关心 ✓' : '特别关心' }}</button>
+                <button type="button" class="archive-pill keeper" :class="{ active: entry.human?.keeper }" :aria-pressed="Boolean(entry.human?.keeper)" :disabled="saving" title="点了就是要练的刀，再点取消" @click="toggleKeeper(entry)">{{ entry.human?.keeper ? '要练 ✓' : '要练' }}</button>
+                <button type="button" class="secondary archive-edit-toggle" :aria-expanded="editing" @click="editing = !editing">{{ editing ? '收好' : '整理' }}</button>
               </div>
-              <div v-if="expandedEntryId === entry.observation_id" class="archive-entry-actions">
-                <KiwameEstimate v-if="entry.kiwame_exp && data?.exp_curves && entry.exp != null"
-                  :key="entry.observation_id" :entry="entry" :estimate="entry.kiwame_exp"
-                  :curve="data.exp_curves[entry.kiwame_exp.curve]" :server="server" />
-                <i class="archive-source" :class="sourceById.get(entry.observation_id)?.kind">{{ sourceById.get(entry.observation_id)?.text }}</i>
-                <small v-if="sourceById.get(entry.observation_id)?.origin" class="archive-source-origin">{{ sourceById.get(entry.observation_id)?.origin }}</small>
-                <i v-for="hint in entry.hints" :key="hint" class="archive-hint">{{ hint }}</i>
-                <span v-if="entry.acquisition" :title="entry.acquisition.origin_message">获得：{{ entry.acquisition.label }}{{ entry.acquisition.location ? ` · ${entry.acquisition.location}` : '' }}{{ entry.acquisition.mailbox_id ? ' · 收件箱领取' : '' }}</span>
-                <span v-if="entry.data_source === 'youzu_log' || entry.data_source === 'jp'">生存 {{ entry.survival ?? '—' }}/{{ entry.survival_max ?? '—' }} · 疲劳 {{ entry.fatigue ?? '—' }} · {{ entry.locked == null ? '保护状态未知' : entry.locked ? '已保护' : '未保护' }}</span>
+              <small v-if="entry.human?.stale" class="archive-stale-note">同名同日有多振，标记挂在这一组上，不保证选中具体哪一振</small>
+              <div v-if="editing" class="archive-entry-actions">
                 <span class="archive-form-confirm" role="group" aria-label="改判形态">
                   <button type="button" class="secondary" :disabled="saving" @click="confirmEntryForm(entry, 'kiwame')">是极</button>
                   <button type="button" class="secondary" :disabled="saving" @click="confirmEntryForm(entry, 'normal')">是普通</button>
                 </span>
-                <button type="button" class="archive-pill favorite" :class="{ active: entry.human?.favorite }" :aria-pressed="Boolean(entry.human?.favorite)" :disabled="saving" title="顺手就要用的刀，再点取消" @click="toggleFavorite(entry)">{{ entry.human?.favorite ? '常用 ✓' : '常用' }}</button>
-                <button type="button" class="archive-pill watch" :class="{ active: entry.human?.watch }" :aria-pressed="Boolean(entry.human?.watch)" :disabled="saving" title="置顶特别盯着，再点取消" @click="toggleWatch(entry)">{{ entry.human?.watch ? '特别关心 ✓' : '特别关心' }}</button>
-                <button type="button" class="archive-pill keeper" :class="{ active: entry.human?.keeper }" :aria-pressed="Boolean(entry.human?.keeper)" :disabled="saving" title="点了就是要练的刀，再点取消" @click="toggleKeeper(entry)">{{ entry.human?.keeper ? '要练 ✓' : '要练' }}</button>
                 <button v-if="entry.human" type="button" class="archive-revoke" :disabled="saving" title="撤销亲手标注，回到机器盘点的识别结果" @click="revokeEntry(entry)">撤销</button>
               </div>
-              <SwordGrowth v-if="entry.serial_id" :key="entry.serial_id"  :server="server" :serial-id="entry.serial_id" />
-              <small v-if="entry.human?.stale" class="archive-stale-note">同名同日有多振，标记挂在这一组上，不保证选中具体哪一振</small>
-            </li>
-          </template>
-        </ul>
-        <p v-else class="archive-clean">没有找到这样的刀。</p>
+              <SwordVitals :entry="entry" />
+              <div class="sources">
+                <i class="archive-source" :class="sourceById.get(entry.observation_id)?.kind">{{ sourceById.get(entry.observation_id)?.text }}</i>
+                <small v-if="sourceById.get(entry.observation_id)?.origin" class="archive-source-origin">{{ sourceById.get(entry.observation_id)?.origin }}</small>
+                <i v-for="hint in entry.hints" :key="hint" class="archive-hint">{{ hint }}</i>
+                <span v-if="entry.acquisition" :title="entry.acquisition.origin_message">获得：{{ entry.acquisition.label }}{{ entry.acquisition.location ? ` · ${entry.acquisition.location}` : '' }}{{ entry.acquisition.mailbox_id ? ' · 收件箱领取' : '' }}</span>
+              </div>
+              <KiwameEstimate v-if="entry.kiwame_exp && data?.exp_curves && entry.exp != null"
+                :key="entry.observation_id" :entry="entry" :estimate="entry.kiwame_exp"
+                :curve="data.exp_curves[entry.kiwame_exp.curve]" :server="server" />
+              <SwordGrowth v-if="entry.serial_id" :key="entry.serial_id" :server="server" :serial-id="entry.serial_id" />
+            </article>
+            <p v-else class="archive-clean">没有找到这样的刀。</p>
+          </div>
+        </div>
       </PaperCard>
 
       <PaperCard v-else variant="task" tag="section" class="archive-attention">
@@ -445,32 +482,14 @@ onMounted(load)
 .archive-clean { margin: 0; padding: 14px; color: var(--ink-dim); background: var(--paper); border: 1px dashed var(--paper-line); border-radius: 9px; font-size: 12px; text-align: center; }
 .archive-empty { display: grid; gap: 3px; margin: 0; padding: 18px; color: var(--ink-dim); background: var(--paper-card); border: 1px dashed var(--paper-line); border-radius: 10px; font-size: 13px; }
 
-/* 整本刀帐：每行 = 名字带来源徽标 / 操作组 / 事实行，操作组窄屏自动换行。
-   特别关心置顶，和其余刀之间隔一条金色分隔线。 */
 .archive-growth-note { color: var(--ink-dim); font-size: 12px; line-height: 1.7; }
-.archive-toolbar { display: grid; grid-template-columns: minmax(170px, 330px) auto 1fr; align-items: center; gap: 10px; margin-bottom: 10px; color: var(--ink-dim); font-size: 12px; }
-.archive-toolbar :deep(.pixel-control) { width: 100%; min-height: 36px; padding: 7px 10px; color: var(--ink); background: var(--paper); border: 1px solid var(--paper-line); border-radius: 8px; font: inherit; }
-.archive-toolbar em { font-style: normal; white-space: nowrap; }
-.archive-list { display: grid; gap: 7px; margin: 12px 0 0; padding: 0; list-style: none; }
-.archive-watch-divider { display: flex; align-items: center; gap: 10px; margin: 4px 0 0; color: var(--fox-gold-deep); font-size: 11px; letter-spacing: .08em; }
-.archive-watch-divider::before, .archive-watch-divider::after { content: ''; flex: 1; height: 1px; background: color-mix(in srgb, var(--fox-gold) 55%, var(--paper-line)); }
-.archive-watch-divider span { white-space: nowrap; }
-.archive-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 9px 12px; background: var(--paper); border: 1px solid var(--paper-line); border-radius: 9px; font-size: 12px; }
-.archive-entry-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
-.archive-entry-name b { font-size: 13px; }
-.archive-entry-name small { color: var(--fox-gold-deep); font-size: 10px; }
-.archive-edit-toggle { min-height: 28px; padding: 3px 11px; color: var(--ink-dim); background: transparent; border: 1px solid var(--paper-line); border-radius: 999px; font-size: 11px; }
-.archive-edit-toggle:hover, .archive-entry.editing .archive-edit-toggle { color: var(--fox-gold-deep); background: var(--fox-gold-pale); border-color: var(--fox-gold); }
 .archive-source { padding: 1px 7px; border: 1px solid var(--paper-line); border-radius: 999px; font-size: 10px; font-style: normal; }
 .archive-source.machine { color: var(--ink-dim); background: var(--paper-card); }
 .archive-source.human { color: #426b36; background: color-mix(in srgb, #dcebd6 72%, var(--paper-card)); border-color: #b2caa8; }
 .archive-source.overridden { color: #7a5312; background: color-mix(in srgb, #f4e8cf 75%, var(--paper-card)); border-color: #d9bd84; }
 .archive-source-origin { color: var(--ink-dim); font-size: 10px; }
-.archive-confirmed { padding: 1px 7px; color: #426b36; background: color-mix(in srgb, #dcebd6 72%, var(--paper-card)); border: 1px solid #b2caa8; border-radius: 999px; font-size: 10px; font-style: normal; }
-.archive-level-tag { margin-left: 5px; }
-.archive-stale { padding: 1px 7px; color: #9f3d28; background: color-mix(in srgb, #f4dfd7 70%, var(--paper-card)); border: 1px solid #d8a195; border-radius: 999px; font-size: 10px; font-style: normal; }
 .archive-stale-note { grid-column: 1 / -1; color: #9f3d28; font-size: 10px; }
-.archive-entry-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding-top: 7px; border-top: 1px dashed var(--paper-line); }
+.archive-entry-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .archive-form-confirm { display: inline-flex; gap: 5px; }
 .archive-entry-actions button { min-height: 28px; padding: 3px 11px; font-size: 11px; }
 .archive-pill { color: var(--ink-dim); background: var(--paper-card); border: 1px solid var(--paper-line); border-radius: 999px; }
@@ -478,16 +497,6 @@ onMounted(load)
 .archive-pill.watch.active { color: #9f3d28; background: color-mix(in srgb, #f4dfd7 70%, var(--paper-card)); border-color: #d8a195; font-weight: 700; }
 .archive-pill.keeper.active { color: #75560b; background: var(--fox-gold-pale); border-color: var(--fox-gold); font-weight: 700; }
 .archive-revoke { color: var(--ink-dim); background: transparent; border: 1px dashed var(--paper-line); border-radius: 999px; }
-.archive-revoke:hover:not(:disabled) { color: #9f3d28; border-color: #d8a195; }
-.archive-entry-facts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
-.archive-form { padding: 2px 8px; color: var(--ink); background: var(--paper-card); border: 1px solid var(--paper-line); border-radius: 999px; font-size: 10px; font-style: normal; }
-.archive-form.kiwame { color: #8a5a18; border-color: color-mix(in srgb, var(--fox-gold) 65%, var(--paper-line)); }
-.archive-form.ambiguous { color: #9f3d28; border-color: #d8a195; }
-.archive-mark { padding: 2px 8px; border: 1px solid var(--paper-line); border-radius: 999px; font-size: 10px; font-style: normal; font-weight: 700; }
-.archive-mark.favorite { color: #426b36; background: color-mix(in srgb, #dcebd6 72%, var(--paper-card)); border-color: #b2caa8; }
-.archive-mark.watch { color: #9f3d28; background: color-mix(in srgb, #f4dfd7 70%, var(--paper-card)); border-color: #d8a195; }
-.archive-mark.keeper { color: #75560b; background: var(--fox-gold-pale); border-color: var(--fox-gold); }
-
 /* 待核对：作为默认工作视图，按原因分组直接处理。 */
 .archive-attention { border-left: 5px solid var(--fox-gold-deep); }
 .archive-attention-group { display: grid; gap: 8px; margin-top: 10px; }
@@ -508,20 +517,6 @@ onMounted(load)
 .archive-level button { min-height: 30px; padding: 4px 13px; font-size: 12px; }
 .archive-level-bad { color: #9f3d28; font-size: 11px; }
 
-@media (max-width: 900px) {
-  .archive-view-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .archive-view-switch :deep(button:last-child) { grid-column: 1 / -1; }
-  .archive-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .archive-summary > div:nth-child(3) { border-left: 0; border-top: 1px solid var(--paper-line); }
-  .archive-summary > div:nth-child(4) { border-top: 1px solid var(--paper-line); }
-  .archive-toolbar { grid-template-columns: 1fr auto; }
-  .archive-entry { grid-template-columns: 1fr; }
-  .archive-entry-actions { justify-content: flex-start; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .archive-pill, .archive-revoke, .archive-actions button { transition: none; }
-}
-
 /* 刀帐按账页排版：筛选轻一些，数值沿固定列阅读。 */
 .archive-heading :deep(.embedded-head) { padding: 0 0 10px; margin-bottom: 0; }
 .archive-heading :deep(h2) { font-size: 21px; }
@@ -529,43 +524,52 @@ onMounted(load)
 .archive-summary > div { display: flex; align-items: baseline; gap: 7px; padding: 0; border: 0; }
 .archive-summary b { font-size: 15px; }
 .archive-heading { padding: 18px 20px; }
-.archive-type-switch { display: flex; flex-wrap: wrap; gap: 6px; border: 0; background: transparent; }
-.archive-type-switch :deep(button) { flex: 0 0 auto; display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 5px 10px; border: 1px solid var(--paper-line); border-radius: 4px; background: transparent; font-size: 12px; }
-.archive-type-switch :deep(button.active) { background: var(--fox-gold-pale); border-color: var(--fox-gold); }
-.archive-type-switch :deep(button em) { font-size: 10px; }
-.archive-list { gap: 0; }
-.archive-entry { padding: 14px 4px; border: 0; border-bottom: 1px solid var(--paper-line); border-radius: 0; background: transparent; gap: 9px 16px; }
-.archive-entry-name b { font-size: 16px; }
-.archive-entry-facts { display: grid; grid-template-columns: 48px 100px minmax(100px, 1fr) minmax(110px, 1fr) 140px; gap: 14px; align-items: center; }
-.archive-number { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.archive-number > small:first-child { width: 100%; font-size: 10px; }
-.archive-number b { color: var(--ink); font-size: 15px; font-weight: 600; }
-.archive-birthday { display: grid; gap: 5px; font-size: 12px; }
-.archive-birthday small { font-size: 10px; }
-.archive-entry-actions { justify-content: flex-start; }
-@media (max-width: 900px) {
-  .archive-summary > div:nth-child(3), .archive-summary > div:nth-child(4) { border: 0; }
-  .archive-entry { grid-template-columns: minmax(0, 1fr) auto; }
-  .archive-edit-toggle { padding: 3px 8px; }
-  .archive-entry-facts { grid-template-columns: 40px repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .archive-number b { font-size: 13px; overflow-wrap: anywhere; }
-  .archive-birthday { grid-column: 2 / -1; display: flex; gap: 8px; }
-  .archive-entry-name b { font-size: 15px; }
-}
-.archive-list { container-type:inline-size }
-@container (min-width:800px) {
-  .archive-entry { grid-template-columns:minmax(210px, 31%) minmax(0, 1fr) auto; padding-block:10px; gap:7px 12px }
-  .archive-entry .archive-edit-toggle { grid-column:3; grid-row:1 }
-  .archive-entry .archive-entry-facts { grid-column:2; grid-row:1; grid-template-columns:44px 68px minmax(86px,1fr) minmax(94px,1fr) 105px; gap:10px }
-  .archive-entry .archive-number { overflow-wrap:anywhere }
-}
-.portrait-name { display:flex; gap:10px; min-width:0; align-items:center }
 .portrait-library { margin-top:12px; font-size:13px; line-height:1.6 }
 .portrait-library summary { cursor:pointer; color:var(--game-ink) }
 .portrait-library p { margin:5px 0; color:var(--ink-dim) }
-.portrait-toggle { justify-self:end }
-@media(max-width:720px) {
-  .archive-toolbar { grid-template-columns:minmax(0,1fr) auto }
-  .archive-toolbar em { display:none }
+
+:global(body[data-theme='washi'] .roster-page .archive-panel) { padding:clamp(10px,1.5vw,24px) }
+.archive-panel { min-width:0; grid-template-columns:minmax(0,1fr); color:var(--game-ink) }
+.archive-panel .archive-book { padding:0; background:none; box-shadow:none; border:0; min-width:0 }
+.archive-toolbar { display:grid; grid-template-columns: minmax(130px,2fr) repeat(4,minmax(0,1fr)) auto; gap:8px; margin-bottom:12px }
+.archive-toolbar :deep(.pixel-control), .archive-toolbar button { min-width:0; width:100%; min-height:36px; padding:4px 8px; font-size:13px; color:var(--game-ink); background:var(--game-paper); border:1px solid var(--paper-line) }
+.pages { display:grid; grid-template-columns:minmax(285px,34%) minmax(0,1fr); align-items:start; gap:16px }
+.index,.sheet { min-width:0; background:var(--game-paper); border:2px solid var(--game-ink); box-shadow:var(--game-edge) }
+.index-title,.identity { display:flex; align-items:center; gap:12px; background:var(--game-ink); color:var(--game-paper); padding:10px 14px }
+.index-title { justify-content:space-between; font-weight:bold }
+.index .portrait-toggle { min-height:24px; padding:0; color:var(--game-gold); font-size:12px; background:none; border:none; box-shadow:none }
+.archive-list { max-height:clamp(320px,55vh,720px); overflow:auto }
+.index .roster-row { display:flex; align-items:center; width:100%; min-height:64px; text-align:left; gap:12px; padding:9px 12px; border:0; border-radius:0; border-bottom:1px solid var(--paper-line); background:none; color:var(--game-ink); box-shadow:none }
+.index .roster-row:hover { background:var(--game-shell) }
+.index .roster-row[aria-pressed=true] { background:var(--game-gold); box-shadow:inset 5px 0 var(--game-ink) }
+.roster-row b { font-size:15px }
+.roster-row small,.identity small { display:block; font-size:12px; font-weight:400 }
+.roster-row strong,.identity strong { margin-left:auto; white-space:nowrap }
+.divider { text-align:center; font-size:12px; padding:4px; background:var(--game-shell) }
+.sheet article { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; padding:18px }
+.identity { margin:-18px -18px 0; padding:16px 18px }
+.identity :deep(.sword-portrait) { width:82px; height:72px; border:2px solid var(--game-gold) }
+.identity h3 { margin:2px 0 0; font-size:23px; color:inherit }
+.identity strong { font-size:22px; color:var(--game-gold) }
+.archive-entry-actions .archive-edit-toggle { margin-left:auto }
+.sources { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px }
+.back { display:none }
+@media(max-width:1050px) {
+  .archive-toolbar { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media(max-width:850px) {
+  .pages { grid-template-columns:minmax(0,1fr) }
+  .archive-list { max-height:265px }
+  .sheet,.archive-list { scroll-margin-top:75px }
+  .back { display:block; grid-row:2; justify-self:start }
+  .identity { grid-row:1 }
+  .archive-view-switch { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media(max-width:550px) {
+  .archive-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .identity { gap:8px; padding:10px }
+  .identity :deep(.sword-portrait) { width:55px; height:48px }
+  .identity h3,.identity strong { font-size:17px }
+  .archive-heading { padding:12px }
 }
 </style>
