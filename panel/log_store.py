@@ -71,11 +71,14 @@ class LogStore:
 
     def get_recent(self, limit: int = 100, after_id: int = 0,
                    run_id: str | None = None, *, server: str = "",
-                   chronological: bool = False) -> list[dict]:
+                   chronological: bool = False, before_id: int = 0) -> list[dict]:
         """获取最近日志，支持增量拉取（after_id）和按 run 回看（run_id）。"""
         conn = self._get_conn()
         conditions = []
         args = []
+        if before_id > 0:
+            conditions.append("id < ?")
+            args.append(before_id)
         if run_id:
             conditions.append("run_id = ?")
             args.append(run_id)

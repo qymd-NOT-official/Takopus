@@ -30,6 +30,15 @@ class LogStoreTests(unittest.TestCase):
         self.assertLess(rows[0]["id"], rows[1]["id"])
         self.assertGreater(rows[0]["ts"], 0)
 
+    def test_older_page_stays_on_server_and_excludes_boundary(self):
+        for i in range(5):
+            self.store.append("a", "daily", str(i))
+            self.store.append("b", "jp-daily", "JP")
+        latest = self.store.get_recent(limit=2, server="cn")
+        self.store.append("a", "daily", "new")
+        older = self.store.get_recent(limit=2, server="cn", before_id=latest[0]["id"])
+        self.assertEqual([r["message"] for r in older + latest], ["1", "2", "3", "4"])
+
     def test_after_id_pulls_only_newer(self):
         self.store.append("run-a", "daily", "one")
         self.store.append("run-a", "daily", "two")

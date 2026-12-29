@@ -12,11 +12,25 @@ function tone(text: string) {
   return 'info'
 }
 
+export function isProgress(entry: LogEntry) {
+  const text = entry.message.trim()
+  return !!text && (!detail.test(text) || /⚠|🛑|✗|异常|错误|失败|超时/.test(text))
+}
+
+export const logLimit = 500
+
+// 历史按页倒序补入，实时推送可能先到。按编号保序去重，两种视图分别限长。
+export function mergeLogPage(current: LogEntry[], page: LogEntry[]) {
+  const byId = new Map<number, LogEntry>()
+  for (const row of [...page, ...current]) byId.set(row.id, row)
+  return [...byId.values()].sort((a, b) => a.id - b.id).slice(-logLimit)
+}
+
 export function missionLines(entries: LogEntry[], labels: Record<string, { label: string }> = {}) {
   let previous: LogEntry | undefined
   return entries.flatMap(entry => {
     const text = entry.message.trim()
-    if (!text || (detail.test(text) && !/⚠|🛑|✗|异常|错误|失败|超时/.test(text))) return []
+    if (!isProgress(entry)) return []
     const first = previous?.run_id !== entry.run_id || previous?.script !== entry.script
     const task = labels[entry.script]?.label || scriptLabel(entry.script)
     const stage = step.exec(text)?.[1] || /^={5,}\s*(.+?)\s*={5,}$/.exec(text)?.[1]

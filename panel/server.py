@@ -2584,9 +2584,10 @@ def api_log_rewards(runs: str = "", server: str = ""):
 
 
 @app.get("/api/logs")
-async def get_logs(limit: int = 100, after_id: int = 0, run_id: str = "", server: str = ""):
+async def get_logs(limit: int = 100, after_id: int = 0, run_id: str = "", server: str = "",
+                   before_id: int = 0):
     store = get_store()
-    logs = store.get_recent(limit=limit, after_id=after_id,
+    logs = store.get_recent(limit=limit, after_id=after_id, before_id=before_id,
                             run_id=run_id or None, server=_game_server(server))
     last_id = store.get_last_id()
     return {"logs": logs, "last_id": last_id}

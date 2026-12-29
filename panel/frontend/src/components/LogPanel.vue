@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { missionLines } from './missionLog'
+import { isProgress, logLimit, mergeLogPage, missionLines } from './missionLog'
 import { formatClock, type LogEntry } from './runTimeline'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
@@ -12,7 +12,8 @@ import UiIcon from './UiIcon.vue'
 const props = withDefaults(defineProps<{ running?: boolean; stopping?: boolean; taskLabel?: string; onlyScript?: string; scripts: Record<string, { label: string }> }>(), { running: false, stopping: false, taskLabel: '', onlyScript: '' })
 const runStatus = computed(() => props.stopping ? '正在停止…' : props.running ? `${props.taskLabel || '任务'}正在执行` : '空闲')
 
-const entries = ref<LogEntry[]>([])
+const filtered = ref<LogEntry[]>([])
+const progress = ref<LogEntry[]>([])
 const raw = ref(false)
 const autoScroll = ref(true)
 const feedbackFailures = ref(0)
@@ -23,8 +24,7 @@ let source: EventSource | null = null
 let reconnectTimer = 0
 let feedbackResetTimer = 0
 
-const filtered = computed(() => props.onlyScript ? entries.value.filter(e => e.script === props.onlyScript) : entries.value)
-const lines = computed(() => missionLines(filtered.value, props.scripts))
+const lines = computed(() => missionLines(progress.value, props.scripts))
 const { source: portrait, broken } = useSwordPortraits()
 const icons = { 木炭: 'charcoal', 玉钢: 'tamahagane', 冷却材: 'waterTray', 砥石: 'whetstone', 小判: 'koban' } as const
 const rewards = ref<Awaited<ReturnType<typeof api.logRewards>>>({})
@@ -51,7 +51,7 @@ function scheduleRewards(delay: number) {
     } catch { /* 账本暂时不可用时仍可看日志 */ }
   }, delay)
 }
-watch([() => filtered.value[filtered.value.length - 1]?.id, raw, () => props.running], (_, previous) => {
+watch([() => filtered.value.at(-1)?.id, raw, () => props.running, () => progress.value.at(-1)?.id], (_, previous) => {
   if (!ends.value.size || raw.value || previous[2] !== props.running) {
     window.clearTimeout(rewardTimer)
     rewardTimer = 0
@@ -118,24 +118,46 @@ async function exportFeedback() {
 }
 function openIssue() { window.open(issueUrl, '_blank', 'noopener,noreferrer') }
 async function scrollEnd() { await nextTick(); if (autoScroll.value) list.value?.scrollTo({ top: list.value.scrollHeight }) }
-async function load() {
-  const history = (await api.logs(500, appServer)).logs || []
-  // 加载历史期间推送也可能到达，同一条只显示一次。
-  const merged = new Map<number, LogEntry>()
-  for (const entry of [...history, ...entries.value]) merged.set(entry.id, entry)
-  entries.value = [...merged.values()].slice(-500)
-  scrollEnd()
+let revision = 0
+function clearLog() {
+  revision++
+  filtered.value = []
+  progress.value = []
 }
+function matchesScript(entry: LogEntry) {
+  return !props.onlyScript || entry.script === props.onlyScript
+}
+async function load() {
+  const version = ++revision
+  let before = 0
+  // 每次只取一页，历史回填期间仍接收新消息。旧版服务忽略游标时及时停下。
+  for (let page = 0; page < 20; page++) {
+    const { logs } = await api.logs(1000, appServer, before).catch(() => ({ logs: [] }))
+    if (version !== revision || !logs.length || (before && logs[0].id >= before)) return
+    const history = logs.filter(matchesScript)
+    if (filtered.value.length < logLimit) filtered.value = mergeLogPage(filtered.value, history)
+    progress.value = mergeLogPage(progress.value, history.filter(isProgress))
+    scrollEnd()
+    if (logs.length < 1000 || progress.value.length >= logLimit) return
+    before = logs[0].id
+  }
+}
+watch(() => props.onlyScript, () => { clearLog(); load() })
 function connect() {
   source = new EventSource(api.logStreamUrl(appServer))
   source.onmessage = event => {
     if (!event.data) return
     try {
       const entry = JSON.parse(event.data)
-      entries.value.push(entry)
-      if (entries.value.length > 500) entries.value.shift()
       if (entry.script === 'scheduler' && String(entry.message || '').startsWith('⏳')) {
         window.dispatchEvent(new CustomEvent('maamaru:scheduler-warning', { detail: entry.message }))
+      }
+      if (!matchesScript(entry) || entry.id <= (filtered.value.at(-1)?.id ?? 0)) return
+      filtered.value.push(entry)
+      if (filtered.value.length > logLimit) filtered.value.shift()
+      if (isProgress(entry)) {
+        progress.value.push(entry)
+        if (progress.value.length > logLimit) progress.value.shift()
       }
       scrollEnd()
     } catch (_) {}
@@ -143,7 +165,7 @@ function connect() {
   source.onerror = () => { source?.close(); source = null; reconnectTimer = window.setTimeout(connect, 3000) }
 }
 onMounted(() => { load(); connect() })
-onBeforeUnmount(() => { source?.close(); window.clearTimeout(reconnectTimer); window.clearTimeout(feedbackResetTimer) })
+onBeforeUnmount(() => { revision++; source?.close(); window.clearTimeout(reconnectTimer); window.clearTimeout(feedbackResetTimer) })
 </script>
 
 <template>
@@ -153,7 +175,7 @@ onBeforeUnmount(() => { source?.close(); window.clearTimeout(reconnectTimer); wi
       <div class="head-actions">
         <button class="secondary" :class="{ active: !raw }" :aria-pressed="!raw" @click="raw = false"><UiIcon name="cards" />简明</button>
         <button class="secondary" :class="{ active: raw }" :aria-pressed="raw" @click="raw = true"><UiIcon name="code" />原始</button>
-        <button class="secondary" @click="entries = []"><UiIcon name="eraser" />清屏</button>
+        <button class="secondary" @click="clearLog"><UiIcon name="eraser" />清屏</button>
         <button class="secondary" :class="{ active: autoScroll }" :aria-pressed="autoScroll" @click="autoScroll = !autoScroll"><UiIcon name="follow" />自动滚动</button>
         <button class="secondary" :disabled="feedbackDisabled" title="整理错误信息并下载可附在 Issue 中的 ZIP" @click="exportFeedback"><UiIcon name="download" />{{ feedbackLabel }}</button>
         <button v-if="showIssueButton" class="secondary issue-button" @click="openIssue"><UiIcon name="external" />去 Issue</button>
