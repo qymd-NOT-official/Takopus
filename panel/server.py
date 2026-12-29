@@ -1816,7 +1816,7 @@ register_script("jp-edocastle", "日服江户城",
 
 # 日服合战场（与国服「合战场」叫法对齐）：jp-sortie 是统一后的唯一入口——
 # 指定时代/小图/部队连刷，委托游戏自动行军，通信错误自愈，逐圈记账。
-# 行军中任何弹窗一律停等人工，疲劳触线自动收工（见 touken/jp_sortie.py）。
+# 行军中遇意外弹窗停等人工，疲劳触线自动收工（见 touken/jp_sortie.py）。
 def _build_jp_sortie(config_path, params):
     from touken import jp_sortie
     return jp_sortie.run_script(config_path, params)
@@ -1826,7 +1826,7 @@ register_script("jp-sortie", "日服合战场",
                 "指定时代和小图连刷已攻略的图，可委托游戏或由脚本逐步行军。"
                 "出发前验伤（重伤绝不出阵，轻伤/中伤可选停/手入续跑），"
                 "气力掉线自动收工；可选出阵前自动换队长、用库存补刀装；"
-                "行军中任何弹窗一律停等人工",
+                "可选王点前撤退，遇到意外弹窗停等人工",
                 _build_jp_sortie,
                 params=[{"key": "chapter", "type": "select", "label": "时代",
                          "options": [[str(i), f"时代{'一二三四五六七八'[i - 1]}"] for i in range(1, 9)],
@@ -1840,7 +1840,11 @@ register_script("jp-sortie", "日服合战场",
                         {"key": "rounds", "type": "number", "label": "圈数",
                          "default": 1, "min": 1, "max": 200},
                         {"key": "auto_march", "type": "toggle", "label": "委托游戏自动行军",
-                         "default": True, "help": "关闭后由脚本逐步行军。战后未能确认全员伤势，或遇到确认弹窗时会停下。"},
+                         "default": True, "help": "关闭后可选王点前撤退，由脚本逐步行军。战后无法核实全员伤势或遇到意外弹窗时会停下。"},
+                        {"key": "retreat_before_boss", "type": "toggle", "label": "王点前撤退",
+                         "default": False, "visibleWhen": {"any": [
+                             {"key": "auto_march", "is": False}, {"key": "retreat_before_boss", "is": True}]},
+                         "help": "需关闭游戏自动行军。小地图识别到当前位置直通王点时回本丸。认不出旗子或王点时停止，弯路可能漏判。"},
                         {"key": "formation_mode", "type": "select", "label": "选阵方式",
                          "options": [["auto", "优先有利阵形"], ["manual", "固定阵形"]],
                          "default": "auto", "visibleWhen": {"key": "auto_march", "is": False}},

@@ -368,7 +368,8 @@ class JpSortie(jp_sally.Sally):
         return screen
 
     def _entered_map(self):
-        for _ in range(6):
+        # 日服加载有时超过三秒，等待期间不再点击出阵。
+        for _ in range(30):
             screen = self._check_march_interrupt_on_frame()
             if screen in ('battle', 'field', 'mapview', 'result', 'story'):
                 return True

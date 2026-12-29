@@ -34,7 +34,7 @@
 - 每步画面认不出就停（截图存 debug）；已知会自动翻篇的过渡帧除外
   （蓝色转场/立绘亮相，宽限内等它自己走，超时照样停）。
 - 王点前撤退只在「下一脚就是王点」判定明确成立时才撤；小地图读不出
-  照常行军不乱撤（硬安全线）。判据见 _boss_ahead。
+  停止行军。判据见 _boss_ahead。
 - 推进前核对战后全员伤势，编制不符或重伤时停止。没有新数据时，
   连续两帧逐位核对身份、等级、生存和血条，伤势未达所选停止条件才推进。
 """
@@ -65,7 +65,7 @@ FORMATION_TOGGLE_AUTO = 'battle/formation-auto'
 FORMATION_TOGGLE_MANUAL = 'battle/formation-manual'
 # 「有利」蓝牌：陣形選択屏上标在有利阵形卡的左缘；auto 模式的选取目标。
 ADVANTAGE_TEMPLATE = 'battle/advantage'
-# 王点前撤退两件套：field 屏「本丸へ帰城」按钮 + 返程确认弹窗本体。
+# 王点前归城素材：field 屏「本丸へ帰城」按钮 + 返程确认弹窗本体。
 RETREAT_BUTTON_TEMPLATE = 'march/retreat'
 RETREAT_CONFIRM_TEMPLATE = 'dialog/retreat-confirm'
 
@@ -76,14 +76,14 @@ CARD_CENTER_DX = -162
 # （逆行陣卡实测 +139）。
 ADVANTAGE_CENTER_DX = 139
 
-# 手动行军开场的核心体检项（Sally 底座已验过的不重复；撤退两件套只在
+# 手动行军开场的核心体检项（Sally 底座已验过的不重复；归城素材只在
 # retreat_before_boss=True 时才要求；battle/result-next 不存在——结算
 # 屏点台词区安全角即可翻页，真机已验证）。
 _CORE_TEMPLATES = ((FORMATION_SCREEN_TEMPLATE,)
                    + tuple(FORMATION_TEMPLATES.values())
                    + (FORMATION_TOGGLE_AUTO, FORMATION_TOGGLE_MANUAL,
                       ADVANTAGE_TEMPLATE))
-_RETREAT_TEMPLATES = (RETREAT_BUTTON_TEMPLATE, RETREAT_CONFIRM_TEMPLATE)
+_RETREAT_TEMPLATES = (RETREAT_BUTTON_TEMPLATE, RETREAT_CONFIRM_TEMPLATE, 'dialog/yes')
 
 MARCH_BEATS = 450          # 一轮手动行军的拍数硬上限（另有 MARCH_TIMEOUT 兜底）
 UNKNOWN_GRACE = 25.0       # 陌生画面宽限：过渡帧（蓝色转场/立绘）会自己走，超时停
@@ -159,7 +159,7 @@ def _toggle_state(image) -> str | None:
     return None
 
 
-def _boss_ahead(image) -> bool:
+def _boss_ahead(image) -> bool | None:
     """「下一脚就是王点」判定——王点前撤退的决策原语。
 
     照 touken/map_read.py 的思路读 field 屏右上角小地图（真机已证干净
@@ -172,18 +172,18 @@ def _boss_ahead(image) -> bool:
     - 边上躺规则（防误判，沿用国服血泪）：线段 20px 内有第三节点，
       说明中间还隔着一脚，不算「下一脚就是王点」。
     - 任何一环认不出（cv2/numpy 缺失、颜色盘不对、找不到旗/王点）
-      一律返回 False——「不乱撤」比「撤晚了」安全得多。
+      返回 None，交给行军流程停车。
     """
     try:
         import numpy as np
     except ImportError:  # pragma: no cover - 取决于运行环境
-        return False
+        return None
     try:
         x0, y0, x1, y1 = MINIMAP_ROI
         sub = np.asarray(image.convert('RGB').crop((x0, y0, x1, y1))).astype(int)
         h, w = sub.shape[:2]
         if h < 60 or w < 60:
-            return False
+            return None
         r, g, b = sub[:, :, 0], sub[:, :, 1], sub[:, :, 2]
         # 内缩 8px 避开蓝色地图边框
         r[:, :8] = r[:, -8:] = 255
@@ -197,30 +197,26 @@ def _boss_ahead(image) -> bool:
         boss_mask = ((r > 140) & (g < 90) & (b < 90)).astype('uint8')
         nodes = _blobs(boss_mask, min_area=40)          # [(x,y,area), ...]
         if not nodes:
-            return False
+            return None
         boss = max(nodes, key=lambda n: n[2])           # 王点=最大红斑
         # 紫点（行进节点）：面积卡紧凑范围，城堡红顶已由 min_area 滤掉
         purple = [n for n in _blobs(
             ((b > 120) & (r > 55) & (r < 150) & (g < 100)).astype('uint8'),
             min_area=25) if 20 <= n[2] <= 600]
         if not purple:
-            return False
+            return None
         nodes += purple
         # 白旗：紧凑白块，正下方 6-30px 骑着一个紫点（骑点最近者为准，
         # 城堡白件下方是红顶/灰底，过不了这关）
         white_mask = ((r > 180) & (g > 170) & (b > 140)
                       & ((sub.max(2) - sub.min(2)) < 90)).astype('uint8')
-        flag = None
-        for fx, fy, fa in _blobs(white_mask, min_area=25):
-            if not (25 <= fa <= 400):
-                continue
-            riders = [ny - fy for nx, ny, _ in purple
-                      if abs(nx - fx) <= 22 and 6 <= ny - fy <= 30]
-            if riders and (flag is None or min(riders) < flag[3]):
-                flag = (fx, fy, fa, min(riders))
-        if flag is None:
-            return False
-        flag = flag[:3]
+        # 从旗子下的节点中心量距离，避免旗面偏离路线。多处疑似旗子时不猜。
+        occupied = {(nx, ny, area) for fx, fy, fa in _blobs(white_mask, min_area=25)
+                    if fa <= 400 for nx, ny, area in purple
+                    if abs(nx - fx) <= 22 and 6 <= ny - fy <= 30}
+        if len(occupied) != 1:
+            return None
+        flag = occupied.pop()
         dark = (sub.sum(2) < 180)
         score, max_gap = _edge_scan(dark, flag, boss)
         if score < 0.7 or max_gap > 3:
@@ -241,7 +237,7 @@ def _boss_ahead(image) -> bool:
                 return False
         return True
     except Exception:
-        return False
+        return None
 
 
 def _blobs(mask, min_area=8):
@@ -494,6 +490,7 @@ def _retreat_home(nav) -> None:
             '请人工查看游戏（截图已存到 debug）')
     _click_match(nav, image, hit)
     nav.log('已点本丸へ帰城，等返程确认弹窗…')
+    confirmed = False
     deadline = time.monotonic() + jp_sally.NAV_TIMEOUT
     last = (None, None)
     last_change = time.monotonic()
@@ -526,7 +523,9 @@ def _retreat_home(nav) -> None:
                 raise jp_sally.SallyStop(
                     '撤退时弹了确认窗，但认不出窗的内容，已停止；'
                     '请人工查看游戏（截图已存到 debug）')
-            nav._click_hit('dialog/accept', '返程确认', image=image)
+            if not confirmed:
+                nav._click_hit('dialog/yes', '返程确认', image=image)
+                confirmed = True
         elif screen not in jp_sally.MARCH_PASSABLE:
             nav._save_debug(image)
             raise jp_sally.SallyStop(
@@ -565,7 +564,7 @@ def march_stream(nav, watch, team_no: int, formation_mode: str = 'manual',
         formation: 兜底/固定阵形名（鱼鳞阵/鹤翼阵/雁行阵/横队阵/方阵/
             逆行阵，日服汉字别名自动归一；纵队阵日服没有，会拒绝）。
         retreat_before_boss: 王点前撤退（_boss_ahead 判「下一脚就是
-            王点」才撤，读不出小地图不乱撤）。
+            王点」才撤，读不出小地图时停下）。
 
     Returns:
         'completed' —— 打完一圈回本丸；
@@ -675,7 +674,11 @@ def march_stream(nav, watch, team_no: int, formation_mode: str = 'manual',
             time.sleep(1.0)
             continue
         if screen == 'field':
-            if retreat_before_boss and _boss_ahead(image):
+            ahead = _boss_ahead(image) if retreat_before_boss else False
+            if ahead is None:
+                nav._save_debug(image)
+                raise jp_sally.SallyStop('小地图未能确认王点和当前位置，已停止行军')
+            if ahead:
                 nav.log('🏳️ 小地图看明白了：下一脚就是王点，按约定撤退回本丸')
                 _retreat_home(nav)
                 return 'retreated_before_boss'
@@ -772,8 +775,6 @@ def _is_blue_transition(image) -> bool:
 #   持久；结算屏点台词区安全角可翻页（无需专用按钮模板）；战斗在自动阵
 #   +×2 速下数秒结束；蓝色樱花转场与新刀立绘亮相自动翻篇。
 # 王点前撤退：小地图（field 屏右上 MINIMAP_ROI）节点拓扑干净可读，
-#   _boss_ahead 用「旗点直连王点 + 边上躺绞杀」判定，真机验证见标定清单。
-# 仍待办：
-#   dialog/retreat-confirm.png —— 帰城确认弹窗本体（真机首撤时补裁）；
-#   其他时代/夜战图小地图填色待第二梯队标定（认不出时 _boss_ahead
-#   返回 False 照常行军，安全）。
+#   _boss_ahead 用「当前节点直连王点且中间无其他节点」判定，真机验证见标定清单。
+# 鸟羽首战后，日服 JpGameDevice.screenshot(force=True) 原帧裁取
+# march/retreat 按钮文字与 dialog/retreat-confirm 归城问句。确认用右侧 dialog/yes。

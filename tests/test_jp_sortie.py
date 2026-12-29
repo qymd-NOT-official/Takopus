@@ -1017,3 +1017,11 @@ def test_fatigue_recovery_uses_selected_row(monkeypatch, name, value, ok):
     else:
         with pytest.raises(jp_sally.SallyStop, match='气力'):
             host._check_fatigue(latest, 1, 40)
+
+
+def test_entered_map_waits_for_slow_load_without_clicking():
+    host, _ = make_host()
+    screens = iter(['loading'] * 8 + ['mapview'])
+    host.classify = lambda image: next(screens)
+    assert host._entered_map()
+    assert not host.device.clicks

@@ -154,8 +154,7 @@ def test_check_templates_lists_everything_missing(monkeypatch):
 
 
 def test_core_templates_calibrated_on_disk():
-    # 真机标定的核心素材确实在资源目录里（retreat-confirm 待采，除外）
-    assert jp_march.check_templates() == []
+    assert jp_march.check_templates(retreat_before_boss=True) == []
 
 
 def test_march_stream_lists_missing_templates_and_stops(monkeypatch):
@@ -330,7 +329,7 @@ def test_march_retreat_waits_through_transition(monkeypatch, templates_ready):
     monkeypatch.setattr(jp_march, '_is_blue_transition', lambda image: True)
     outcome = jp_march.march_stream(host, None, 2, retreat_before_boss=True)
     assert outcome == 'retreated_before_boss'
-    assert ('hit', 'dialog/accept') in hits
+    assert hits == [('hit', 'dialog/yes')]
 
 
 def test_march_unknown_grace_timeout_stops(monkeypatch, templates_ready):
@@ -494,7 +493,7 @@ def test_march_checks_all_departing_members(problem, templates_ready):
 
 def test_march_retreats_before_boss(monkeypatch, templates_ready):
     host, logs, _ = make_host()
-    _scripted(host, ['field', 'dialog', 'home'])
+    _scripted(host, ['field', 'dialog', 'dialog', 'home'])
     hits = _record_hits(host)
     finds = []
     _fake_find(monkeypatch, {
@@ -506,7 +505,7 @@ def test_march_retreats_before_boss(monkeypatch, templates_ready):
     assert outcome == 'retreated_before_boss'
     rx, ry = int(0.85 * BASE_W), int(0.55 * BASE_H)
     assert Point(rx, ry) in host.device.clicks   # 帰城按钮被点
-    assert ('hit', 'dialog/accept') in hits      # 认出确认窗本体才点确认
+    assert hits == [('hit', 'dialog/yes')]      # 认出确认窗本体才点确认
     assert '下一脚就是王点' in '\n'.join(logs)
 
 
@@ -539,17 +538,16 @@ def test_march_retreat_button_missing_stops(monkeypatch, templates_ready):
 
 def test_march_never_retreats_while_boss_ahead_unreadable(
         monkeypatch, templates_ready):
-    # 小地图读不出（恒 False）：参数照收但永不触发，照常行军
     host, _, _ = make_host()
     _scripted(host, ['result', 'field', 'home'])
     hits = _record_hits(host)
     finds = []
     _fake_find(monkeypatch, {}, finds)
     watch = FakeWatch(_injury_payload(40, team_no=2))
-    outcome = jp_march.march_stream(host, watch, 2, expected_team=_expected(2), retreat_before_boss=True)
-    assert outcome == 'completed'
+    with pytest.raises(jp_sally.SallyStop, match='小地图'):
+        jp_march.march_stream(host, watch, 2, expected_team=_expected(2), retreat_before_boss=True)
     assert 'march/retreat' not in finds
-    assert hits == [('hit', 'march/advance')]
+    assert hits == []
 
 
 # ==================== _boss_ahead（合成小地图） ====================
@@ -595,11 +593,11 @@ def test_boss_ahead_false_when_no_direct_edge():
     assert jp_march._boss_ahead(img) is False
 
 
-def test_boss_ahead_false_without_flag_or_boss():
+def test_boss_ahead_unknown_without_flag_or_boss():
     no_flag = _synthetic_minimap((1100, 300), (1300, 260), with_flag=False)
-    assert jp_march._boss_ahead(no_flag) is False
+    assert jp_march._boss_ahead(no_flag) is None
     blank = Image.new('RGB', (BASE_W, BASE_H), (20, 30, 60))
-    assert jp_march._boss_ahead(blank) is False
+    assert jp_march._boss_ahead(blank) is None
 
 
 @pytest.mark.parametrize('scores,expected', [

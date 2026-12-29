@@ -37,9 +37,13 @@ def test_jp_scripts_list_only_jp_scripts():
     assert {field["key"] for field in sortie["params"]} == {
         "chapter", "map_no", "team_no", "rounds",
         "stop_on_fatigue", "fatigue_threshold", "repair_threshold",
-        "auto_march", "formation_mode", "formation",
+        "auto_march", "retreat_before_boss", "formation_mode", "formation",
         "rotate_captain", "rotate_captain_margin", "auto_equip",
         "repair_on_injury"}
+    retreat = next(f for f in sortie["params"] if f["key"] == "retreat_before_boss")
+    assert retreat["default"] is False
+    assert retreat["visibleWhen"]["any"] == [
+        {"key": "auto_march", "is": False}, {"key": "retreat_before_boss", "is": True}]
     collect = data["scripts"]["jp-expedition-collect"]
     assert collect["label"] == "日服收远征"
     assert collect["params"][0]["key"] == "redispatch"
