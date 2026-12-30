@@ -13,7 +13,7 @@ def _number(value):
     return int(value) if str(value).isdecimal() and len(str(value)) <= 12 else 0
 
 
-def _team(party, swords, equip, *, enemy=False):
+def _team(party, swords, equip, *, artifacts=None, enemy=False):
     slots = party.get("slot") if isinstance(party, dict) else None
     if not isinstance(slots, dict) or set(slots) != set("123456"):
         return None
@@ -44,7 +44,10 @@ def _team(party, swords, equip, *, enemy=False):
             if key != "horse_serial_id":
                 armor.append(_number(item.get("soldier")))
         # 对手不享受飘花。不得把对方返回的高气力带进我方公式。
-        unit = member(dict(row, fatigue=49) if enemy else row, stock, bonuses=BONUSES)
+        panel = dict(row, serial_id=serial)
+        if enemy:
+            panel["fatigue"] = 49
+        unit = member(panel, stock, bonuses=BONUSES, artifacts=artifacts)
         hp = _number(row.get("hp"))
         if not unit or not hp or not all(armor):
             return None
@@ -60,11 +63,14 @@ def lineups(summary, offer):
     opponents = offer.get("enemy_party")
     if not isinstance(parties, dict) or not isinstance(opponents, dict):
         return None
-    enemy = _team(opponents.get("1"), offer.get("enemy_sword"), offer.get("enemy_equip"), enemy=True)
+    enemy = _team(opponents.get("1"), offer.get("enemy_sword"), offer.get("enemy_equip"),
+                  artifacts=offer.get("enemy_artifact"), enemy=True)
     swords = offer.get("sword", summary.get("sword"))
     if not enemy or not isinstance(swords, dict):
         return None
-    teams = {i: _team(parties.get(str(i)), swords, summary.get("equip")) for i in range(1, 6)}
+    artifacts = offer.get("artifact", summary.get("artifact"))
+    teams = {i: _team(parties.get(str(i)), swords, summary.get("equip"), artifacts=artifacts)
+             for i in range(1, 6)}
     return teams, enemy
 
 

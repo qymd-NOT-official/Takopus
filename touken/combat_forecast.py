@@ -18,7 +18,7 @@ def _number(v):
     return int(v) if str(v).isdecimal() and len(str(v)) <= 12 else 0
 
 
-def member(row, stock, *, bonuses=BONUS):
+def member(row, stock, *, bonuses=BONUS, artifacts=None):
     sid = _number(row.get("sword_id"))
     found = find_game_sword(sid)
     level, mood = _number(row.get("level")), _number(row.get("fatigue"))
@@ -27,8 +27,26 @@ def member(row, stock, *, bonuses=BONUS):
     _, info, form = found
     kind = {"脇差": "胁差", "槍": "枪", "剣": "剑"}.get(info["type"], info["type"])
     stats = [_number(row.get(k)) for k in ("atk", "def", "mobile")]
-    if kind not in KINDS or not all(stats) or any(_number(row.get(f"artifact_serial_id{i}")) for i in (1, 2)):
+    if kind not in KINDS or not all(stats):
         return None
+    # 宝物按实例的实际加成计算。未提供宝物资料的调用方仍跳过带宝物的刀。
+    seen = set()
+    for key in ("artifact_serial_id1", "artifact_serial_id2"):
+        if row.get(key) in (None, "", 0, "0"):
+            continue
+        ref = str(row[key])
+        item = artifacts.get(ref) if isinstance(artifacts, dict) else None
+        if (not _number(ref) or ref in seen or not isinstance(item, dict)
+                or str(item.get("serial_id", ref)) != ref
+                or not _number(row.get("serial_id"))
+                or str(item.get("equip_sword_serial_id")) != str(row["serial_id"])):
+            return None
+        seen.add(ref)
+        for i, field in enumerate(("atk", "def", "mobile")):
+            value = str(item.get(field))
+            if not value.isdecimal() or len(value) > 12:
+                return None
+            stats[i] += int(value)
     for key in ("equip_serial_id1", "equip_serial_id2", "equip_serial_id3", "horse_serial_id"):
         if key not in row:
             return None

@@ -45,6 +45,14 @@ def _region(image, box):
             (x2 - x1) / image.width, (y2 - y1) / image.height)
 
 
+def _artifact_stats(items):
+    if not isinstance(items, dict):
+        return None
+    fields = ('serial_id', 'equip_sword_serial_id', 'atk', 'def', 'mobile')
+    return {ref: {k: item[k] for k in fields if k in item}
+            for ref, item in items.items() if isinstance(item, dict)}
+
+
 class PracticeWatch(jp_party.PartyWatch):
     """仅保留本轮列表和本次点开情报后的阵容，不保存对手资料。"""
 
@@ -68,10 +76,16 @@ class PracticeWatch(jp_party.PartyWatch):
                                 and str(row.get('rank')).isdecimal() for row in rows.values())):
                     self._rows = tuple((str(rows[k]['sword_id']), str(rows[k]['rank']))
                                        for k in '12345')
-                    self._panel = (time.monotonic(), {k: payload.get(k) for k in ('party', 'equip')})
+                    panel = {k: payload.get(k) for k in ('party', 'equip')}
+                    panel['artifact'] = _artifact_stats(payload.get('artifact'))
+                    self._panel = (time.monotonic(), panel)
             elif self._offers is not None and len(self._offers) < 2:
-                self._offers.append({key: payload.get(key) for key in
-                                     ('status', 'enemy_party', 'enemy_sword', 'enemy_equip', 'sword')})
+                offer = {key: payload.get(key) for key in
+                         ('status', 'enemy_party', 'enemy_sword', 'enemy_equip', 'sword')}
+                for key in ('artifact', 'enemy_artifact'):
+                    if key in payload:
+                        offer[key] = _artifact_stats(payload[key])
+                self._offers.append(offer)
 
     def rows(self):
         with self._lock:
