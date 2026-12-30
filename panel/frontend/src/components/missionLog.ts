@@ -8,7 +8,7 @@ function tone(text: string) {
   if (status !== 'info' && status !== 'ok') return status
   if (/失败|异常|错误|看门狗已处决/.test(text)) return 'fail'
   if (/部分完成|手动停止|超时|未完成|未成功|未领取|等待指定时间/.test(text)) return 'warn'
-  if (status === 'ok' || /完成|成功|已领|带回/.test(text)) return 'ok'
+  if (status === 'ok' || /完成|成功|已领|带回|图鉴 \+1/.test(text)) return 'ok'
   return 'info'
 }
 

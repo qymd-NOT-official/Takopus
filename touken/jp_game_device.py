@@ -73,6 +73,8 @@ class JpGameDevice:
             return self._last_frame
         frame = jp_vision.normalize_frame(self._browser.screenshot())
         self._last_frame = frame
+        from .first_get import observe
+        observe(self, frame, "jp")
         return frame
 
     # ---- 输入 ----

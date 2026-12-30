@@ -7,6 +7,7 @@ import json
 from collections import defaultdict
 
 from .youzu_log import _event_epoch, _int, _sword_name
+from .first_get import announce, confirmed, first_names
 
 # 锻刀配方的资源字段（2026-09~10 实测：/forge/startmultiple 请求 payload）。
 _FORGE_RECIPE_FIELDS = ("charcoal", "steel", "coolant", "file")
@@ -91,7 +92,7 @@ def build_receipts(events):
             swords = [{"name": _sword_name(row["sword_id"], sword_db),
                            "sword_id": _int(row["sword_id"]),
                            "serial_id": _int(row.get("serial_id")),
-                           "is_first_get_sword": bool(row.get("is_first_get_sword"))}
+                           "is_first_get_sword": confirmed(row.get("is_first_get_sword"))}
                           for row in swords if isinstance(row, dict)
                           and _int(row.get("sword_id")) > 0]
             if swords:
@@ -117,7 +118,7 @@ def build_receipts(events):
                                       "acquired_at": payload.get("now") or event["ts"],
                                       "source": source, **(route if normal else {}),
                                       "square_id": square if normal else None,
-                                      "is_first_get_sword": bool(result.get("is_first_get_sword"))}))
+                                      "is_first_get_sword": confirmed(result.get("is_first_get_sword"))}))
         elif endpoint == "/forge/startmultiple":
             produced.extend(("forge.started", d) for d in _forge_started(request, payload))
         elif endpoint == "/login/start":
@@ -413,6 +414,7 @@ def write_receipts(store, receipts):
         return {"written": 0, "reconciled": 0}
     conn = store._conn()
     written = reconciled = 0
+    newcomers = []
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         rows = conn.execute(
@@ -487,6 +489,10 @@ def write_receipts(store, receipts):
                               json.dumps(p, ensure_ascii=False)))
                 written += 1
             keys.add(p["receipt_key"])
+            if receipt["event_type"] in ("forge.collected", "sword.obtained"):
+                newcomers.extend((name, receipt["ts"]) for name in first_names(p))
+    for name, ts in newcomers:
+        announce("cn", [name], ts)
     return {"written": written, "reconciled": reconciled}
 
 

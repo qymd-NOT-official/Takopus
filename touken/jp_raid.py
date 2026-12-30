@@ -292,6 +292,7 @@ def run_script(config_path=None, params=None):
     try:
         with jp_game_device.JpGameDevice(jp_browser.JpBrowser()) as device, jp_party.PartyWatch() as watch:
             nav = JpRaid(device)
+            device.first_get_source = f"冬季联队战 · {DIFFICULTIES[difficulty - 1]}"
             runner = RaidDeparture(nav, watch, team, params.get('allow_empty') is True)
             result = yield from runner.raid_stream(
                 max_rounds=rounds, team_no=team, difficulty_no=difficulty,

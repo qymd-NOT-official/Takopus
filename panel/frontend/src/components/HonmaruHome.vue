@@ -7,6 +7,8 @@ import { computed, shallowRef, nextTick, onBeforeUnmount, onMounted, ref, watch 
 import { api } from '../api'
 import { startJpBrowser } from '../jpListener'
 import { buildJournalPosts, workStory } from '../honmaruJournal'
+import FirstPhoto from './FirstPhoto.vue'
+import FirstAlbum from './FirstAlbum.vue'
 import type { JournalPost } from '../honmaruJournal'
 import type { DayTimeline, EventTimelineEntry, EventTimelineReport, HonmaruNote, HonmaruProfile, HonmaruSituation, PlanningReport } from '../types'
 import PaperCard from './PaperCard.vue'
@@ -50,6 +52,8 @@ async function refreshDayPlan() {
   } catch { /* keep the last known arrangement */ }
 }
 const journalEvents = ref<any[]>([])
+const firstGets = ref<Awaited<ReturnType<typeof api.firstGet>>>([])
+const firstAlbum = ref<InstanceType<typeof FirstAlbum>>()
 const swordDepartures = ref<any[]>([])
 const confirmedKiwame = ref(new Map<string, { name: string; observed: number }>())
 async function loadJournalSwords() {
@@ -100,7 +104,20 @@ const homeName = computed(() => profile.value.honmaru_name || (isJp.value ? '日
 const entries = computed(() => {
   const personal = notes.value.map(note => ({ key: `note-${note.id}`, ts: note.created_at, note, run: null as any, post: null as JournalPost | null }))
   const work = filter.value === 'notes' ? [] : runs.value.map(run => ({ key: `run-${run.run_id}`, ts: Number(run.ended_at || run.started_at), note: null as HonmaruNote | null, run: { ...run, story: workStory(run, journalEvents.value) }, post: null as JournalPost | null }))
-  const posts = filter.value === 'notes' ? [] : buildJournalPosts(journalEvents.value, swordDepartures.value, confirmedKiwame.value)
+  const firstPosts: JournalPost[] = firstGets.value.map(row => ({
+    key: 'first-' + row.name, ts: row.ts, label: '初入手', author: '狐之助',
+    icon: 'sword.svg', scene: '', firstObtained: true, firstPhoto: row.photo, firstName: row.name,
+    title: `图鉴 +1 · ${row.name}`, text: `欢迎来到本丸，${row.name}！`, facts: row.source ? [row.source] : [],
+  }))
+  const regular = journalEvents.value.flatMap(event => {
+    if (!firstPosts.length || !['forge.collected', 'sword.obtained'].includes(event.event_type)) return [event]
+    const p = event.payload || {}
+    const isFirst = (s: any) => s?.is_first_get_sword === true && s.name
+    if (!Array.isArray(p.swords)) return isFirst(p) ? [] : [event]
+    const swords = p.swords.filter((s: any) => !isFirst(s))
+    return swords.length ? [{ ...event, payload: { ...p, swords } }] : []
+  })
+  const posts = filter.value === 'notes' ? [] : [...firstPosts, ...buildJournalPosts(regular, swordDepartures.value, confirmedKiwame.value)]
     .map(post => ({ key: post.key, ts: post.ts, note: null as HonmaruNote | null, run: null as any, post }))
   return [...personal, ...work, ...posts].sort((a, b) => b.ts - a.ts)
 })
@@ -231,6 +248,7 @@ async function loadSummaries() {
     { label: '家底', run: async () => { inventory.value = (await api.dashboard()).inventory } },
     { label: '游戏近况', run: async () => { situation.value = (await api.honmaruSituation()).situation } },
   ]
+  jobs.push({ label: '初见簿', run: async () => { firstGets.value = await api.firstGet(props.server) } })
   const results = await Promise.allSettled(jobs.map(job => job.run()))
   return results.flatMap((result, index) => result.status === 'rejected' ? [jobs[index]!.label] : [])
 }
@@ -310,6 +328,7 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
 
 <template>
   <div class="honmaru-home">
+    <FirstAlbum ref="firstAlbum" embedded />
     <p v-if="loadErrors.length" class="home-load-error" role="alert">{{ loadErrors.join('、') }}暂时没读到。<button type="button" :disabled="loading" @click="refresh">重新读取</button></p>
     <p v-if="notice" class="home-notice" role="status">{{ notice }}</p>
     <header class="honmaru-stage garden-home" :style="{ backgroundImage: `url('/static/img/${scene.image}')` }">
@@ -352,7 +371,7 @@ watch(() => props.busy, (busy, previous) => { if (previous && !busy) void refres
         <h3 class="journal-date">{{ dateLabel(group.date) }}<span v-if="group.date === today">{{ today.replaceAll('-', '.') }}</span></h3>
         <article v-for="entry in group.entries" :key="entry.key" class="journal-entry" :class="{ 'personal-entry': entry.note, 'attention-entry': attention(entry.run), 'new-sword-entry': entry.post?.firstObtained || entry.post?.milestone }">
           <template v-if="entry.note"><header class="entry-head"><span class="entry-avatar personal-avatar"><img v-if="profile.avatar" :src="profile.avatar" alt=""><GameIcon v-else name="fish" /></span><span class="entry-identity"><strong>{{ profile.saniwa_name || '审神者' }}</strong><small>我的小记 · <time>{{ eventTime(entry.ts) }}</time></small></span><button type="button" class="home-text-button" @click="writeNote(entry.note)">修改</button></header><p class="entry-body">{{ entry.note.body }}</p><small v-if="entry.note.updated_at" class="entry-updated">修改于 {{ eventTime(entry.note.updated_at) }}</small></template>
-          <template v-else-if="entry.post"><header class="entry-head"><span class="entry-avatar" :class="entry.post.avatar ? 'author-avatar' : 'fox-avatar'"><img :src="entry.post.avatar || '/static/img/fox_frames/v2/idle/transparent/frame_01.png'" @error.once="($event.target as HTMLImageElement).src = '/static/img/ui/' + entry.post.icon" alt=""></span><span class="entry-identity"><strong>{{ entry.post.author }}</strong><small>{{ entry.post.label }} · <time>{{ eventTime(entry.ts) }}</time></small></span></header><div class="entry-story"><h4>{{ entry.post.title }}</h4><p>{{ entry.post.text }}</p><div v-if="entry.post.facts.length" class="entry-facts"><span v-for="fact in entry.post.facts" :key="fact">{{ fact }}</span></div></div><footer v-if="entry.post.label !== '刀剑手记'"><button type="button" class="home-text-button" @click="emit('records')">去账房翻记录 →</button></footer></template>
+          <template v-else-if="entry.post"><header class="entry-head"><span class="entry-avatar" :class="entry.post.avatar ? 'author-avatar' : 'fox-avatar'"><img :src="entry.post.avatar || '/static/img/fox_frames/v2/idle/transparent/frame_01.png'" @error.once="($event.target as HTMLImageElement).src = '/static/img/ui/' + entry.post.icon" alt=""></span><span class="entry-identity"><strong>{{ entry.post.author }}</strong><small>{{ entry.post.label }} · <time>{{ eventTime(entry.ts) }}</time></small></span></header><div class="entry-story"><h4>{{ entry.post.title }}</h4><p>{{ entry.post.text }}</p><FirstPhoto v-if="entry.post.firstPhoto" :photo="entry.post.firstPhoto" :name="entry.post.firstName || entry.post.title" /><div v-if="entry.post.facts.length" class="entry-facts"><span v-for="fact in entry.post.facts" :key="fact">{{ fact }}</span></div></div><footer v-if="entry.post.firstName"><button type="button" class="home-text-button" @click="firstAlbum?.open()">翻开初见簿 →</button></footer><footer v-else-if="entry.post.label !== '刀剑手记'"><button type="button" class="home-text-button" @click="emit('records')">去账房翻记录 →</button></footer></template>
           <template v-else>
             <header class="entry-head">
               <span class="entry-avatar rice-avatar"><img src="../assets/onigiri.svg" alt=""></span>

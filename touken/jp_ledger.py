@@ -65,6 +65,9 @@ def _record(store, ts: float, event_type: str, payload: dict,
         "VALUES (?, NULL, ?, ?, ?)",
         (ts, script, event_type, json.dumps(payload, ensure_ascii=False)))
     store._conn().commit()
+    if event_type == "forge.collected":
+        from .first_get import announce, first_names
+        announce("jp", first_names(payload), ts)
 
 
 class JpLedgerSession:
@@ -285,12 +288,13 @@ class JpLedgerSession:
             found = sword_db.find_by_id(payload["sword_id"])
             if found:
                 name = found[1].get("name_zh") or found[1]["name"]
+            from .first_get import confirmed
             _record(self.store, ts, "forge.collected", {
                 "swords": [{
                     "name": name,
                     "sword_id": payload["sword_id"],
                     "serial_id": payload.get("serial_id"),
-                    "is_first_get_sword": bool(
+                    "is_first_get_sword": confirmed(
                         payload.get("is_first_get_sword")),
                 }],
                 "count": 1, "slot_no": slot,

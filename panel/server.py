@@ -2597,6 +2597,22 @@ async def favicon():
 
 # ── API：日志 ──
 
+@app.get("/api/first-get")
+def api_first_get(server: str = ""):
+    from touken.first_get import album
+    selected = _game_server(server)
+    return album(_telemetry_store_for(selected), selected)
+
+
+@app.get("/api/first-get/{key}")
+def api_first_photo(key: str, server: str = ""):
+    from touken.first_get import photo_path
+    path = photo_path(_game_server(server), key)
+    if not path:
+        raise HTTPException(404, "没有这张初见纪念照")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
 @app.get("/api/log-rewards")
 def api_log_rewards(runs: str = "", server: str = ""):
     from touken.log_rewards import log_rewards

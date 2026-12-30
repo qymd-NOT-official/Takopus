@@ -73,6 +73,7 @@ export interface JournalPost {
   key: string; ts: number; title: string; text: string; label: string
   scene: string; icon: string; facts: string[]
   author: string; avatar?: string; firstObtained?: boolean; milestone?: boolean
+  firstPhoto?: string | null; firstName?: string
 }
 
 // 同类、同一来源的一小批操作合成一张小报；保留真实时间，不随机改写旧动态。

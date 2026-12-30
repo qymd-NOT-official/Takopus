@@ -2,6 +2,7 @@
 import json
 
 from .drop_stats import _DROP_SOURCES
+from .first_get import first_names
 from .sword_archive import _portrait_no
 
 
@@ -36,6 +37,10 @@ def log_rewards(store, run_ids):
         elif kind == "sortie.experience":
             label, amount = "有效经验", data.get("effective")
         else:
+            for name in first_names(data):
+                group = results.setdefault(run, {})
+                group[("first", name)] = dict(label=f"图鉴 +1 · {name}", amount=1,
+                                              portrait=None, sword=True, first=True)
             sword = data.get("sword_id")
             if kind == "sword.obtained":
                 if data.get("source") not in _DROP_SOURCES:

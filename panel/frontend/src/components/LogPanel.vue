@@ -202,7 +202,7 @@ onBeforeUnmount(() => { revision++; source?.close(); window.clearTimeout(reconne
               <img v-if="portrait(item.portrait)" :src="portrait(item.portrait)" alt="" @error="broken.add(portrait(item.portrait))">
               <GameIcon v-else-if="icons[item.label as keyof typeof icons]" :name="icons[item.label as keyof typeof icons]" />
               {{ item.label }}
-              <b :class="{ spent: item.amount < 0 }">{{ item.sword ? '×' : item.amount > 0 ? '+' : '' }}{{ item.amount.toLocaleString() }}</b>
+              <b v-if="!item.first" :class="{ spent: item.amount < 0 }">{{ item.sword ? '×' : item.amount > 0 ? '+' : '' }}{{ item.amount.toLocaleString() }}</b>
             </span>
           </div>
         </template>

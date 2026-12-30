@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SwordVitals from './SwordVitals.vue'
+import FirstAlbum from './FirstAlbum.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import SwordPortrait from './SwordPortrait.vue'
 import { useSwordPortraits } from './useSwordPortraits'
@@ -286,6 +287,7 @@ onMounted(load)
     <div class="archive-heading">
       <SegmentedControl v-if="data && !error" v-model="archiveView" class="archive-view-switch" :items="viewItems" label="查看刀帐" />
       <small v-if="data" :title="overviewSubtitle">{{ data.observed_at ? fmtTime(data.observed_at) : '未更新' }}</small>
+      <FirstAlbum :running="running" />
       <button type="button" class="library-toggle" :aria-expanded="libraryOpen" aria-controls="portrait-library"
         @click="libraryOpen = !libraryOpen">{{ libraryOpen ? '▼' : '▶' }} 头像库</button>
       <SwordReadActions :server="server" :running="running" :current="current" :stopping="stopping" :starting="starting"

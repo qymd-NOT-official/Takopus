@@ -309,6 +309,8 @@ class DeviceAdapter:
             frame = self._mumu_screen.capture()
             if frame is not None:
                 self._last_image = frame
+                from .first_get import observe
+                observe(self, frame, "cn")
                 return frame
             if self._mumu_screen._dead:
                 self._mumu_screen = None  # 通道已自判死刑，别再问了
@@ -318,6 +320,9 @@ class DeviceAdapter:
         if arr is None:
             return None
         self._last_image = arr
+        if arr is not None:
+            from .first_get import observe
+            observe(self, arr, "cn")
         return arr
 
     def save_screenshot(self, path: str, force: bool = True) -> bool:
