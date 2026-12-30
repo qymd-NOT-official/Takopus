@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 from PIL import Image
@@ -122,7 +122,8 @@ def test_shared_loop_confirmation_and_receipt(monkeypatch, requested, available)
         nav.log.assert_any_call(f"[联队战] 御岁魂 本圈 +240，累计 {done * 240:,}")
         nav.record_event.assert_called_with(
             "raid.round_completed", difficulty=1, sequence=done, battle_taps=0,
-            triple=False, shells=240, shells_total=done * 240)
+            triple=False, shells=240, shells_total=done * 240,
+            team_no=2, first_get=[], story_names=[], elapsed=ANY)
 
 
 def test_second_round_does_not_reuse_last_battle(monkeypatch):

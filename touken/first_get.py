@@ -143,17 +143,22 @@ def _match_label(label):
     return None
 
 
+def _jp_tokens(image, box):
+    from . import jp_ocr
+    return [text.strip() for text, score, *_ in jp_ocr.read_tokens(image.crop(box)) if score >= .91]
+
+
+def jp_story_name(image):
+    """只核对刀种和刀名，不据此判断初入手。"""
+    return _match_label(_jp_tokens(image, (87, 620, 430, 676)))
+
+
 def _recognize(image, jp=True):
     # 2026-12-30 日服祢々切丸实测。只接受完整「初」印和同一名牌的刀种、刀名。
     if jp:
-        from . import jp_ocr
-
-        def tokens(box):
-            return [text.strip() for text, score, *_ in jp_ocr.read_tokens(image.crop(box)) if score >= .91]
-
-        if tokens((90, 380, 345, 617)) != ["初"]:
+        if _jp_tokens(image, (90, 380, 345, 617)) != ["初"]:
             return None
-        return _match_label(tokens((87, 620, 430, 676)))
+        return jp_story_name(image)
 
     from . import cn_ocr
     from .device_adapter import Region, roi_4to4
@@ -201,6 +206,9 @@ def observe(device, frame, server):
             from PIL import Image
             image = frame if jp else Image.fromarray(frame[:, :, 2::-1])
             source = getattr(device, "first_get_source", "")
+            names = getattr(device, "raid_first_get", None)
+            if jp and isinstance(names, list) and name not in names:
+                names.append(name)
             if remember(server, name, image, source):
                 announce(server, [name], time.time(), photo=True)
             device._first_get_seen = True

@@ -51,7 +51,7 @@ def test_multiple_forge_and_unconfirmed_not_first(store, monkeypatch):
 
 @pytest.mark.parametrize("server", ["cn", "jp"])
 def test_observe_keeps_colors_and_does_not_repeat(store, server, monkeypatch, capsys):
-    device = SimpleNamespace()
+    device = SimpleNamespace(raid_first_get=[])
     pixels = np.zeros((720, 1280, 3), dtype=np.uint8)
     pixels[270:400, 50:279, 2] = 255
     pixels[400:483, 50:279] = 255
@@ -62,6 +62,7 @@ def test_observe_keeps_colors_and_does_not_repeat(store, server, monkeypatch, ca
     monkeypatch.setattr(first, "_recognize", lambda image, jp: "五虎退")
     for _ in range(2):
         first.observe(device, frame, server)
+    assert device.raid_first_get == (["五虎退"] if server == "jp" else [])
     assert capsys.readouterr().out.count("图鉴 +1") == 1
     row, = first.album(store, server)
     with Image.open(first.photo_path(server, row["photo"])) as photo:

@@ -37,6 +37,20 @@ def log_rewards(store, run_ids, *, server="cn"):
         elif kind == "raid.round_completed":
             if server != "jp":
                 continue
+            report = data.get("training")
+            if isinstance(report, dict) and report.get("status") == "confirmed":
+                xp = report.get("effective")
+                if type(xp) is int and xp > 0:
+                    entry = results.setdefault(run, {}).setdefault(
+                        ("sortie.experience", "有效经验", None),
+                        dict(label="有效经验", portrait=None, amount=0, sword=False))
+                    entry["amount"] += xp
+            names = data.get("first_get")
+            if isinstance(names, list):
+                for name in names:
+                    if isinstance(name, str) and name:
+                        results.setdefault(run, {})[("first", name)] = dict(
+                            label=f"图鉴 +1 · {name}", amount=1, portrait=None, sword=True, first=True)
             label, amount = "御岁魂", data.get("shells")
         elif kind == "sortie.experience":
             label, amount = "有效经验", data.get("effective")

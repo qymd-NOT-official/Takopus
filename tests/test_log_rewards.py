@@ -40,6 +40,18 @@ class LogRewardsTests(unittest.TestCase):
         items = log_rewards(self.store, ["a"], server="jp")["a"]
         self.assertEqual([(i["label"], i["amount"]) for i in items], [("御岁魂", 488)])
 
+    def test_jp_raid_experience_and_first_get_without_counting_observations(self):
+        event = dict(first_get=["明石国行"], training=dict(status="confirmed", effective=3600,
+                     newly_seen=[{"name": "五虎退"}]))
+        self.store.record_event("raid.round_completed", event)
+        self.store.record_event("raid.round_completed", event)
+        self.store.record_event("raid.round_interrupted", event)
+        self.store.record_event("raid.round_completed", {"training": {"status": "unmatched", "effective": 7}})
+        self.assertEqual(log_rewards(self.store, ["a"]), {})
+        items = log_rewards(self.store, ["a"], server="jp")["a"]
+        self.assertEqual([(i["label"], i["amount"]) for i in items],
+                         [("有效经验", 7200), ("图鉴 +1 · 明石国行", 1)])
+
     def test_forge_is_not_a_drop(self):
         record = self.store.record_event
         record("forge.collected", dict(name="甲"))

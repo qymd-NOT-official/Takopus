@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from . import jp_ocr, jp_party, jp_sally, jp_sortie, jp_vision
+from . import jp_ocr, jp_party, jp_raid_report, jp_sally, jp_sortie, jp_vision
 from .device_adapter import Point
 from .flows.raid_loop import RaidLoopMixin
 from .flows.report_judge import Verdict
@@ -178,15 +178,75 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
         super().__init__(nav, watch, team, 19, True, 'heavy')
         self.allow_empty = allow_empty
         self.completed = 0
+        self.started = None
+        self.return_after = None
+        self.device.raid_first_get = []
+        self.story_names = []
+
+    def _round_details(self, *, cleared):
+        details = dict(team_no=self.team, first_get=list(self.device.raid_first_get),
+                       story_names=list(self.story_names))
+        if self.started is not None:
+            details['elapsed'] = round(time.monotonic() - self.started, 1)
+        before = getattr(self, 'expected_payload', None)
+        if not isinstance(before, dict):
+            return details
+        after = None
+        if cleared and self.return_after is not None:
+            try:
+                latest = self.nav._await_party_data(self.watch, after=self.return_after)
+                if latest and latest[0] > self.return_after:
+                    after = latest[1]
+            except Exception as exc:
+                self.nav.log(f'[联队战] 归来同步未完成（{type(exc).__name__}）')
+        try:
+            details['training'] = jp_raid_report.training(before, after, self.team)
+        except Exception as exc:
+            self.nav.log(f'[联队战] 练级明细未能核对（{type(exc).__name__}），保留本圈记录')
+        return details
 
     def record_event(self, event_type, **payload):
+        if event_type == 'raid.round_completed' and self.started is not None:
+            payload.update(self._round_details(cleared=True))
+            self.started = None
         result = self.nav.record_event(event_type, **payload)
+        if event_type == 'raid.round_completed':
+            if not result:
+                self.nav.log('[联队战] 本圈通关记录未能写入账本')
+            first = payload.get('first_get', [])
+            stories = payload.get('story_names', [])
+            ordinary = [name for name in stories if name not in first]
+            if ordinary:
+                self.nav.log('[联队战] 入手演出：' + '、'.join(ordinary))
+            if 'training' in payload:
+                report = payload['training']
+                self.nav.log(f"[联队战] 第 {payload['sequence']} 圈 · {payload['elapsed']} 秒 · "
+                             + jp_raid_report.describe(report))
+                names = '、'.join(i['name'] for i in report.get('newly_seen', [])
+                                 if i['name'] not in first and i['name'] not in stories)
+                if names:
+                    self.nav.log(f'[联队战] 名单新增观察：{names}（掉落来源未确认）')
         if event_type == 'raid.round_completed' and 'shells_total' in payload:
             gain = f"本圈 +{payload['shells']:,}，" if 'shells' in payload else ''
             self.nav.log(f"[联队战] 御岁魂 {gain}累计 {payload['shells_total']:,}")
         return result
 
     def run(self, rounds, difficulty):
+        try:
+            return (yield from self._run(rounds, difficulty))
+        except (Exception, GeneratorExit) as exc:
+            if self.started is not None:
+                reason = str(exc) if isinstance(exc, SallyStop) else (
+                    '任务停止' if isinstance(exc, GeneratorExit) else type(exc).__name__)
+                try:
+                    self.nav.record_event('raid.round_interrupted', difficulty=difficulty,
+                                          sequence=self.completed + 1, reason=reason,
+                                          **self._round_details(cleared=False))
+                except Exception:
+                    self.nav.log('[联队战] 未能记录中止明细')
+            raise
+
+    def _run(self, rounds, difficulty):
         try:
             result = yield from self.raid_stream(
                 max_rounds=rounds, team_no=self.team, difficulty_no=difficulty,
@@ -269,6 +329,10 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
 
     def _match_departure_button(self, cfg):
         self.nav.require_prompt(self.device.screenshot(force=True))
+        self.device.raid_first_get = []
+        self.story_names.clear()
+        self.started = time.monotonic()
+        self.return_after = None
         return Point(745, 798)
 
     def _raid_watch_round_stream(self, delegated):
@@ -280,6 +344,7 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
         last_points = pending_points = None
         while time.monotonic() < deadline:
             time.sleep(2)
+            frame_time = time.time()
             image = self.device.screenshot(force=True)
             if image.size != (1508, 1003):
                 raise SallyStop('游戏画面尺寸已改变，请检查游戏')
@@ -291,6 +356,8 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
                 self.device.click(Point(950, 465))
                 continue
             if marching:
+                if not cleared:
+                    self.return_after = frame_time
                 seen_battle = True
                 points = _read(image, (310, 118, 403, 153))
                 if not points and not cleared:
@@ -317,6 +384,13 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
                 story += 1
                 if story > jp_sally.STORY_TAP_LIMIT:
                     raise SallyStop('获得刀剑演出未结束，请查看游戏')
+                from .first_get import jp_story_name
+                try:
+                    name = jp_story_name(image)
+                    if name and name not in self.story_names:
+                        self.story_names.append(name)
+                except Exception:
+                    self.nav.log('[联队战] 未读清入手名牌，跳过本帧记录')
                 self.nav._tap_story(story)
                 continue
             if screen == 'dialog':
