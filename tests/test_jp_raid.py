@@ -30,11 +30,26 @@ def test_multipliers_must_all_be_unchecked(monkeypatch):
 
 def test_no_pass_no_team_click(monkeypatch):
     device = Mock()
-    monkeypatch.setattr(raid, "_winter", lambda _: True)
-    monkeypatch.setattr(raid, "_has_pass", lambda *_: False)
-    with pytest.raises(raid.SallyStop, match="手形"):
+    monkeypatch.setattr(raid, "_passes", lambda _: 0)
+    with pytest.raises(raid.NoPasses):
         raid.JpRaid(device).open_team(1)
     device.click.assert_not_called()
+
+
+def test_pass_slots_require_positive_empty_evidence(monkeypatch):
+    monkeypatch.setattr(raid, "_winter", lambda _: True)
+    frame = Image.new("RGB", (1508, 1003))
+    for count in range(7):
+        for i in range(6):
+            name = "pass" if i < count else "empty-pass"
+            frame.paste(raid.jp_vision.load_template("jp-raid/" + name), (293 + round(i * 61.3), 311))
+        assert raid._passes(frame) == count
+    frame.paste("gray", (285, 304, 345, 356))
+    with pytest.raises(raid.SallyStop, match="看不清"):
+        raid._passes(frame)
+    frame.paste(raid.jp_vision.load_template("jp-raid/empty-pass"), (293, 311))
+    with pytest.raises(raid.SallyStop, match="不完整"):
+        raid._passes(frame)
 
 
 @pytest.mark.parametrize("allow,warning,clicks", [
@@ -79,12 +94,13 @@ def test_completion_needs_selected_clear_and_return(monkeypatch, title, complete
     nav.device.click.assert_not_called()
 
 
-def test_shared_loop_one_confirmation_and_receipt(monkeypatch):
+@pytest.mark.parametrize("requested,available", [(1, 6), (2, 5), (6, 2), (2, 0)])
+def test_shared_loop_confirmation_and_receipt(monkeypatch, requested, available):
     nav = Mock(_last_departure_at=None)
     nav.device.screenshot.return_value = Image.new("RGB", (1508, 1003))
     runner = raid.RaidDeparture(nav, Mock(), 2)
-    monkeypatch.setattr(raid, "_has_pass", lambda *_: True)
-    monkeypatch.setattr(runner, "_read_shells_total", Mock(side_effect=[0, 240]))
+    monkeypatch.setattr(raid, "_passes", lambda _: available - runner.completed)
+    monkeypatch.setattr(runner, "_read_shells_total", lambda _: runner.completed * 240)
     monkeypatch.setattr(runner, "_pick_team", Mock())
     monkeypatch.setattr(runner, "_combined_injury_status", Mock(return_value=(None, None)))
     monkeypatch.setattr(runner, "_click_depart", Mock(return_value=True))
@@ -92,12 +108,72 @@ def test_shared_loop_one_confirmation_and_receipt(monkeypatch):
     def watch(delegated):
         assert delegated
         yield "行军"
+        runner.completed += 1
         return True, 0
 
     monkeypatch.setattr(runner, "_raid_watch_round_stream", watch)
-    list(runner.raid_stream(team_no=2, use_triple=False, difficulty_no=1))
-    runner._pick_team.assert_called_once_with(2)
-    nav.device.click.assert_called_once()
-    nav.record_event.assert_called_once_with(
-        "raid.round_completed", difficulty=1, sequence=1, battle_taps=0,
-        triple=False, shells=240, shells_total=240)
+    messages = list(runner.run(requested, 1))
+    done = min(requested, available)
+    assert runner._pick_team.call_count == runner._combined_injury_status.call_count == done
+    assert nav.device.click.call_count == nav.record_event.call_count == done
+    assert nav._go_home.call_count == max(1, done) + 1
+    assert ("手形用完" in messages[-1]) == (done < requested)
+    if done:
+        nav.log.assert_any_call(f"[联队战] 御岁魂 本圈 +240，累计 {done * 240:,}")
+        nav.record_event.assert_called_with(
+            "raid.round_completed", difficulty=1, sequence=done, battle_taps=0,
+            triple=False, shells=240, shells_total=done * 240)
+
+
+def test_second_round_does_not_reuse_last_battle(monkeypatch):
+    nav = Mock(_last_departure_at=1)
+    nav._await_party_data.return_value = None
+    runner = raid.RaidDeparture(nav, Mock(), 2)
+    runner.completed = 1
+    monkeypatch.setattr(raid, "_passes", lambda _: 4)
+    monkeypatch.setattr(raid.time, "time", lambda: 20)
+    with pytest.raises(raid.SallyStop, match="本圈部队状态"):
+        list(runner._raid_open_team_stream({}, 1))
+    nav._await_party_data.assert_called_once_with(runner.watch, after=20)
+    nav.device.click.assert_not_called()
+
+
+def test_second_round_tired_member_stops_before_confirmation(monkeypatch):
+    nav = raid.JpRaid(Mock())
+    runner = raid.RaidDeparture(nav, Mock(), 2)
+    runner.completed = 1
+    payload = {
+        "party": {"2": {"status": 1, "slot": {"1": {"serial_id": 100}}}},
+        "sword": {"100": {"serial_id": 100, "sword_id": 12345,
+                          "hp": 40, "hp_max": 40, "fatigue": 19}},
+    }
+    monkeypatch.setattr(raid, "_passes", lambda _: 4)
+    for name in ("_go_home", "open_event", "open_team"):
+        monkeypatch.setattr(nav, name, Mock())
+    runner.watch.latest.side_effect = lambda: (raid.time.time(), payload)
+    list(runner._raid_open_team_stream({}, 1))
+    with pytest.raises(raid.SallyStop, match="气力"):
+        runner._combined_injury_status({}, 2, {})
+    nav.device.click.assert_not_called()
+
+
+def test_missing_baseline_only_reports_total():
+    nav = Mock()
+    runner = raid.RaidDeparture(nav, Mock(), 2)
+    runner.record_event("raid.round_completed", shells_total=1234)
+    nav.log.assert_called_once_with("[联队战] 御岁魂 累计 1,234")
+
+
+def test_progress_ignores_transient_extra_digit(monkeypatch):
+    nav = Mock()
+    runner = raid.RaidDeparture(nav, Mock(), 2)
+    runner.difficulty = 1
+    frames = [Mock(size=(1508, 1003), points=p) for p in ("841", "84", "84", "84", "", None)]
+    nav.device.screenshot.side_effect = frames
+    monkeypatch.setattr(raid.time, "sleep", lambda _: None)
+    monkeypatch.setattr(raid, "_guide", lambda _: False)
+    monkeypatch.setattr(raid, "_winter", lambda image: image is frames[-1])
+    monkeypatch.setattr(raid, "_read", lambda image, box: (
+        {146: "自動行軍中", 118: image.points, 305: "難易度・易クリア！"}[box[1]]
+        if image.points is not None else ""))
+    assert list(runner._raid_watch_round_stream(True)) == ["[联队战] 行军中，本圈御岁魂 84"]

@@ -8,9 +8,10 @@ import numpy as np
 from . import jp_ocr, jp_party, jp_sally, jp_sortie, jp_vision
 from .device_adapter import Point
 from .flows.raid_loop import RaidLoopMixin
+from .flows.report_judge import Verdict
 from .jp_sally import SallyStop
 
-# jp-raid 的手形、周回锁、说明气泡边缘和箭头均裁自 2026-12-30
+# jp-raid 的手形、首圈归来后的第六个空槽、周回锁、说明气泡边缘和箭头均裁自 2026-12-30
 # 日服冬季联队战 JpGameDevice.screenshot(force=True) 原帧 1508×1003。
 DIFFICULTIES = ('易', '普', '難', '超難')
 
@@ -49,6 +50,26 @@ def _selected(image, difficulty):
     return ((g > 220) & (r < 185) & (b < 145)).mean() > .25
 
 
+class NoPasses(Exception):
+    """只在六个手形槽都已确认为空时正常收工。"""
+
+
+def _passes(image):
+    if not _winter(image):
+        raise SallyStop('未确认冬季联队战，无法核对手形')
+    count = 0
+    for slot in range(6):
+        x = 316 + round(61.3 * slot)
+        cell = image.crop((x - 30, 302, x + 30, 359))
+        if jp_vision.match(cell, jp_vision.load_template('jp-raid/pass'), threshold=.90):
+            if count != slot:
+                raise SallyStop('手形栏显示不完整，停止出阵')
+            count += 1
+        elif not jp_vision.match(cell, jp_vision.load_template('jp-raid/empty-pass'), threshold=.90):
+            raise SallyStop('看不清剩余手形，停止出阵')
+    return count
+
+
 class JpRaid(jp_sortie.JpSortie):
     def open_event(self):
         scene = self._goto_sortie()
@@ -73,8 +94,8 @@ class JpRaid(jp_sortie.JpSortie):
 
     def open_team(self, difficulty):
         image = self.device.screenshot(force=True)
-        if not _winter(image) or not _has_pass(image, 331):
-            raise SallyStop('未确认冬季联队战或现有手形，不补票')
+        if not _passes(image):
+            raise NoPasses
         x = 125 + 332 * (difficulty - 1)
         if not _difficulty(image, difficulty):
             raise SallyStop('没认出指定的难度卡片，停止选图')
@@ -82,7 +103,7 @@ class JpRaid(jp_sortie.JpSortie):
             self.device.click(Point(x+152, 445))
             time.sleep(1)
         image = self.device.screenshot(force=True)
-        if not (_winter(image) and _difficulty(image, difficulty) and _selected(image, difficulty)):
+        if not (_passes(image) and _difficulty(image, difficulty) and _selected(image, difficulty)):
             raise SallyStop('没有核实联队战难度，请先看完活动说明')
         self.device.click(Point(1360, 790))
         self._wait({'team'}, jp_sally.NAV_TIMEOUT, {'loading', 'map', 'unknown'}, '联队战部队选择')
@@ -122,14 +143,13 @@ class JpRaid(jp_sortie.JpSortie):
             raise SallyStop('未确认联队战手形、道具或出阵提示，已停止，未点击确认')
 
 
-def _has_pass(image, y):
+def _has_pass(image):
     return jp_vision.find(image, 'jp-raid/pass', threshold=.90,
-                          roi=(.37 if y == 209 else .18, (y-28)/image.height,
-                               .26, 56/image.height)) is not None
+                          roi=(.37, 181/image.height, .26, 56/image.height)) is not None
 
 
 def _prompt(image):
-    if (not _has_pass(image, 209)
+    if (not _has_pass(image)
             or _read(image, (693, 115, 803, 165)) != '出陣'
             or _read(image, (425, 235, 1080, 298)).rstrip('？?') != '通行手形を消費して出陣してもよろしいですか'
             or _read(image, (636, 763, 855, 832)) != '決定'):
@@ -157,7 +177,29 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
     def __init__(self, nav, watch, team, allow_empty=False):
         super().__init__(nav, watch, team, 19, True, 'heavy')
         self.allow_empty = allow_empty
-        self.record_event = nav.record_event
+        self.completed = 0
+
+    def record_event(self, event_type, **payload):
+        result = self.nav.record_event(event_type, **payload)
+        if event_type == 'raid.round_completed' and 'shells_total' in payload:
+            gain = f"本圈 +{payload['shells']:,}，" if 'shells' in payload else ''
+            self.nav.log(f"[联队战] 御岁魂 {gain}累计 {payload['shells_total']:,}")
+        return result
+
+    def run(self, rounds, difficulty):
+        try:
+            result = yield from self.raid_stream(
+                max_rounds=rounds, team_no=self.team, difficulty_no=difficulty,
+                use_triple=False, auto_buy_ticket=False, max_buys=0,
+                auto_march=True, rotate_captain=False)
+        except NoPasses:
+            status = f'现有手形用完，完成 {self.completed}/{rounds} 圈，不补票'
+            yield f'[联队战] {status}'
+            result = Verdict(True, status)
+        if not result.ok:
+            raise SallyStop(result.status or '联队战未完成')
+        self.nav._go_home()
+        return result
 
     def _raid_team_error(self, team):
         return None if team == self.team and 1 <= team <= 5 else '部队编号不符'
@@ -165,6 +207,7 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
     def _raid_enter_stream(self, cfg):
         yield '[联队战] 只用现有手形，不使用倍率道具'
         self.nav._go_home()
+        self.party_after = time.time()
         self.nav.open_event()
         return '冬季联队战'
 
@@ -193,13 +236,19 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
     def _raid_open_team_stream(self, cfg, difficulty):
         self.difficulty = difficulty
         yield f'[联队战] {DIFFICULTIES[difficulty - 1]} · 部队{self.team}'
-        if not _has_pass(self.device.screenshot(force=True), 331):
-            raise SallyStop('未确认剩余手形，不再出阵')
-        if self.nav._last_departure_at is not None:
+        if self.completed:
+            if not _passes(self.device.screenshot(force=True)):
+                raise NoPasses
             self.nav._go_home()
+            # 上圈战斗中及归城时的更新不能作为本圈的验伤依据。
+            self.party_after = time.time()
             self.nav.open_event()
+        count = _passes(self.device.screenshot(force=True))
+        if not count:
+            raise NoPasses
+        yield f'[联队战] 现有手形 {count} 张，核对本圈部队状态'
         self.nav.open_team(difficulty)
-        if not self.nav._await_party_data(self.watch, after=self.nav._last_departure_at):
+        if not self.nav._await_party_data(self.watch, after=self.party_after):
             raise SallyStop('未收到本圈部队状态，停止出阵')
         return True
 
@@ -228,7 +277,7 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
         deadline = time.monotonic() + 900
         seen_battle = warned = cleared = False
         guides = story = 0
-        last_points = None
+        last_points = pending_points = None
         while time.monotonic() < deadline:
             time.sleep(2)
             image = self.device.screenshot(force=True)
@@ -247,10 +296,13 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
                 if not points and not cleared:
                     title = _read(image, (200, 305, 1300, 475)).replace('·', '・')
                     cleared = f'難易度・{DIFFICULTIES[self.difficulty-1]}クリア' in title
-                if points.isdecimal() and points != last_points:
+                # 数字翻动时可能多读一位。仅播报稳定值，记账仍取活动页前后差。
+                if points.isdecimal() and points == pending_points and points != last_points:
                     yield f'[联队战] 行军中，本圈御岁魂 {points}'
                     last_points = points
+                pending_points = points
                 continue
+            pending_points = None
             if not seen_battle and not warned and _empty_warning(image):
                 if not self.allow_empty:
                     raise SallyStop('游戏提示有刀剑未装备刀装，请人工确认')
@@ -272,6 +324,7 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
             if seen_battle and _winter(image):
                 if not cleared:
                     raise SallyStop('已返回联队战，未确认通关，停止后续圈次')
+                self.completed += 1
                 return True, 0
         self._save_raid_failure_frame('timeout')
         raise SallyStop('未确认联队战结算，停止出阵')
@@ -294,13 +347,6 @@ def run_script(config_path=None, params=None):
             nav = JpRaid(device)
             device.first_get_source = f"冬季联队战 · {DIFFICULTIES[difficulty - 1]}"
             runner = RaidDeparture(nav, watch, team, params.get('allow_empty') is True)
-            result = yield from runner.raid_stream(
-                max_rounds=rounds, team_no=team, difficulty_no=difficulty,
-                use_triple=False, auto_buy_ticket=False, max_buys=0,
-                auto_march=True, rotate_captain=False)
-            if not result.ok:
-                raise SallyStop(result.status or '联队战未完成')
-            nav._go_home()
-            return result
+            return (yield from runner.run(rounds, difficulty))
     except (jp_party.PartyWatchError, jp_vision.TemplateNotFound, SallyStop) as exc:
         raise FlowAborted(str(exc)) from exc
