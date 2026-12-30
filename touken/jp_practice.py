@@ -253,27 +253,35 @@ class JpPractice(JpNavigator, PracticeLoopMixin):
                             'level': int(level[0]) if level else None, 'mobility': mobility})
         return members
 
-    def _fight_one(self, cfg, row):
+    def _select_team(self, number):
+        if type(number) is not int or not 1 <= number <= len(_TEAM_X):
+            raise SallyStop('演练部队编号无效，已停止')
         image = self.device.screenshot(force=True)
         if self.classify(image) != 'practice_opponent':
             raise SallyStop('未确认演练对手，已停止')
         self._click_hit('practice/team-select', '部队选择', image=image)
         self._wait(frozenset({'practice_team'}), NAV_TIMEOUT,
                    frozenset({'practice_opponent', 'loading', 'unknown'}), '等待部队选择')
-        number = cfg['team_no']
         self.device.click(Point(_TEAM_X[number - 1], 181))
-        time.sleep(self.poll)
-        image = self.device.screenshot(force=True)
-        if self.classify(image) != 'practice_team' or not self._team_selected(image, number):
-            raise SallyStop(f'未确认部队{number}已选中，已停止')
+        for _ in range(2):
+            time.sleep(self.poll)
+            image = self.device.screenshot(force=True)
+            if self.classify(image) != 'practice_team' or not self._team_selected(image, number):
+                raise SallyStop(f'未确认部队{number}已选中，已停止')
+        return image
+
+    def _fight_one(self, cfg, row):
+        number = cfg['team_no']
+        image = self._select_team(number)
         yield f'[演练] 部队{number}开始演练'
         self._click_hit('practice/start', '演练开始', image=image)
         return self._wait_for_result(row)
 
     @staticmethod
     def _team_selected(image, number):
-        r, g, b = image.getpixel((_TEAM_X[number - 1] - 36, 181))
-        return max(r, g, b) - min(r, g, b) < 18 and 95 < r < 235
+        selected = [i for i, x in enumerate(_TEAM_X, 1)
+                    if jp_vision.team_tab_selected(image, x, 181)]
+        return selected == [number]
 
     def _wait_for_result(self, row):
         deadline = time.monotonic() + 180

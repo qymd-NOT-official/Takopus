@@ -143,6 +143,44 @@ def test_combat_stops_on_confirmation_without_clicking():
         host._wait_for_result(0)
 
 
+def _team_frame(*selected):
+    image = Image.new('RGB', (1508, 1003), (177, 31, 31))
+    for i, x in enumerate(jp_practice._TEAM_X, 1):
+        if i in selected:
+            image.paste((191, 191, 191), (x - 50, 165, x + 50, 201))
+        # 队名笔画经过旧检测点，也覆盖部分新采样区。
+        image.paste((250, 250, 250), (x - 39, 177, x + 28, 184))
+    return image
+
+
+@pytest.mark.parametrize('number', range(1, 6))
+def test_team_tab_ignores_white_text_and_rejects_other_teams(number):
+    image = _team_frame(number)
+    for target in range(1, 6):
+        assert jp_practice.JpPractice._team_selected(image, target) == (target == number)
+
+
+@pytest.mark.parametrize('second', [(), (1,), (1, 2), (2,)])
+def test_practice_requires_two_unambiguous_frames_before_start(monkeypatch, second):
+    host = jp_practice.JpPractice(Mock())
+    host.device.screenshot.side_effect = [object(), _team_frame(2), _team_frame(*second)]
+    host.classify = Mock(side_effect=['practice_opponent', 'practice_team', 'practice_team'])
+    host._click_hit = Mock()
+    host._wait = Mock()
+    host._wait_for_result = Mock(return_value='win')
+    monkeypatch.setattr(jp_practice.time, 'sleep', lambda _: None)
+    fight = host._fight_one({'team_no': 2}, 0)
+    if second == (2,):
+        list(fight)
+        host._wait_for_result.assert_called_once_with(0)
+    else:
+        with pytest.raises(SallyStop, match='未确认部队2'):
+            list(fight)
+        host._wait_for_result.assert_not_called()
+    clicks = [call.args[0] for call in host._click_hit.call_args_list]
+    assert clicks == ['practice/team-select'] + (['practice/start'] if second == (2,) else [])
+
+
 def test_auto_formation_waits_for_result_and_reads_the_returned_row(monkeypatch):
     class Device:
         def __init__(self):

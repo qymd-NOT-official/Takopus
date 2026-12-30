@@ -104,6 +104,15 @@ def mostly_dark(image, ceiling: int = 16,
     return all(high <= ceiling for low, high in crop.getextrema())
 
 
+def team_tab_selected(image, x: int, y: int) -> bool:
+    """日服出阵和演练的灰色选中底。按区域占比判断，避开白字和斜边的干扰。"""
+    import numpy as np
+    pixels = np.asarray(image.crop((x - 30, y - 15, x + 30, y + 7)).convert('RGB'))
+    red = pixels[:, :, 0]
+    gray = (red > 135) & (red < 226) & (np.ptp(pixels, axis=2) < 12)
+    return bool(gray.mean() > .45)
+
+
 def _to_gray(image):
     import cv2
     import numpy as np

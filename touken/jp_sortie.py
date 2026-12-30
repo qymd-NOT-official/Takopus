@@ -51,7 +51,6 @@ import time
 
 from . import jp_browser, jp_expedition, jp_formation, jp_game_device, jp_party, jp_repair
 from . import jp_battle_line, jp_march, jp_sally, jp_vision
-import numpy as np
 
 from . import sword_db, team_state
 from .flows.battle import BattleMixin
@@ -350,9 +349,7 @@ class JpSortie(jp_sally.Sally):
         selected = []
         for number, (dx, dy) in jp_sally.TEAM_TAB_OFFSETS.items():
             x, y = int(hit.nx * image.width + dx), int(hit.ny * image.height + dy)
-            pixels = np.asarray(image.crop((x - 30, y - 15, x + 30, y + 7)).convert('RGB'))
-            red = pixels[:, :, 0]
-            if ((red > 135) & (red < 226) & (np.ptp(pixels, axis=2) < 12)).mean() > .45:
+            if jp_vision.team_tab_selected(image, x, y):
                 selected.append(number)
         if selected != [team_no]:
             self._save_debug(image)
