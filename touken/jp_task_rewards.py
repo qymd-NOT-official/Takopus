@@ -23,8 +23,8 @@ _CATALOG_ROUTE = {
        for screen in ('home', 'formation', 'shiki_menu', 'era', 'map', 'team')},
 }
 _CLAIM_BOX = (1236, 685, 1402, 823)
-_RECEIPT_CLOSE_BOX = (1148, 99, 1215, 164)
-_LIST_CLOSE_BOX = (1378, 77, 1443, 137)
+_RECEIPT_CLOSE_BOX = (1132, 90, 1232, 185)
+_LIST_CLOSE_BOX = (1370, 70, 1462, 148)
 
 
 def _read_text(image, box):
@@ -83,7 +83,11 @@ class JpTaskRewards(JpNavigator, TaskRewardsLoopMixin):
     @staticmethod
     def _tab_label(image, tab):
         _, y = tab
-        return _read_text(image, (86, y - 34, 123, y + 34))
+        # 日服游戏窗口下标签偏左，原范围会把「課」裁成「果」。
+        label = _read_text(image, (86, y - 34, 123, y + 34))
+        if label in {name for name, _ in _TABS.values()} | {'主要'}:
+            return label
+        return _read_text(image, (69, y - 31, 112, y + 46))
 
     @staticmethod
     def _tab_selected(image, tab):

@@ -217,6 +217,23 @@ class JpNavigator:
             time.sleep(self.poll)
         raise SallyStop(f'{what}超时，已停止；请人工查看游戏')
 
+    def _map_catalog(self, image):
+        """选图页目录底色有变化。只在连续两帧都认出选图页和右上角完整文字时补点。"""
+        from . import jp_ocr
+        for index in range(2):
+            if index:
+                time.sleep(self.poll)
+                image = self.device.screenshot(force=True)
+            if image.size != (1508, 1003) or self.classify(image) != 'map':
+                return None
+            words = jp_ocr.read_tokens(image.crop((1340, 85, 1450, 166)))
+            if len(words) != 1:
+                return None
+            label, score, x, y = words[0]
+            if not (label == '目録' and score >= .85 and 38 < x < 73 and 24 < y < 54):
+                return None
+        return Point(round(1340 + x), round(85 + y))
+
     def _click_hit(self, template: str, what: str, image=None) -> None:
         """在已确认的画面上找模板并点其中心。
 
@@ -226,6 +243,9 @@ class JpNavigator:
             image = self.device.screenshot(force=True)
         hit = jp_vision.find(image, template)
         if not hit:
+            if template == 'home/catalog' and (point := self._map_catalog(image)):
+                self.device.click(point)
+                return
             raise SallyStop(f'{what}的按钮没认出来，已停止；请人工查看游戏')
         w, h = jp_vision.normalize_frame(image).size
         self.device.click(Point(int(hit.nx * w), int(hit.ny * h)))

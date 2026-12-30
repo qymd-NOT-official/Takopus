@@ -78,6 +78,18 @@ def _selection_count(image):
     return int(match[1]) if match else None
 
 
+def _pending_count(image):
+    # 目录角标跟随窗口布局移动。必须读到完整数字才允许用作领取上限。
+    for x, y in ((1111, 455), (1119, 463)):
+        if not _green(image.getpixel((x, y))):
+            continue
+        label = _read(image, (x-19, y-3, x+24, y+38), enlarge=True)
+        if not label.isascii() or not label.isdecimal() or int(label) < 1:
+            raise SallyStop('未能确认目录里的待领数量')
+        return int(label)
+    return 0
+
+
 def _match_box(image, template, box, threshold=.92):
     x1, y1, x2, y2 = box
     return jp_vision.find(image, template, roi=(x1 / image.width, y1 / image.height,
@@ -106,15 +118,37 @@ def _rows(image, total, thumb):
 
 class JpInbox(JpNavigator):
     SCREENS = SCREENS[:5] + _INBOX_SCREENS + SCREENS[5:]
+    _list_scale = 1.0
 
-    def _close_overlay(self, image, box):
+    def _list_frame(self, image):
+        # 12/31 游戏窗口和普通浏览器同为 1508 宽，列表却以顶部中心为锚放大约 2.2%。
+        # 用右上角关闭钮辨别布局，统一到原来的行距，避免把 0/100 裁成 0/10。
+        close = _match_box(image, 'mission/close', (1370, 70, 1462, 148))
+        self._list_scale = 1.022 if close and abs(close.nx * image.width - 1425) <= 3 else 1.0
+        return self._aligned(image)
+
+    def _aligned(self, image):
+        if self._list_scale == 1.0:
+            return image
+        from PIL import Image
+        w, h = image.size
+        small = image.resize((round(w / self._list_scale), round(h / self._list_scale)))
+        aligned = Image.new(image.mode, image.size)
+        aligned.paste(small, ((w - small.width) // 2, 0))
+        return aligned
+
+    def _list_point(self, x, y):
+        return Point(round(754 + (x - 754) * self._list_scale), round(y * self._list_scale))
+
+    def _close_overlay(self, image, box, *, aligned=False):
         hit = _match_box(image, 'mission/close', box)
         if not hit:
             raise SallyStop('没认出收件箱关闭按钮，已停止')
-        self.device.click(Point(round(hit.nx * image.width), round(hit.ny * image.height)))
+        point = self._list_point if aligned else Point
+        self.device.click(point(round(hit.nx * image.width), round(hit.ny * image.height)))
 
     def _close_list(self, image):
-        self._close_overlay(image, (1378, 77, 1443, 137))
+        self._close_overlay(image, (1378, 77, 1443, 137), aligned=True)
         self._wait(frozenset({'directory', 'home'}), NAV_TIMEOUT,
                    frozenset({'inbox_list', 'loading', 'unknown'}), '关闭受取箱')
 
@@ -131,6 +165,7 @@ class JpInbox(JpNavigator):
             image = self.device.screenshot(force=True)
             screen = self.classify(image)
         if screen == 'inbox_list':
+            image = self._list_frame(image)
             _require_no_selection(image)
             self._close_list(image)
         elif screen == 'unknown' and jp_vision.find(image, 'home/catalog'):
@@ -140,12 +175,7 @@ class JpInbox(JpNavigator):
         image = self.device.screenshot(force=True)
         if self.classify(image) != 'directory' or not jp_vision.find(image, 'directory/inbox'):
             raise SallyStop('未确认目录的受取箱入口')
-        count = 0
-        if _green(image.getpixel((1111, 455))):
-            label = _read(image, (1092, 452, 1135, 493), enlarge=True)
-            if not label.isascii() or not label.isdecimal() or int(label) < 1:
-                raise SallyStop('未能确认目录里的待领数量')
-            count = int(label)
+        count = _pending_count(image)
         self._click_hit('directory/inbox', '受取箱', image=image)
         self._wait(frozenset({'inbox_list'}), NAV_TIMEOUT,
                    frozenset({'directory', 'loading', 'unknown'}), '打开受取箱')
@@ -177,6 +207,7 @@ class JpInbox(JpNavigator):
             image = self.device.screenshot(force=True)
             if self.classify(image) != 'inbox_list':
                 raise SallyStop('收件箱列表已离开，检查停止')
+            image = self._list_frame(image)
             _require_no_selection(image)
             thumb = _thumb(image)
             visible = dict(_rows(image, count, thumb))
@@ -233,7 +264,8 @@ class JpInboxSupplies(JpInbox):
     @staticmethod
     def _empty_supplies(image):
         # 实机无匹配项时是一整块灰色空列表，右侧「受取」按钮也呈禁用态。
-        background = image.crop((165, 243, 1065, 812)).getcolors(maxcolors=1)
+        # 对齐后面板边缘有插值色，内缩 5px，仍覆盖每一行的图标和正文。
+        background = image.crop((170, 248, 1060, 806)).getcolors(maxcolors=1)
         return (background is not None and background[0][1] == (221, 220, 214)
                 and _read(image, (1264, 577, 1381, 628)) == '受取'
                 and not _green(image.getpixel((1260, 583))))
@@ -292,6 +324,7 @@ class JpInboxSupplies(JpInbox):
             image = self.device.screenshot(force=True)
             if self.classify(image) != 'inbox_list':
                 raise SallyStop('受取箱列表已离开，停止领取')
+            image = self._list_frame(image)
             if _selection_count(image) == count:
                 return image
             time.sleep(self.poll)
@@ -303,15 +336,15 @@ class JpInboxSupplies(JpInbox):
             if (_clean_label(_read(image, (322, y-102, 1050, y-65))) != label
                     or _read(image, (1097, y-56, 1159, y+9)) != '選択'):
                 raise SallyStop('选择中的邮件顺序发生变化，停止领取')
-            self.device.click(Point(1128, y-22))
+            self.device.click(self._list_point(1128, y-22))
         image = self._checked_list(len(items))
         if (_read(image, (1264, 577, 1381, 628)) != '受取'
                 or not _green(image.getpixel((1260, 583)))):
             raise SallyStop('未确认选中邮件的受取按钮，停止领取')
-        self.device.click(Point(1318, 603))
+        self.device.click(self._list_point(1318, 603))
         self._wait(frozenset({'inbox_receipt'}), NAV_TIMEOUT,
                    frozenset({'inbox_list', 'loading', 'unknown'}), '等待杂物受取确认')
-        receipt = self.device.screenshot(force=True)
+        receipt = self._aligned(self.device.screenshot(force=True))
         received = []
         for row in range(len(items)):
             offset = round(row * _ROW_HEIGHT)
@@ -321,7 +354,7 @@ class JpInboxSupplies(JpInbox):
         if Counter(received) != Counter(label for label, _ in items):
             self._save_debug(receipt)
             raise SallyStop('回执未确认所选杂物都已入手，停止领取')
-        self._close_overlay(receipt, (1265, 94, 1335, 160))
+        self._close_overlay(receipt, (1265, 94, 1335, 160), aligned=True)
         self._wait(frozenset({'inbox_list'}), NAV_TIMEOUT,
                    frozenset({'inbox_receipt', 'loading', 'unknown'}), '关闭受取确认')
         return received

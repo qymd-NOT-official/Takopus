@@ -6,6 +6,37 @@ from touken import jp_inbox
 from touken.jp_sally import SallyStop
 
 
+@pytest.mark.parametrize('x,expected', [(1411, (1318, 603)), (1425, (1330, 616))])
+def test_list_close_anchor_aligns_receive_point_and_rows(monkeypatch, x, expected):
+    monkeypatch.setattr(jp_inbox.jp_vision, 'base_size', lambda: (1508, 1003))
+    image = Image.new('RGB', (1508, 1003))
+    close = jp_inbox.jp_vision.load_template('mission/close')
+    image.paste(close, (x - close.width // 2, 110 - close.height // 2))
+    host = jp_inbox.JpInboxSupplies(None)
+    rect = (315, 335, 438, 367) if x == 1425 else (324, 329, 445, 359)
+    ImageDraw.Draw(image).rectangle(rect, fill=(225, 107, 107))
+    frame = host._list_frame(image)
+    assert frame.getpixel((331, 344)) == (225, 107, 107)
+    assert host._list_point(1318, 603) == jp_inbox.Point(*expected)
+
+
+def test_clipped_selection_count_is_not_zero(monkeypatch):
+    monkeypatch.setattr(jp_inbox, '_read', lambda *_: '0/10')
+    assert jp_inbox._selection_count(None) is None
+
+
+@pytest.mark.parametrize('badge', [(1111, 455), (1119, 463)])
+def test_pending_count_tracks_directory_badge(monkeypatch, badge):
+    image = Image.new('RGB', (1508, 1003))
+    assert jp_inbox._pending_count(image) == 0
+    image.putpixel(badge, (40, 155, 20))
+    monkeypatch.setattr(jp_inbox, '_read', lambda _, box, enlarge: '51' if box[0] == badge[0]-19 else '')
+    assert jp_inbox._pending_count(image) == 51
+    monkeypatch.setattr(jp_inbox, '_read', lambda *args, **kwargs: '5I')
+    with pytest.raises(SallyStop):
+        jp_inbox._pending_count(image)
+
+
 def test_jp_inbox_reads_the_displayed_deadline_in_japan_time():
     assert jp_inbox._deadline('2027年1月11日(月)02:00まで') == int(
         datetime(2027, 1, 10, 17, tzinfo=timezone.utc).timestamp())
@@ -36,6 +67,7 @@ def test_supplies_detects_sword_all_setting_even_when_every_sword_type_is_dark()
 
 def test_empty_supplies_requires_blank_list_and_disabled_receive(monkeypatch):
     image = Image.new('RGB', (1508, 1003), (221, 220, 214))
+    image.putpixel((165, 243), (226, 224, 217))
     monkeypatch.setattr(jp_inbox, '_read', lambda *args: '受取')
     assert jp_inbox.JpInboxSupplies._empty_supplies(image)
     image.putpixel((1260, 583), (130, 174, 20))

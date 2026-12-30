@@ -17,6 +17,35 @@ class Device:
         self.clicks.append(point)
 
 
+@pytest.mark.parametrize("label,expected", [('日課', True), ('日果', False), ('主要', False)])
+def test_daily_tab_requires_full_text_in_shifted_layout(monkeypatch, label, expected):
+    host = rewards.JpTaskRewards(Device(object()))
+    host.classify = lambda _: 'mission_list'
+    monkeypatch.setattr(rewards, '_read_text', lambda _, box: label if box[0] == 69 else '日果')
+    if expected:
+        assert host._task_reward_tab_present('日常', rewards._TABS['日常'])
+    else:
+        with pytest.raises(SallyStop):
+            host._task_reward_tab_present('日常', rewards._TABS['日常'])
+    assert not host.device.clicks
+
+
+@pytest.mark.parametrize("second,ok", [('目録', True), ('目', False), ('', False)])
+def test_map_catalog_requires_two_frames(monkeypatch, second, ok):
+    image = Image.new('RGB', (1508, 1003))
+    host = rewards.JpNavigator(Device(image), poll=0)
+    host.classify = lambda _: 'map'
+    words = iter(['目録', second])
+    monkeypatch.setattr(rewards.jp_ocr, 'read_tokens', lambda _: [(next(words), .86, 55, 38)])
+    if ok:
+        host._click_hit('home/catalog', '目録')
+        assert host.device.clicks == [rewards.Point(1395, 123)]
+    else:
+        with pytest.raises(SallyStop):
+            host._click_hit('home/catalog', '目録')
+        assert not host.device.clicks
+
+
 @pytest.mark.parametrize(('color', 'expected'), [
     ((211, 116, 8), 'active'),
     ((190, 190, 190), 'inactive'),
