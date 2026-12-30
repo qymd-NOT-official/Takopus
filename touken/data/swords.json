@@ -1094,12 +1094,52 @@
       "slots": 2,
       "range": "単"
     },
-    "touken_260_doujigiri_yasutsuna": {
-      "name": "童子切安綱",
-      "name_zh": "童子切安纲",
-      "name_en": "Doujigiri Yasutsuna",
+    "touken_260_kitsunegasaki_tametsugu": {
+      "name": "狐ヶ崎為次",
+      "name_zh": "狐ヶ崎為次",
+      "name_en": "Kitsunegasaki Tametsugu",
       "type": "太刀",
-      "school": "",
+      "school": "青江",
+      "rarity": 4,
+      "slots": 3,
+      "range": "単"
+    },
+    "touken_262_momotaro_sukesada": {
+      "name": "桃太郎祐定",
+      "name_zh": "桃太郎祐定",
+      "name_en": "Momotaro Sukesada",
+      "type": "大太刀",
+      "school": "长船",
+      "rarity": 3,
+      "slots": 2,
+      "range": "複"
+    },
+    "touken_264_asakura_toshiro": {
+      "name": "朝倉藤四郎",
+      "name_zh": "朝仓藤四郎",
+      "name_en": "Asakura Toshiro",
+      "type": "短刀",
+      "school": "粟田口",
+      "rarity": 1,
+      "slots": 1,
+      "range": "単"
+    },
+    "touken_266_pachipachio_kuniyoshi": {
+      "name": "八八王国吉",
+      "name_zh": "八八王国吉",
+      "name_en": "Pachipachio Kuniyoshi",
+      "type": "太刀",
+      "school": "粟田口",
+      "rarity": 3,
+      "slots": 2,
+      "range": "単"
+    },
+    "touken_268_itsukushima_no_tomonari": {
+      "name": "厳島の友成",
+      "name_zh": "厳島の友成",
+      "name_en": "Itsukushima no Tomonari",
+      "type": "太刀",
+      "school": "古备前",
       "rarity": 4,
       "slots": 3,
       "range": "単"
