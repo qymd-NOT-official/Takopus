@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 import time
 
-from . import jp_browser, jp_game_device, jp_ocr, jp_vision, sword_db
+from . import jp_browser, jp_game_device, jp_ocr, jp_party, jp_vision, sword_db
+from .game_state import practice_members
 from .device_adapter import Point
 from .flow_control import FlowAborted
 from .flows.practice_loop import PracticeLoopMixin
@@ -43,7 +44,61 @@ def _region(image, box):
             (x2 - x1) / image.width, (y2 - y1) / image.height)
 
 
+class PracticeWatch(jp_party.PartyWatch):
+    """仅保留本轮列表和本次点开情报后的阵容，不保存对手资料。"""
+
+    def __init__(self):
+        super().__init__()
+        self._paths = ('/practice',)
+        self._rows = None
+        self._offers = None
+
+    def _accept_update(self, payload):
+        with self._lock:
+            if 'summary' in payload:
+                self._rows = None
+                rows = payload['summary']
+                if (str(payload.get('status')) == '0' and isinstance(rows, dict)
+                        and set(rows) == set('12345')
+                        and all(isinstance(row, dict) and str(row.get('sword_id')).isdecimal()
+                                and str(row.get('rank')).isdecimal() for row in rows.values())):
+                    self._rows = tuple((str(rows[k]['sword_id']), str(rows[k]['rank']))
+                                       for k in '12345')
+            elif self._offers is not None and len(self._offers) < 2:
+                self._offers.append({key: payload.get(key) for key in
+                                     ('status', 'enemy_party', 'enemy_sword')})
+
+    def rows(self):
+        with self._lock:
+            return self._rows
+
+    def begin_offer(self):
+        with self._lock:
+            self._offers = []
+
+    def members(self, row):
+        with self._lock:
+            offers, self._offers = self._offers, None
+            rows = self._rows
+        if not offers:
+            return None
+        if len(offers) != 1 or str(offers[0].get('status')) != '0':
+            raise SallyStop('本次演练对手情报无法核对，已停止')
+        body = offers[0]
+        members = practice_members(body)
+        if not members:
+            return None
+        captain = body['enemy_party']['1']['slot']['1']['serial_id']
+        if captain in (None, 0, '0', ''):
+            return None
+        sword = body['enemy_sword'].get(str(captain))
+        if not sword or (rows and str(sword.get('sword_id')) != rows[row][0]):
+            raise SallyStop('演练队长与列表不符，已停止，请重新查看对手')
+        return members
+
+
 class JpPractice(JpNavigator, PracticeLoopMixin):
+    watch: PracticeWatch | None = None
     SCREENS = SCREENS[:5] + _PRACTICE_SCREENS + SCREENS[5:]
 
     def _practice_view_config(self, team_no, formation_mode, formation):
@@ -61,7 +116,7 @@ class JpPractice(JpNavigator, PracticeLoopMixin):
         return image
 
     def _practice_fetch_rows(self):
-        return None
+        return self.watch.rows() if self.watch else None
 
     @staticmethod
     def _result(image, row):
@@ -93,7 +148,10 @@ class JpPractice(JpNavigator, PracticeLoopMixin):
 
     def _scan_list_order(self):
         image = self._list_frame()
-        return [row for row in range(len(_LIST_Y)) if self._offer(image, row)]
+        rows = getattr(self, '_practice_rows', None)
+        # 日服只用 0 判断尚未挑战，胜败仍以列表印章为准。
+        return [row for row in range(len(_LIST_Y))
+                if (not rows or rows[row][1] == '0') and self._offer(image, row)]
 
     def _inspect_opponent(self, row):
         image = self._list_frame()
@@ -102,9 +160,14 @@ class JpPractice(JpNavigator, PracticeLoopMixin):
             return None
         y = _LIST_Y[row]
         title = _text(image, (687, y - 49, 950, y - 19)) or f'对手{row + 1}'
+        if self.watch:
+            self.watch.begin_offer()
         self.device.click(point)
         self._wait(frozenset({'practice_opponent'}), NAV_TIMEOUT,
                            frozenset({'practice_list', 'loading', 'unknown'}), '读取演练对手')
+        members = self.watch.members(row) if self.watch else None
+        if members:
+            return {'title': title, 'members': members, 'source': 'data'}
         image = self.device.screenshot(force=True)
         return {'title': title, 'members': self._read_members(image), 'source': 'screen'}
 
@@ -216,7 +279,16 @@ def run_script(config_path=None, params=None):
         raise FlowAborted('部队和目标胜场应在 1 到 5 之间')
     try:
         with jp_game_device.JpGameDevice(jp_browser.JpBrowser()) as device:
-            yield from JpPractice(device).practice_stream(
-                dry_run=params.get('dry_run', True), team_no=team_no, max_wins=max_wins)
+            nav = JpPractice(device)
+            watch = PracticeWatch()
+            try:
+                try:
+                    nav.watch = watch.start()
+                except (jp_party.PartyWatchError, OSError):
+                    yield '[演练] 暂时无法同步对手，改从游戏画面读取'
+                return (yield from nav.practice_stream(
+                    dry_run=params.get('dry_run', True), team_no=team_no, max_wins=max_wins))
+            finally:
+                watch.stop()
     except (SallyStop, jp_vision.TemplateNotFound, TimeoutError, jp_browser.BrowserError) as exc:
         raise FlowAborted(str(exc)) from exc

@@ -106,6 +106,16 @@ def test_dry_run_reports_without_fighting():
     assert host.fight_calls == []
 
 
+def test_recheck_cannot_downgrade_synced_lineup_to_partial_screen():
+    host = PracticeHost(opponents={0: [
+        _opponent([_member(), _member()], source="data"),
+        _opponent([_member()], source="screen"),
+    ]})
+    messages = run(host, dry_run=False)
+    assert any("开战前未同步" in m for m in messages)
+    assert not host.fight_calls
+
+
 def test_existing_wins_meet_target_and_skip():
     host = PracticeHost(existing={0: "win", 1: "win", 2: "win"},
                         opponents={3: _opponent([_member()])})

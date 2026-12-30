@@ -150,7 +150,7 @@ class PracticeLoopMixin:
 
         wins = existing_wins
         new_wins = 0
-        for _, row_idx, _ in candidates:
+        for _, row_idx, scanned in candidates:
             if wins >= max_wins:
                 break
             # 扫描阶段已经退回列表；开战前重新进入该对手情报页。
@@ -158,6 +158,10 @@ class PracticeLoopMixin:
             if current is None:
                 failed = True
                 yield f"[演练] 对手{row_idx + 1}: 再次进入失败，跳过"
+                continue
+            if scanned.get("source") == "data" and current.get("source") == "screen":
+                yield f"[演练] 对手{row_idx + 1}: 开战前未同步到完整阵容，跳过"
+                self._back_to_list()
                 continue
             verdict, reasons, decision = assess(current["members"], recheck=True)
             if verdict != "打":

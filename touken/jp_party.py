@@ -273,9 +273,8 @@ class PartyWatch:
             body = (base64.b64decode(raw) if result.get('base64Encoded')
                     else raw.encode('utf-8'))
             payload = json.loads(body)
-            if isinstance(payload, dict) and isinstance(payload.get('party'), dict):
-                with self._lock:
-                    self._latest = (time.time(), payload)
+            if isinstance(payload, dict):
+                self._accept_update(payload)
         except Exception:
             pass  # 取不到/解析不了都不要紧，下次拦截再说
         finally:
@@ -285,3 +284,8 @@ class PartyWatch:
                                 session_id=self._session_id, timeout=10.0)
             except Exception:
                 pass  # 请求已随会话消失，Chrome 自会放行
+
+    def _accept_update(self, payload):
+        if isinstance(payload.get('party'), dict):
+            with self._lock:
+                self._latest = (time.time(), payload)

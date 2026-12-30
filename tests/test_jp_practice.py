@@ -1,8 +1,99 @@
+from unittest.mock import Mock
+
 from PIL import Image
 import pytest
 
 from touken import jp_practice
 from touken.jp_sally import SallyStop
+
+
+def _list_update():
+    return {'status': 0, 'summary': {i: {'sword_id': 164, 'rank': 6 if i == '2' else 0}
+                                   for i in '12345'}}
+
+
+def _offer_update(captain=164):
+    slots = {i: {'serial_id': 8 if i == '1' else None} for i in '123456'}
+    return {'status': 0, 'enemy_party': {'1': {'slot': slots}},
+            'enemy_sword': {'8': {'sword_id': captain, 'level': 71, 'mobile': 52}}}
+
+
+def test_list_requires_available_row_and_active_button():
+    host = jp_practice.JpPractice(Mock())
+    host.watch = jp_practice.PracticeWatch()
+    host.watch._accept_update(_list_update())
+    host._practice_rows = host._practice_fetch_rows()
+    host._list_frame = Mock()
+    host._offer = lambda image, row: row != 3
+    assert host._scan_list_order() == [0, 2, 4]
+
+
+@pytest.mark.parametrize(('captain', 'expected'), [(164, '打'), (165, '躲')])
+def test_sync_uses_shared_form_and_decision(monkeypatch, captain, expected):
+    host = jp_practice.JpPractice(Mock())
+    host.watch = jp_practice.PracticeWatch()
+    host._list_frame = host._offer = host._wait = Mock()
+    host._read_members = Mock(side_effect=AssertionError('不应切换能力页'))
+    monkeypatch.setattr(jp_practice, '_text', lambda *_: '')
+    host.device.click.side_effect = lambda _: host.watch._accept_update(_offer_update(captain))
+    result = host._inspect_opponent(0)
+    assert result['source'] == 'data'
+    assert len(result['members']) == 1
+    assert host._judge(result['members'])[0] == expected
+    assert host.watch.members(0) is None
+
+
+def test_stale_or_incomplete_offer_uses_screen(monkeypatch):
+    host = jp_practice.JpPractice(Mock())
+    host.watch = jp_practice.PracticeWatch()
+    host.watch._accept_update(_offer_update())
+    host._list_frame = host._offer = host._wait = Mock()
+    host._read_members = Mock(return_value=[])
+    monkeypatch.setattr(jp_practice, '_text', lambda *_: '')
+    assert host._inspect_opponent(0)['source'] == 'screen'
+    broken = _offer_update()
+    broken['enemy_sword'] = {}
+    host.device.click.side_effect = lambda _: host.watch._accept_update(broken)
+    assert host._inspect_opponent(0)['source'] == 'screen'
+
+
+def test_conflicting_or_duplicate_updates_stop():
+    watch = jp_practice.PracticeWatch()
+    watch._accept_update(_list_update())
+    watch.begin_offer()
+    watch._accept_update(_offer_update(165))
+    with pytest.raises(SallyStop, match='队长'):
+        watch.members(0)
+    watch.begin_offer()
+    watch._accept_update(_offer_update())
+    watch._accept_update(_offer_update())
+    with pytest.raises(SallyStop, match='无法核对'):
+        watch.members(0)
+
+
+@pytest.mark.parametrize('connected', [True, False])
+def test_practice_session_releases_sync_even_when_closed(monkeypatch, connected):
+    from unittest.mock import MagicMock
+    watch = Mock()
+    watch.start.return_value = watch
+    if not connected:
+        watch.start.side_effect = jp_practice.jp_party.PartyWatchError()
+    monkeypatch.setattr(jp_practice, 'PracticeWatch', lambda: watch)
+    monkeypatch.setattr(jp_practice.jp_browser, 'JpBrowser', Mock())
+    monkeypatch.setattr(jp_practice.jp_game_device, 'JpGameDevice', MagicMock())
+
+    def preview(nav, **kwargs):
+        assert nav.watch is (watch if connected else None)
+        assert kwargs['dry_run']
+        yield 'preview'
+
+    monkeypatch.setattr(jp_practice.JpPractice, 'practice_stream', preview)
+    stream = jp_practice.run_script()
+    if not connected:
+        assert '画面' in next(stream)
+    assert next(stream) == 'preview'
+    stream.close()
+    watch.stop.assert_called_once()
 
 
 def test_offer_checks_color_so_gray_button_cannot_be_clicked(monkeypatch):
