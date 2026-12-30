@@ -114,6 +114,21 @@ class PracticeLoopMixin:
                     reasons.append(decision.formation or "沿用日课阵形")
             return verdict, reasons, decision
 
+        def evaluate_opponent(opponent, *, recheck=False):
+            verdict, reasons, decision = assess(opponent["members"], recheck=recheck)
+            team = decision.team if decision else (fixed_team or vcfg.get("team_no"))
+            outlook = None
+            if verdict == "打" and team and opponent.get("lineup"):
+                selected = None
+                if auto and practice_matchup and decision and decision.formation:
+                    selected = decision.formation
+                elif vcfg.get("formation_mode") != "auto":
+                    selected = vcfg.get("formation")
+                outlook = compare(opponent["lineup"], team, opponent["server"], selected)
+                if outlook and outlook.label == "各阵吃亏":
+                    verdict, reasons = "躲", [f"部队{team}在所有阵形组合下首击都吃亏"]
+            return verdict, reasons, decision, team, outlook
+
         for row_idx in order:
             opponent = self._inspect_opponent(row_idx)
             if opponent is None:
@@ -122,7 +137,7 @@ class PracticeLoopMixin:
                 continue
 
             members = opponent["members"]
-            verdict, reasons, decision = assess(members)
+            verdict, reasons, _, team, outlook = evaluate_opponent(opponent)
             roster = "、".join(
                 f"{m['name']}({m['type']} Lv.{m.get('level') or '?'}"
                 f"{' 机动' + str(m['mobility']) if m.get('mobility') else ''})"
@@ -134,31 +149,33 @@ class PracticeLoopMixin:
             else:
                 yield f"[演练]   阵容({len(members)}/6): {roster}"
 
+            if outlook:
+                if not explained_opening:
+                    yield ("[演练] 首击参考：我方在前，只有我方计飘花。先手指快过对面全队，"
+                           "破装按打空至少一格算。不含远战和特殊技能，不代表胜率。")
+                    explained_opening = True
+                yield f"[演练]   {outlook.describe(team)}"
             if verdict == "打":
-                team = decision.team if decision else (fixed_team or vcfg.get("team_no"))
-                formation = None
-                if auto and practice_matchup and decision and decision.formation:
-                    formation = decision.formation
-                elif vcfg.get("formation_mode") != "auto":
-                    formation = vcfg.get("formation")
-                if team and opponent.get("lineup"):
-                    outlook = compare(opponent["lineup"], team, opponent["server"], formation)
-                    if outlook:
-                        if not explained_opening:
-                            yield ("[演练] 首击参考：我方在前，只有我方计飘花。先手指快过对面全队，"
-                                   "破装按打空至少一格算。不含远战和特殊技能，不代表胜率。")
-                            explained_opening = True
-                        yield f"[演练]   {outlook.describe(team)}"
                 score = self._strength_key(members)
-                candidates.append((score, row_idx, opponent))
+                # 只抢得到先手、破装人数始终落后的队伍，不能靠少一人排在前面。
+                priority = self._priority(score)
+                disadvantaged = outlook is not None and outlook.always_behind_on_breaks
+                if disadvantaged:
+                    yield "[演练]   各阵破装人数都落后，降低挑战顺序"
+                elif not outlook:
+                    yield "[演练]   资料不足，无法试算首击，沿用阵容评分"
+                preferred = outlook is not None and outlook.label == "各阵占优"
+                tier = 2 if not outlook else 1 if disadvantaged else 0
+                key = (min(priority[0], 5), tier, *priority[:2], not preferred, *priority[2:])
+                candidates.append((key, score, row_idx, opponent, outlook is not None))
                 yield f"[演练]   软弱评分：{self._score_text(score)}"
             self._back_to_list()
 
-        candidates.sort(key=lambda item: self._priority(item[0]))
+        candidates.sort(key=lambda item: item[0])
         yield "[演练] 推荐挑战顺序：" + (", ".join(
             f"对手{row + 1}({self._score_text(score)})"
-            for score, row, _ in candidates
-        ) or "没有可安全识别的对手")
+            for _, score, row, _, _ in candidates
+        ) or "没有适合挑战的对手")
 
         if dry_run:
             yield f"[演练] 收工：候选 {len(candidates)} 队（演习模式，未真打）"
@@ -166,7 +183,7 @@ class PracticeLoopMixin:
 
         wins = existing_wins
         new_wins = 0
-        for _, row_idx, scanned in candidates:
+        for _, _, row_idx, scanned, predicted in candidates:
             if wins >= max_wins:
                 break
             # 扫描阶段已经退回列表；开战前重新进入该对手情报页。
@@ -179,7 +196,9 @@ class PracticeLoopMixin:
                 yield f"[演练] 对手{row_idx + 1}: 开战前未同步到完整阵容，跳过"
                 self._back_to_list()
                 continue
-            verdict, reasons, decision = assess(current["members"], recheck=True)
+            verdict, reasons, decision, _, outlook = evaluate_opponent(current, recheck=True)
+            if verdict == "打" and predicted and not outlook:
+                verdict, reasons = "躲", ["开战前无法复核首击试算"]
             if verdict != "打":
                 yield f"[演练] 对手{row_idx + 1}: 当前阵容不适合挑战，跳过（{'；'.join(reasons)}）"
                 self._back_to_list()
@@ -250,9 +269,9 @@ class PracticeLoopMixin:
         if extreme_count:
             reasons.append(f"{len(members)}人，检测到{extreme_count}把极短，加入候选后统一比强度")
         elif len(members) < 6:
-            reasons.append(f"只配了{len(members)}人，好心人")
+            reasons.append(f"对方上阵{len(members)}人")
         else:
-            reasons.append("满编但无极短无丙子，可以打")
+            reasons.append("满编，无极短无丙子")
         return "打", reasons
 
     def _strength_key(self, members: list):

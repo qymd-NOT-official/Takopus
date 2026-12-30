@@ -24,7 +24,7 @@ def test_list_requires_available_row_and_active_button():
     host.watch._accept_update(_list_update())
     host._practice_rows = host._practice_fetch_rows()
     host._list_frame = Mock()
-    host._offer = lambda image, row: row != 3
+    host._offer_button = lambda image, row: (object(), True) if row != 3 else None
     assert host._scan_list_order() == [0, 2, 4]
 
 
@@ -94,6 +94,25 @@ def test_practice_session_releases_sync_even_when_closed(monkeypatch, connected)
     assert next(stream) == 'preview'
     stream.close()
     watch.stop.assert_called_once()
+
+
+def test_list_defers_hovered_row_and_requires_active_color(monkeypatch):
+    host = jp_practice.JpPractice(Mock())
+    frame = Image.new('RGB', (1508, 1003), (43, 43, 43))
+    frame.putpixel((1379, 498), (105, 105, 105))
+    host._practice_rows = [(str(i), "0") for i in range(5)]
+    host._list_frame = lambda: frame.copy()
+    def find(image, template, roi):
+        x, y, w, h = roi
+        cy = round((y + h / 2) * image.height)
+        assert x * image.width <= 1368 and (x + w) * image.width >= 1430
+        return Mock(nx=1399 / image.width, ny=cy / image.height)
+    monkeypatch.setattr(jp_practice.jp_vision, 'find', find)
+    assert host._scan_list_order() == [0, 1, 3, 4, 2]
+    assert host._inspect_opponent(2) is None
+    frame.putpixel((1379, 498), (43, 43, 43))
+    assert host._offer(frame, 2) == jp_practice.Point(1399, 528)
+    host.device.click.assert_not_called()
 
 
 def test_offer_checks_color_so_gray_button_cannot_be_clicked(monkeypatch):

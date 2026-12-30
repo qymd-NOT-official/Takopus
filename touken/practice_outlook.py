@@ -87,6 +87,10 @@ class Outlook:
     label: str
     cases: tuple
 
+    @property
+    def always_behind_on_breaks(self):
+        return bool(self.cases) and all(ours < theirs for _, ours, _, theirs in self.cases)
+
     def describe(self, team):
         def span(index):
             values = [case[index] for case in self.cases]

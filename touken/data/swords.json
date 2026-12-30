@@ -4,6 +4,17 @@
   "_game": "touken_ranbu",
   "_generated": "2026-07-26",
   "chars": {
+    "touken_900_doujigiri_yasutsuna_hakuraku": {
+      "book_number": 0,
+      "name": "童子切安綱 剥落",
+      "name_zh": "童子切安纲 剥落",
+      "name_en": "Doujigiri Yasutsuna Hakuraku",
+      "type": "太刀",
+      "school": "",
+      "rarity": 5,
+      "slots": 3,
+      "range": "単"
+    },
     "touken_011_imagiri_no_toshiro": {
       "name": "今剣",
       "name_zh": "今剑",

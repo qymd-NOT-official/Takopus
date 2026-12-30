@@ -120,6 +120,40 @@ def test_preview_compares_selected_team_without_changing_challenge_order():
     assert host.fight_calls == []
 
 
+def test_outlook_skips_unfavorable_and_orders_similar_opponents():
+    from touken.practice_outlook import Outlook
+    opponents = {i: dict(_opponent([_member(level=lv)]), lineup="panel", server="jp")
+                 for i, lv in enumerate((1, 2, 3, 4, 5))}
+    opponents[1]["members"] *= 6
+    opponents[2]["members"] *= 6
+    opponents[3]["members"] *= 6
+    opponents[4]["members"] *= 5
+    host = PracticeHost(opponents=opponents)
+    with patch("touken.flows.practice_loop.compare", side_effect=[
+        Outlook("各阵吃亏", ((0, 0, 1, 1),)), None,
+        Outlook("看阵形", ((0, 1, 1, 0),)), Outlook("各阵占优", ((1, 1, 0, 0),)),
+        Outlook("看阵形", ((1, 0, 0, 5), (0, 0, 4, 5))),
+    ]):
+        messages = run(host, dry_run=True, team_no=2)
+    assert any("对手1" in m and "躲" in m and "吃亏" in m for m in messages)
+    order = next(m for m in messages if "推荐挑战顺序" in m)
+    assert "对手1" not in order
+    assert order.index("对手4") < order.index("对手3") < order.index("对手5") < order.index("对手2")
+
+
+def test_recheck_recalculates_and_skips_if_now_behind_or_incomplete():
+    from touken.practice_outlook import Outlook
+    for current in (Outlook("各阵吃亏", ((0, 0, 1, 1),)), None):
+        host = PracticeHost(opponents={0: dict(_opponent([_member()]), lineup="panel", server="cn")})
+        with patch("touken.flows.practice_loop.compare", side_effect=[
+            Outlook("各阵占优", ((1, 1, 0, 0),)), current,
+        ]):
+            messages = run(host, dry_run=False, team_no=2)
+        assert host.inspects == [0, 0]
+        assert not host.fight_calls
+        assert any("当前阵容不适合挑战" in m for m in messages)
+
+
 def test_recheck_cannot_downgrade_synced_lineup_to_partial_screen():
     host = PracticeHost(opponents={0: [
         _opponent([_member(), _member()], source="data"),
@@ -208,9 +242,9 @@ def test_judge_unknown_identity_dodges():
     assert verdict == "躲" and any("身份未确认" in r for r in reasons)
 
 
-def test_judge_understaffed_is_kind():
+def test_judge_understaffed_reports_size():
     verdict, reasons = PracticeHost()._judge([_member() for _ in range(3)])
-    assert verdict == "打" and any("好心人" in r for r in reasons)
+    assert verdict == "打" and any("上阵3人" in r for r in reasons)
 
 
 def test_judge_full_team_counts_extreme_short_swords():
@@ -222,7 +256,7 @@ def test_judge_full_team_counts_extreme_short_swords():
 
 def test_judge_full_team_without_extreme():
     verdict, reasons = PracticeHost()._judge([_member() for _ in range(6)])
-    assert verdict == "打" and any("可以打" in r for r in reasons)
+    assert verdict == "打" and any("满编，无极短" in r for r in reasons)
 
 
 # ========== 软弱评分 ==========

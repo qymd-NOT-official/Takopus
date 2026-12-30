@@ -26,7 +26,7 @@ def check_catalog(table):
         if not row:
             continue
         number = int(row[0])
-        if number >= 900:  # 特殊编号、助战和敌方不进入常规刀帐
+        if number > 900:  # 900 是刀帐〇番。更高的助战和敌方编号不纳入。
             continue
         if number <= 0 or number in seen or len(row) < 35 or not row[2].strip():
             raise ValueError(f"刀帐编号 {number} 重复或资料不全")
@@ -49,6 +49,8 @@ def check_catalog(table):
                 issues.append(f"缺少基础编号 {base}（{title}）")
             continue
         key, info = entry
+        if "book_number" in info and (len(row) <= 43 or row[43] != str(info["book_number"])):
+            issues.append(f"刀帐番号待核对 {title}")
         if info["name"] != name:
             issues.append(f"同号异名 {title}（名册为 {info['name']}）")
             continue

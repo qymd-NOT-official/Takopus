@@ -112,11 +112,19 @@ def display_name(ocr_text: str) -> str:
 
 
 def find_by_id(id_num: int) -> Optional[tuple]:
-    """按图鉴编号查（如 118 → 长谷部）"""
+    """按游戏基础编号查。0 仍表示空位。"""
     prefix = f"touken_{id_num:03d}_"
     for sid, info in _load().items():
         if sid.startswith(prefix):
             return sid, info
+    return None
+
+
+def find_by_book_number(number: int) -> Optional[tuple]:
+    """按展示用刀帐番号查。童子切安纲 剥落为〇番，游戏编号 900。"""
+    for key, info in _load().items():
+        if info.get("book_number", int(key.split("_")[1])) == number:
+            return key, info
     return None
 
 
@@ -136,5 +144,5 @@ def find_game_sword(id_num: int):
     found = find_by_id(id_num)
     if found:
         return (*found, "normal")
-    found = find_by_id(id_num - 1) if id_num > 1 else None
+    found = find_by_id(id_num - 1) if 1 < id_num < 900 else None
     return (*found, "kiwame") if found else None

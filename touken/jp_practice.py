@@ -15,7 +15,7 @@ from .jp_sally import JpNavigator, NAV_TIMEOUT, SallyStop, SCREENS
 from .telemetry import get_jp_telemetry_store
 
 # 2026-12-11 日服实机用 JpGameDevice.screenshot 标定，裁剪同源画面的按钮和标题。
-_LIST_Y = (277, 397, 517, 637, 757)
+_LIST_Y = (283, 406, 528, 650, 773)
 _TEAM_X = (220, 348, 482, 615, 749)
 _UNKNOWN_MEMBER = {'name': '未识别成员', 'type': '未知', 'id': None}
 _OCR_NAME_VARIANTS = {'大俱利伽羅': '大倶利伽羅'}
@@ -130,7 +130,7 @@ class JpPractice(JpNavigator, PracticeLoopMixin):
     @staticmethod
     def _result(image, row):
         y = _LIST_Y[row]
-        result = _text(image, (1349, y - 59, 1427, y + 51), 2)
+        result = _text(image, (1340, y - 58, 1450, y + 55), 2)
         if '勝利' in result:
             return 'win'
         if '敗北' in result:
@@ -143,24 +143,36 @@ class JpPractice(JpNavigator, PracticeLoopMixin):
                 if (result := self._result(image, row)) != 'unknown'}
 
     @staticmethod
-    def _offer(image, row):
+    def _offer_button(image, row):
         y = _LIST_Y[row]
         hit = jp_vision.find(image, 'practice/offer',
-                             roi=_region(image, (1349, y - 47, 1425, y + 46)))
+                             roi=_region(image, (1320, y - 55, 1450, y + 55)))
         if not hit:
             return None
         # 灰色停用按钮形状相同，用左上无文字的底色区分。
         x, center_y = round(hit.nx * image.width), round(hit.ny * image.height)
-        if max(image.getpixel((x - 20, center_y - 30))) > 75:
-            return None
-        return Point(x, center_y)
+        return Point(x, center_y), max(image.getpixel((x - 20, center_y - 30))) <= 75
+
+    @staticmethod
+    def _offer(image, row):
+        button = JpPractice._offer_button(image, row)
+        return button[0] if button and button[1] else None
 
     def _scan_list_order(self):
         image = self._list_frame()
         rows = getattr(self, '_practice_rows', None)
         # 日服只用 0 判断尚未挑战，胜败仍以列表印章为准。
-        return [row for row in range(len(_LIST_Y))
-                if (not rows or rows[row][1] == '0') and self._offer(image, row)]
+        ready, pending = [], []
+        for row in range(len(_LIST_Y)):
+            if rows and rows[row][1] != '0':
+                continue
+            button = self._offer_button(image, row)
+            if button and button[1]:
+                ready.append(row)
+            elif button and rows:
+                # 从目录进入时按钮可能保留悬停色。返回列表后重新验色，绝不直接点灰钮。
+                pending.append(row)
+        return ready + pending if ready else []
 
     def _inspect_opponent(self, row):
         image = self._list_frame()
