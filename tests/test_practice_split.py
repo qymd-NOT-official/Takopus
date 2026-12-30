@@ -106,6 +106,20 @@ def test_dry_run_reports_without_fighting():
     assert host.fight_calls == []
 
 
+def test_preview_compares_selected_team_without_changing_challenge_order():
+    opponents = {i: dict(_opponent([_member(level=lv)]), lineup="panel", server="cn")
+                 for i, lv in enumerate((50, 1))}
+    host = PracticeHost(opponents=opponents, vcfg={"team_no": 2, "formation": "逆行阵"})
+    with patch("touken.flows.practice_loop.compare") as compare:
+        compare.return_value.describe.return_value = "开局对比"
+        messages = run(host, dry_run=True)
+        compare.assert_called_with("panel", 2, "cn", "逆行阵")
+    assert sum("首击参考" in m for m in messages) == 1
+    assert sum("开局对比" in m for m in messages) == 2
+    assert any("推荐挑战顺序：对手2" in m for m in messages)
+    assert host.fight_calls == []
+
+
 def test_recheck_cannot_downgrade_synced_lineup_to_partial_screen():
     host = PracticeHost(opponents={0: [
         _opponent([_member(), _member()], source="data"),

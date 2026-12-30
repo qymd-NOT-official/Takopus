@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from .report_judge import Verdict
+from ..practice_outlook import compare
 
 _HEISHI_ID = "touken_208_heishi_shourinken"  # 丙子椒林剑
 _HAKUSAN_ID = "touken_164_hakusan_yoshimitsu"
@@ -84,6 +85,7 @@ class PracticeLoopMixin:
 
         # ========== 3. 先看完所有对手，再从弱到强挑选 ==========
         candidates = []
+        explained_opening = False
         failed = False
         fixed_team = vcfg.get("team_no", 2) if commissioned and not auto else team_no
 
@@ -120,7 +122,7 @@ class PracticeLoopMixin:
                 continue
 
             members = opponent["members"]
-            verdict, reasons, _ = assess(members)
+            verdict, reasons, decision = assess(members)
             roster = "、".join(
                 f"{m['name']}({m['type']} Lv.{m.get('level') or '?'}"
                 f"{' 机动' + str(m['mobility']) if m.get('mobility') else ''})"
@@ -133,6 +135,20 @@ class PracticeLoopMixin:
                 yield f"[演练]   阵容({len(members)}/6): {roster}"
 
             if verdict == "打":
+                team = decision.team if decision else (fixed_team or vcfg.get("team_no"))
+                formation = None
+                if auto and practice_matchup and decision and decision.formation:
+                    formation = decision.formation
+                elif vcfg.get("formation_mode") != "auto":
+                    formation = vcfg.get("formation")
+                if team and opponent.get("lineup"):
+                    outlook = compare(opponent["lineup"], team, opponent["server"], formation)
+                    if outlook:
+                        if not explained_opening:
+                            yield ("[演练] 首击参考：我方在前，只有我方计飘花。先手指快过对面全队，"
+                                   "破装按打空至少一格算。不含远战和特殊技能，不代表胜率。")
+                            explained_opening = True
+                        yield f"[演练]   {outlook.describe(team)}"
                 score = self._strength_key(members)
                 candidates.append((score, row_idx, opponent))
                 yield f"[演练]   软弱评分：{self._score_text(score)}"

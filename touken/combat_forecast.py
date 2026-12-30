@@ -18,7 +18,7 @@ def _number(v):
     return int(v) if str(v).isdecimal() and len(str(v)) <= 12 else 0
 
 
-def member(row, stock):
+def member(row, stock, *, bonuses=BONUS):
     sid = _number(row.get("sword_id"))
     found = find_game_sword(sid)
     level, mood = _number(row.get("level")), _number(row.get("fatigue"))
@@ -34,7 +34,7 @@ def member(row, stock):
             return None
         if row[key] in (0, "0", "", None):
             continue
-        bonus = BONUS.get(_number(stock.get(str(row[key]))))
+        bonus = bonuses.get(_number(stock.get(str(row[key]))))
         if not bonus:
             return None
         stats = [a + b for a, b in zip(stats, bonus)]

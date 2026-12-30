@@ -6,7 +6,8 @@ import re
 import time
 
 from . import jp_browser, jp_game_device, jp_ocr, jp_party, jp_vision, sword_db
-from .game_state import practice_members
+from .game_state import FACT_MAX_AGE, practice_members
+from .practice_outlook import lineups
 from .device_adapter import Point
 from .flow_control import FlowAborted
 from .flows.practice_loop import PracticeLoopMixin
@@ -52,11 +53,14 @@ class PracticeWatch(jp_party.PartyWatch):
         self._paths = ('/practice',)
         self._rows = None
         self._offers = None
+        self._panel = None
+        self.lineup = None
 
     def _accept_update(self, payload):
         with self._lock:
             if 'summary' in payload:
                 self._rows = None
+                self._panel = None
                 rows = payload['summary']
                 if (str(payload.get('status')) == '0' and isinstance(rows, dict)
                         and set(rows) == set('12345')
@@ -64,9 +68,10 @@ class PracticeWatch(jp_party.PartyWatch):
                                 and str(row.get('rank')).isdecimal() for row in rows.values())):
                     self._rows = tuple((str(rows[k]['sword_id']), str(rows[k]['rank']))
                                        for k in '12345')
+                    self._panel = (time.monotonic(), {k: payload.get(k) for k in ('party', 'equip')})
             elif self._offers is not None and len(self._offers) < 2:
                 self._offers.append({key: payload.get(key) for key in
-                                     ('status', 'enemy_party', 'enemy_sword')})
+                                     ('status', 'enemy_party', 'enemy_sword', 'enemy_equip', 'sword')})
 
     def rows(self):
         with self._lock:
@@ -75,11 +80,13 @@ class PracticeWatch(jp_party.PartyWatch):
     def begin_offer(self):
         with self._lock:
             self._offers = []
+            self.lineup = None
 
     def members(self, row):
         with self._lock:
             offers, self._offers = self._offers, None
             rows = self._rows
+            panel = self._panel
         if not offers:
             return None
         if len(offers) != 1 or str(offers[0].get('status')) != '0':
@@ -94,6 +101,8 @@ class PracticeWatch(jp_party.PartyWatch):
         sword = body['enemy_sword'].get(str(captain))
         if not sword or (rows and str(sword.get('sword_id')) != rows[row][0]):
             raise SallyStop('演练队长与列表不符，已停止，请重新查看对手')
+        if panel and time.monotonic() - panel[0] <= FACT_MAX_AGE:
+            self.lineup = lineups(panel[1], body)
         return members
 
 
@@ -167,7 +176,8 @@ class JpPractice(JpNavigator, PracticeLoopMixin):
                            frozenset({'practice_list', 'loading', 'unknown'}), '读取演练对手')
         members = self.watch.members(row) if self.watch else None
         if members:
-            return {'title': title, 'members': members, 'source': 'data'}
+            return {'title': title, 'members': members, 'source': 'data',
+                    'lineup': self.watch.lineup, 'server': 'jp'}
         image = self.device.screenshot(force=True)
         return {'title': title, 'members': self._read_members(image), 'source': 'screen'}
 

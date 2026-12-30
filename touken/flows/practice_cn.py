@@ -18,7 +18,8 @@ import time
 
 from ..device_adapter import roi_4to4, Point
 from .. import sword_db
-from ..game_state import available_events, begin_operation, practice_list, practice_rank, practice_receipt, practice_members
+from ..game_state import available_events, begin_operation, practice_list, practice_rank, practice_receipt, practice_members, successful_body
+from ..practice_outlook import lineups
 
 # 情报界面 6 个成员行的图标中心 y
 _ROW_CY = [152, 246, 340, 434, 528, 622]
@@ -184,14 +185,21 @@ class CnPracticeViewMixin:
 
         rows = getattr(self, "_practice_rows", None)
         enemy = rows[row_idx]["enemy_id"] if rows else None
-        body = practice_receipt(available_events(self.device), boundary, "/practice/offer", enemy, "enemy_id")
+        events = available_events(self.device)
+        body = practice_receipt(events, boundary, "/practice/offer", enemy, "enemy_id")
         if body is False:
             return None
         if isinstance(body, dict):
             members = practice_members(body)
             if members is not None:
                 self._practice_enemy_id = boundary.get("practice_enemy_id", enemy)
+                panel = None
+                latest = practice_list(events)
+                if latest and latest[row_idx]["enemy_id"] == str(self._practice_enemy_id):
+                    panel = next((successful_body(e) for e in reversed(events)
+                                  if e.get("endpoint") == "/practice"), None)
                 return {"title": rows[row_idx]["title"] if rows else "对手", "members": members,
+                        "lineup": lineups(panel, body), "server": "cn",
                         "source": "data"}
         self._practice_enemy_id = boundary.get("practice_enemy_id", enemy)
         # 对手名（审神者 xxx级 名字）
