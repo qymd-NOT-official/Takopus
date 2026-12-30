@@ -97,7 +97,7 @@ function jpStep(key: string) {
   if (key === 'sakura_before_dispatch') return '收远征'
   const groups: Record<string, string> = {
     forge: '锻刀', compose: '合成', sugar: '炼糖', dismantle: '刀解', duty: '内番',
-    expedition: '收远征', practice: '演练', repair: '手入', sortie: '出阵',
+    expedition: '收远征', practice: '演练', repair: '手入', sortie: '出阵', raid: '冬季联队战',
   }
   return groups[key.split('_')[0]]
 }

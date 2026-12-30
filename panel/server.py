@@ -2153,6 +2153,12 @@ register_script("jp-daily", "日服一键日课",
                         {"key": "repair_team", "type": "select", "label": "手入部队",
                          "options": [[str(i), f"部队{'一二三四五'[i - 1]}"] for i in range(1, 6)],
                          "default": "2"},
+                        *[{**field, "key": "raid_" + field["key"],
+                           "label": "冬季联队战 · " + field["label"],
+                           "visibleWhen": {"key": "steps", "includes": "冬季联队战"},
+                           **({"help": "只用现有手形，每圈重新验伤和检查气力，不补票、不用道具。"}
+                              if field["key"] == "rounds" else {})}
+                          for field in _SCRIPTS["jp-raid"]["params"]],
                         *[{**field, "key": "sortie_" + field["key"],
                            "label": "合战场 · " + field["label"],
                            "visibleWhen": {"key": "steps", "includes": "出阵"},
@@ -2616,7 +2622,8 @@ def api_first_photo(key: str, server: str = ""):
 @app.get("/api/log-rewards")
 def api_log_rewards(runs: str = "", server: str = ""):
     from touken.log_rewards import log_rewards
-    return log_rewards(_telemetry_store_for(_game_server(server)), runs.split(","))
+    game = _game_server(server)
+    return log_rewards(_telemetry_store_for(game), runs.split(","), server=game)
 
 
 @app.get("/api/logs")

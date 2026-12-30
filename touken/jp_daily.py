@@ -18,13 +18,15 @@ STEPS = (
     ('锻刀', 'jp-forge'),
     ('刀解', 'jp-dismantle'),
     ('合成', 'jp-compose'),
+    ('冬季联队战', 'jp-raid'),
     ('任务奖励', 'jp-task-rewards'),
     ('收杂物箱', 'jp-inbox-supplies'),
     ('收件箱体检', 'jp-inbox-scan'),
     ('炼糖', 'jp-sugar'),
 )
 STEP_LABELS = [label for label, _ in STEPS]
-DEFAULT_STEPS = [label for label in STEP_LABELS if label not in ('出阵', '收件箱体检', '锻刀', '刀解', '合成', '炼糖')]
+DEFAULT_STEPS = [label for label in STEP_LABELS if label not in (
+    '出阵', '收件箱体检', '锻刀', '刀解', '合成', '炼糖', '冬季联队战')]
 
 _CATALOG_PAGES = frozenset({
     'duty_table', 'practice_list', 'practice_opponent', 'practice_team',
@@ -141,6 +143,12 @@ def run(config_path, params, dispatch):
             'stop_on_fatigue': True, 'repair_on_injury': 'stop', 'auto_march': True,
         },
         'jp-repair': {'team_no': params.get('repair_team', 2)},
+        'jp-raid': {
+            'team_no': params.get('raid_team_no', 1),
+            'difficulty': params.get('raid_difficulty', 1),
+            'rounds': params.get('raid_rounds', 1),
+            'allow_empty': params.get('raid_allow_empty') is True,
+        },
     }
     expected_failures = (FlowAborted, jp_sally.SallyStop, jp_browser.BrowserError,
                          jp_vision.TemplateNotFound, TimeoutError)

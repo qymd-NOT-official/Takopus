@@ -32,6 +32,14 @@ class LogRewardsTests(unittest.TestCase):
         self.assertEqual({i["label"]: i["amount"] for i in result["a"]},
                          {"木炭": 100, "玉": 345, "有效经验": 500})
 
+    def test_jp_raid_only_adds_confirmed_gains(self):
+        for data in (dict(shells=240, shells_total=480), dict(shells=248, shells_total=728),
+                     dict(shells_total=728)):
+            self.store.record_event("raid.round_completed", data)
+        self.assertEqual(log_rewards(self.store, ["a"]), {})
+        items = log_rewards(self.store, ["a"], server="jp")["a"]
+        self.assertEqual([(i["label"], i["amount"]) for i in items], [("御岁魂", 488)])
+
     def test_forge_is_not_a_drop(self):
         record = self.store.record_event
         record("forge.collected", dict(name="甲"))

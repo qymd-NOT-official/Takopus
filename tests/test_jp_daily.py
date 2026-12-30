@@ -6,6 +6,25 @@ from touken import jp_daily
 from touken.flow_control import FlowAborted
 
 
+def test_raid_opt_in_before_rewards(monkeypatch):
+    assert '冬季联队战' not in jp_daily.DEFAULT_STEPS
+    monkeypatch.setattr(jp_daily, '_home', Mock())
+    monkeypatch.setattr(jp_daily, '_record', Mock())
+    calls = []
+
+    def dispatch(script, path, settings):
+        calls.append((script, settings))
+        yield 'checked'
+
+    list(jp_daily.run(None, {'steps': ['任务奖励', '冬季联队战'],
+                             'raid_team_no': '2', 'raid_difficulty': '3',
+                             'raid_rounds': 2, 'raid_allow_empty': True,
+                             'sortie_rounds': 5}, dispatch))
+    assert calls == [('jp-raid', {'team_no': '2', 'difficulty': '3', 'rounds': 2,
+                                 'allow_empty': True}), ('jp-task-rewards', {})]
+    assert jp_daily._home.call_count == 3
+
+
 def test_daily_uses_fixed_order_and_checks_home_before_next_step(monkeypatch):
     calls = []
     monkeypatch.setattr(jp_daily, '_home', lambda startup=False: calls.append(('home', startup)))

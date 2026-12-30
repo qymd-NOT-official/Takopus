@@ -6,7 +6,7 @@ from .first_get import first_names
 from .sword_archive import _portrait_no
 
 
-def log_rewards(store, run_ids):
+def log_rewards(store, run_ids, *, server="cn"):
     ids = list(dict.fromkeys(r for r in run_ids if r))[:24]
     if not ids:
         return {}
@@ -15,7 +15,7 @@ def log_rewards(store, run_ids):
         SELECT run_id, event_type, payload FROM events
         WHERE run_id IN ({marks}) AND event_type IN
             ('resource.change','forge.collected','sword.obtained',
-             'hanafuda.run_completed','sortie.experience')
+             'hanafuda.run_completed','raid.round_completed','sortie.experience')
         ORDER BY id
     """, ids)
     results = {}
@@ -34,6 +34,10 @@ def log_rewards(store, run_ids):
             label, amount = data.get("resource"), data.get("delta")
         elif kind == "hanafuda.run_completed":
             label, amount = "玉", data.get("tama")
+        elif kind == "raid.round_completed":
+            if server != "jp":
+                continue
+            label, amount = "御岁魂", data.get("shells")
         elif kind == "sortie.experience":
             label, amount = "有效经验", data.get("effective")
         else:

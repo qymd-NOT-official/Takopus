@@ -163,6 +163,17 @@ describe('日课分组执行', () => {
 })
 
 
+it('日服联队战独立勾选，保留自己的圈数', () => {
+  const { rows } = jpDailyRows({ label: '日课', desc: '', params: [
+    { key: 'steps', type: 'checks', options: ['出阵', '冬季联队战'], default: ['出阵'] },
+    { key: 'raid_rounds', type: 'number', default: 1 },
+  ] }, { raid_rounds: 2 })
+  expect(rows[1].enabled).toBe(false)
+  expect(rows[1].nodes[0].params).toEqual({ raid_rounds: 2 })
+  rows[1].enabled = true
+  expect(jpDailyParams(rows)).toEqual({ steps: ['出阵', '冬季联队战'], raid_rounds: 2 })
+})
+
 it('日服按游戏执行顺序整理日课，保留未勾选项的设置和实际消耗开关', () => {
   const { rows, defaults } = jpDailyRows({ label: '日课', desc: '', params: [
     { key: 'steps', type: 'checks', options: ['收远征', '锻刀', '演练'], default: ['收远征', '演练'] },
