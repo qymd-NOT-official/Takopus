@@ -405,7 +405,7 @@ class AdoptTests(TemplateLabTestBase):
         body = self._adopt()
         self.assertIs(body["ok"], True)
         dest = Path(body["path"])
-        self.assertEqual(dest, self.dir / "resource" / "image" / "go_to_battle.png")
+        self.assertEqual(dest, (self.dir / "resource" / "image" / "go_to_battle.png").resolve())
         self.assertTrue(dest.is_file())
         self.assertIsNone(body["backup"])
         np.testing.assert_array_equal(template_lab._read_png(dest, color=True),
@@ -425,7 +425,7 @@ class AdoptTests(TemplateLabTestBase):
             'template_aliases': {'通用_确定.png': '@dialog/confirm'},
         }), encoding='utf-8')
         body = self._adopt(target='通用_确定')
-        self.assertEqual(Path(body['path']), dest)
+        self.assertEqual(Path(body['path']), dest.resolve())
         self.assertEqual(Path(body['backup']).read_bytes(), b'previous-template')
         self.assertEqual(dest.read_bytes(),
                          (template_lab._drafts_dir() / '采纳目标.png').read_bytes())
@@ -461,7 +461,7 @@ class AdoptTests(TemplateLabTestBase):
         sub.mkdir(parents=True)
         body = self._adopt(target="刀种/一花短刀")
         dest = Path(body["path"])
-        self.assertEqual(dest, sub / "一花短刀.png")
+        self.assertEqual(dest, (sub / "一花短刀.png").resolve())
         self.assertTrue(dest.is_file())
         # 覆盖子目录目标时备份文件名里的 / 会被压平成 _
         again = self._adopt(target="刀种/一花短刀")

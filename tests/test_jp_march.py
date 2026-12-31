@@ -729,6 +729,9 @@ def test_field_after_result_allows_consistent_level_gain(monkeypatch, level, ok)
 @pytest.mark.parametrize('fresh', [True, False])
 def test_march_uses_same_injury_limit_for_data_and_screen(monkeypatch, templates_ready,
                                                           fresh, hp, threshold, allowed):
+    # Windows 上连续取时可能相等。明确让战后快照晚于结算，旧快照仍早 100 秒。
+    ticks = itertools.count(1_800_000_000)
+    monkeypatch.setattr(time, 'time', lambda: float(next(ticks)))
     host, _, _ = make_host()
     _scripted(host, ['result', 'field', 'home'] if fresh else ['result', 'field', 'field', 'home'])
     image, payload = _full_field(monkeypatch, texts=('一', '93', f'{hp}/40', '三日月宗近'))
