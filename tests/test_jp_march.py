@@ -47,6 +47,9 @@ def make_host():
 @pytest.fixture(autouse=True)
 def no_sleep(monkeypatch):
     monkeypatch.setattr(jp_march.time, 'sleep', lambda *_: None)
+    # 跳过等待后，Windows 可能给连续两帧相同时间。按读取顺序推进模拟时钟。
+    ticks = itertools.count(1_800_000_000, 0.01)
+    monkeypatch.setattr(time, 'time', lambda: next(ticks))
 
 
 @pytest.fixture(autouse=True)
@@ -729,9 +732,6 @@ def test_field_after_result_allows_consistent_level_gain(monkeypatch, level, ok)
 @pytest.mark.parametrize('fresh', [True, False])
 def test_march_uses_same_injury_limit_for_data_and_screen(monkeypatch, templates_ready,
                                                           fresh, hp, threshold, allowed):
-    # Windows 上连续取时可能相等。明确让战后快照晚于结算，旧快照仍早 100 秒。
-    ticks = itertools.count(1_800_000_000)
-    monkeypatch.setattr(time, 'time', lambda: float(next(ticks)))
     host, _, _ = make_host()
     _scripted(host, ['result', 'field', 'home'] if fresh else ['result', 'field', 'field', 'home'])
     image, payload = _full_field(monkeypatch, texts=('一', '93', f'{hp}/40', '三日月宗近'))
