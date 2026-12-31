@@ -45,6 +45,7 @@ Then there’s Osaka Castle. When Heishi gets tired, do you earn more koban per 
 |---|---|---|
 | Keep my own records | Sync resources, sword collection and task history | Update records while playing in the dedicated browser |
 | Run a single task | Sorties, expeditions, practice, repairs, morale recovery and more | Cleared maps, expeditions, practice, repairs, morale recovery and more |
+| Run an event | Check event details and settings for the current season | Winter Regiment Battle with existing passes only |
 | Choose my own sequence | Daily checklist, custom workflows and scheduling | Daily checklist, custom workflows and scheduled dailies |
 | Combine goals in one plan | Daily delegation covers dailies, events, training and expeditions | Daily delegation is still pending |
 
@@ -57,6 +58,8 @@ Records start when you sync. You can import earlier entries, add transactions by
 **This is a personal experiment.** The interface and planning rules are changing. Published builds may lag behind the main branch. There’s no guaranteed release schedule, stability or support.
 
 This fan project is independent of the game operators. Automation may violate the game’s terms and could lead to account penalties, unintended actions or data loss. Decide whether you’re comfortable with those risks.
+
+**Upgrading from 1.4.0 or earlier?** The old launcher checks download links against the former repository name. Once 2.0.0 is available, close the app and back up your data. Run the new installer in the original location or extract the full portable ZIP into a fresh folder. See the [2.0.0 release notes in Chinese](docs/releases/v2.0.0.md).
 
 1. On Windows, open [the latest release](https://github.com/qymd-NOT-official/Takopus/releases/latest). Choose `maamaru-setup-v*.exe` or extract the entire `maamaru-launcher-v*.zip` archive and run `まあ丸启动器.exe`.
 2. **Chinese server** — Start the game in MuMu 12 at 1280 × 720, the main test setup. Enter your Honmaru and open the panel. **Japanese server** — Select 日服本丸 in the launcher and connect the dedicated browser. The interface is in Simplified Chinese.
