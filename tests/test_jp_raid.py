@@ -94,6 +94,53 @@ def test_completion_needs_selected_clear_and_return(monkeypatch, title, complete
     nav.device.click.assert_not_called()
 
 
+@pytest.mark.parametrize("banner", ["自動行軍中", ""])
+def test_clear_title_survives_counter_noise_or_missing_banner(monkeypatch, banner):
+    nav = Mock()
+    runner = raid.RaidDeparture(nav, Mock(), 2)
+    runner.difficulty = 1
+    frames = [Mock(size=(1508, 1003), tokens=t) for t in (
+        {146: "自動行軍中", 118: "144"},
+        {146: banner, 118: "1", 305: "難易度 · 易 クリア！"},
+        {},
+    )]
+    nav.device.screenshot.side_effect = frames
+    monkeypatch.setattr(raid.time, "sleep", lambda _: None)
+    monkeypatch.setattr(raid, "_guide", lambda _: False)
+    monkeypatch.setattr(raid, "_winter", lambda image: image is frames[-1])
+    monkeypatch.setattr(raid, "_read", lambda image, box: image.tokens.get(box[1], ""))
+    assert list(runner._raid_watch_round_stream(True)) == []
+    assert runner.completed == 1
+    nav.device.click.assert_not_called()
+
+
+def test_short_clear_after_drop_without_extra_story_taps(monkeypatch):
+    nav = Mock()
+    runner = raid.RaidDeparture(nav, Mock(), 2)
+    runner.difficulty = 1
+    battle, story, title, event = [Mock(size=(1508, 1003)) for _ in range(4)]
+    nav.device.screenshot.side_effect = [battle, story, story, title, event]
+    nav.classify.side_effect = ["story", "story", "event"]
+    clock = Mock()
+    clock.monotonic.return_value = 0
+
+    def sleep(seconds):
+        clock.monotonic.return_value += seconds
+
+    clock.sleep.side_effect = sleep
+    monkeypatch.setattr(raid, "time", clock)
+    monkeypatch.setattr(raid, "_guide", lambda _: False)
+    monkeypatch.setattr(raid, "_winter", lambda image: image is event)
+    monkeypatch.setattr(raid, "_read", lambda image, box: {
+        (battle, 146): "自動行軍中", (title, 305): "難易度・易クリア！",
+    }.get((image, box[1]), ""))
+    monkeypatch.setattr("touken.first_get.jp_story_name", lambda _: "药研藤四郎")
+    list(runner._raid_watch_round_stream(True))
+    nav._tap_story.assert_called_once_with(1)
+    assert runner.completed == 1
+    assert runner.story_names == ["药研藤四郎"]
+
+
 @pytest.mark.parametrize("requested,available", [(1, 6), (2, 5), (6, 2), (2, 0)])
 def test_shared_loop_confirmation_and_receipt(monkeypatch, requested, available):
     nav = Mock(_last_departure_at=None)
@@ -175,6 +222,6 @@ def test_progress_ignores_transient_extra_digit(monkeypatch):
     monkeypatch.setattr(raid, "_guide", lambda _: False)
     monkeypatch.setattr(raid, "_winter", lambda image: image is frames[-1])
     monkeypatch.setattr(raid, "_read", lambda image, box: (
-        {146: "自動行軍中", 118: image.points, 305: "難易度・易クリア！"}[box[1]]
+        {146: "自動行軍中", 118: image.points, 305: "" if image.points else "難易度・易クリア！"}[box[1]]
         if image.points is not None else ""))
     assert list(runner._raid_watch_round_stream(True)) == ["[联队战] 行军中，本圈御岁魂 84"]

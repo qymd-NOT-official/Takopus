@@ -20,6 +20,12 @@ def _read(image, box):
     return ''.join(x[0] for x in jp_ocr.read_tokens(image.crop(box)) if x[1] >= .75)
 
 
+def _clear_title(image, difficulty):
+    title = _read(image, (200, 305, 1300, 475))
+    title = ''.join(title.split()).replace('·', '・')
+    return f'難易度・{DIFFICULTIES[difficulty-1]}クリア' in title
+
+
 def _guide(image, *, on_map=False):
     if not jp_vision.find(image, 'jp-raid/arrow', roi=(.72, .49, .08, .1), threshold=.92):
         return False
@@ -341,9 +347,13 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
         deadline = time.monotonic() + 900
         seen_battle = warned = cleared = False
         guides = story = 0
+        last_story_tap = None
         last_points = pending_points = None
         while time.monotonic() < deadline:
-            time.sleep(2)
+            # 入手演出后结算画面短暂，多采几帧，不增加剧情点击频率。
+            settling = (last_story_tap is not None and not cleared
+                        and time.monotonic() - last_story_tap < 15)
+            time.sleep(.4 if settling else 2)
             frame_time = time.time()
             image = self.device.screenshot(force=True)
             if image.size != (1508, 1003):
@@ -355,14 +365,16 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
                     raise SallyStop('首次出阵说明没有结束，请手动查看')
                 self.device.click(Point(950, 465))
                 continue
+            # 结算标题和行军标记、计数区各自过渡，不能要求三者同时读对。
+            if marching and not cleared:
+                self.return_after = frame_time
+            if not cleared and (seen_battle or marching):
+                cleared = _clear_title(image, self.difficulty)
+                if cleared and not marching:
+                    continue
             if marching:
-                if not cleared:
-                    self.return_after = frame_time
                 seen_battle = True
                 points = _read(image, (310, 118, 403, 153))
-                if not points and not cleared:
-                    title = _read(image, (200, 305, 1300, 475)).replace('·', '・')
-                    cleared = f'難易度・{DIFFICULTIES[self.difficulty-1]}クリア' in title
                 # 数字翻动时可能多读一位。仅播报稳定值，记账仍取活动页前后差。
                 if points.isdecimal() and points == pending_points and points != last_points:
                     yield f'[联队战] 行军中，本圈御岁魂 {points}'
@@ -381,6 +393,8 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
                 continue
             screen = self.nav.classify(image)
             if seen_battle and screen == 'story':
+                if settling and time.monotonic() - last_story_tap < 2:
+                    continue
                 story += 1
                 if story > jp_sally.STORY_TAP_LIMIT:
                     raise SallyStop('获得刀剑演出未结束，请查看游戏')
@@ -392,6 +406,7 @@ class RaidDeparture(jp_sortie._Departure, RaidLoopMixin):
                 except Exception:
                     self.nav.log('[联队战] 未读清入手名牌，跳过本帧记录')
                 self.nav._tap_story(story)
+                last_story_tap = time.monotonic()
                 continue
             if screen == 'dialog':
                 raise SallyStop('遇到未确认的提示，已停止，请查看游戏')
