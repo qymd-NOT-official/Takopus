@@ -46,9 +46,11 @@ def create_portrait_router(folder: Path, builtins: Path):
 
     @router.get("")
     def index(request: Request):
+        from touken import resource_pack
         _check(request)
         return {
-            "builtin": sorted({int(p.name[:4]) for p in builtins.glob("[0-9][0-9][0-9][0-9]_*.png")}),
+            "builtin": sorted({int(p.name[:4]) for p in builtins.glob("[0-9][0-9][0-9][0-9]_*.png")}
+                              | resource_pack.current().portraits.keys()),
             "local": {int(p.stem): version(p) for p in folder.glob("[0-9][0-9][0-9][0-9].png")},
         }
 

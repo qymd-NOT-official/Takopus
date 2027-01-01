@@ -10,6 +10,7 @@ import threading
 import time
 import traceback
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 import webview
@@ -23,6 +24,8 @@ from touken.data_relocation import (
     suggested_data_root,
 )
 from touken.runtime_paths import DATA_ROOT, LOG_DIR, UPDATES_DIR, ensure_runtime_data
+from touken import resource_pack
+from . import resource_update
 from .health import has_blocker, run_checks
 from .update_apply import consume_result, prepare_apply
 from .updater import UpdateError, download_installer, select_update
@@ -110,6 +113,12 @@ button:disabled{cursor:not-allowed;opacity:.63}
 dialog{width:520px;max-height:88vh;padding:0}
 dialog h2{font:22px pix,sans-serif;color:var(--paper);background:var(--ink);margin:0;padding:12px 18px}
 dialog h2 button{float:right;padding:0 4px}
+#resources{padding:18px;line-height:1.55}
+#resources p{font:15px/1.6 sans-serif;margin:8px 0}
+#resourceInfo{padding:12px;background:#eee6cd;border-left:4px solid #31705e;white-space:pre-line}
+#resources .tools{padding:14px 0 3px}
+#resources .tools:has(#resourceApply:not([hidden])) #resourceCheck{background:var(--paper)}
+@media(max-width:500px){nav{display:grid;grid-template-columns:1fr 1fr;gap:10px}footer{height:90px}nav button{justify-content:center}}
 .tools,.check-list,#details{padding:14px 18px}
 .tools{display:flex;gap:10px;flex-wrap:wrap}
 .tools button{display:flex;align-items:center;gap:6px;padding:8px 12px;background:#ffdf98;color:var(--ink);border:2px solid;box-shadow:0 3px}
@@ -168,6 +177,7 @@ dialog h2 button{float:right;padding:0 4px}
 <footer>
   <nav>
     <button data-icon="update" onclick="runTool(update)">检查更新</button>
+    <button data-icon="refresh" onclick="openDrawer('resources')">资源更新</button>
     <button data-icon="folder" onclick="openData()">数据目录</button>
     <button data-icon="repair" onclick="openDrawer('tools')">工具箱</button>
   </nav>
@@ -182,6 +192,15 @@ dialog h2 button{float:right;padding:0 4px}
       <button data-icon="refresh" onclick="refresh()">重新检查</button>
       <button data-icon="repair" onclick="runTool(repair)">修复环境</button>
       <button data-icon="monitor" onclick="chooseEmulator(this)">选择模拟器</button>
+    </div>
+  </section>
+  <section id="resources" hidden>
+    <b>活动资料 · 刀帐 · 显示头像</b>
+    <p>进本丸前更新，保留自选头像和本地设置。</p>
+    <div id="resourceInfo" role="status" aria-live="polite"></div>
+    <div class="tools">
+      <button id="resourceCheck" data-icon="refresh" onclick="resourceAction(false)">检查资源</button>
+      <button id="resourceApply" data-icon="update" hidden onclick="resourceAction(true)">下载并启用</button>
     </div>
   </section>
   <section id="tools">
@@ -216,7 +235,9 @@ pick(0);
 function openDrawer(section){
   $('#health').hidden = section!=='health';
   $('#tools').hidden = section!=='tools';
-  $('#drawerTitle').textContent = section==='health'?'环境检查':'工具箱';
+  $('#resources').hidden = section!=='resources';
+  $('#drawerTitle').textContent = {health:'环境检查',tools:'工具箱',resources:'资源更新'}[section];
+  if(section==='resources' && !$('#resourceInfo').textContent) resourceAction(null);
   if(!drawer.open) drawer.showModal();
 }
 document.addEventListener('keydown',event=>{
@@ -327,6 +348,19 @@ async function runTool(action,button){
   }
 }
 async function repair(){setState('','正在修复环境','麻麻露正在补齐可以自动恢复的项目。','…');const r=await pywebview.api.repair();alert(r.message);await refresh()}
+async function resourceAction(apply){
+ const check=$('#resourceCheck'), install=$('#resourceApply'), info=$('#resourceInfo');
+ if(check.disabled) return;
+ check.disabled=true;
+ install.hidden=true;
+ info.textContent=apply===null?'正在读取本地版本…':apply?'正在下载并校验资源…':'正在检查官方资源…';
+ try{
+   const r=await (apply===null?pywebview.api.resource_status():apply?pywebview.api.apply_resources():pywebview.api.check_resources());
+   info.textContent=r.message;
+   install.hidden=!r.available;
+ }catch{info.textContent='操作未完成，请重新检查资源。'}
+ finally{check.disabled=false}
+}
 async function update(full=false){
  setState('','正在检查更新','正在向 Takopus 的 GitHub 发布页确认最新版。','…');const r=await pywebview.api.check_update(full);
  if(r.update_available&&r.download_ready){
@@ -377,6 +411,11 @@ _CN_PANEL_PORT = 8080
 _JP_PANEL_PORT = 18083
 
 
+def _resource_date(revision):
+    utc = datetime.strptime(revision, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+    return utc.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
 class Api:
     def __init__(self):
         self._pending_update = None
@@ -387,6 +426,7 @@ class Api:
         self._panel_ports = {}
         self._panel_lock = threading.Lock()
         self._prefer_full_update = False
+        self._resource_offer = None
 
     def launcher_font(self):
         return _asset_data_uri("fusion-pixel-12px-proportional-zh_hans.ttf.woff2",
@@ -535,6 +575,40 @@ class Api:
         except Exception as exc:
             _write_launcher_log(traceback.format_exc())
             return {"ok": False, "message": f"修复失败：{exc}"}
+
+    def resource_status(self):
+        pack = resource_pack.current()
+        version = _resource_date(pack.revision) if pack.revision else f"内置 v{CURRENT_VERSION}"
+        warning = "部分资料未通过校验，已回退。" if pack.fallback else ""
+        return {"message": f"{warning}当前资源 · {version}"}
+
+    def check_resources(self):
+        self._resource_offer = None
+        try:
+            offer = resource_update.check()
+        except Exception:
+            _write_launcher_log(traceback.format_exc())
+            return {"message": "未能从 GitHub 确认资源版本，请稍后重试。"}
+        current = self.resource_status()["message"]
+        if not offer:
+            return {"message": current + "\n暂无适配此版本的新资料。"}
+        self._resource_offer = offer
+        return {"available": True, "message": (
+            f"{current}\n最新资源 · {_resource_date(offer.revision)}\n下载大小 · {offer.size / 1048576:.2f} MB")}
+
+    def apply_resources(self):
+        with self._panel_lock:
+            offer, self._resource_offer = self._resource_offer, None
+            if not offer:
+                return {"message": "请先检查资源版本。"}
+            if self._panel_ports or any(_port_alive(p) for p in (_CN_PANEL_PORT, _JP_PANEL_PORT)):
+                return {"message": "本丸仍在运行。请等任务收工，退出面板和启动器，重新打开启动器后先更新资源。"}
+            try:
+                resource_update.download(offer)
+            except Exception:
+                _write_launcher_log(traceback.format_exc())
+                return {"message": "下载或校验未完成，已保留原有资料。请稍后重新检查。"}
+            return {"message": f"当前资源 · {_resource_date(offer.revision)}\n已更新，现在可以进入本丸了。"}
 
     def check_update(self, full=False):
         try:

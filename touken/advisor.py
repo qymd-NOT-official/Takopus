@@ -1153,10 +1153,10 @@ _DATA_DIR = Path(__file__).resolve().parent / "data"
 
 def load_event_cards(status_dir: Path) -> dict:
     """活动知识卡：仓库默认卡 + 数据目录本地覆盖（老大的场均预估存本地）。"""
+    from . import resource_pack
     cards = {}
     try:
-        cards = json.loads((_DATA_DIR / "events_meta.json")
-                           .read_text(encoding="utf-8"))
+        cards = resource_pack.table("events_meta.json", _DATA_DIR / "events_meta.json")
     except (OSError, ValueError):
         pass
     try:

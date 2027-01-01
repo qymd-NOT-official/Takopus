@@ -27,6 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from touken import resource_pack
 from . import activity_automation
 from .formation_workflow import CROSS_TEAM
 from .log_store import get_store
@@ -4417,6 +4418,9 @@ def api_home_situation(server: str = ""):
 def api_journal_avatar(sword_id: int):
     if sword_id < 1 or sword_id > 9999:
         raise HTTPException(404, '暂无头像')
+    png = resource_pack.current().portraits.get(sword_id)
+    if png:
+        return Response(png, media_type="image/png", headers={"Cache-Control": "no-cache"})
     portraits = sorted((RESOURCE_DIR / 'image' / '头像').glob(f'{sword_id:04d}_*.png'))
     if not portraits:
         raise HTTPException(404, '暂无头像')

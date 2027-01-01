@@ -15,7 +15,7 @@
 """
 
 import difflib
-import json
+from . import resource_pack
 import unicodedata
 from pathlib import Path
 from typing import Optional
@@ -23,13 +23,15 @@ from typing import Optional
 _DATA_PATH = Path(__file__).parent / "data" / "swords.json"
 
 _cache: Optional[dict] = None
+_revision = None
 
 
 def _load() -> dict:
-    global _cache
-    if _cache is None:
-        with open(_DATA_PATH, encoding="utf-8") as f:
-            _cache = json.load(f)["chars"]
+    global _cache, _revision
+    revision = resource_pack.current().revision
+    if _cache is None or _revision != revision:
+        _cache = resource_pack.table("swords.json", _DATA_PATH)["chars"]
+        _revision = revision
     return _cache
 
 

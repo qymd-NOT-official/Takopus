@@ -12,6 +12,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from . import resource_pack
 from .battlefield import Battlefield, RANGED
 from .flower_control import lineup_forecasts
 from .carry_advice import carry_advice
@@ -45,9 +46,9 @@ def load_guide(path: Path | None = None) -> dict:
     攻略库是正式资源，坏了要喊出来——前端拿到 500 如实告诉玩家，
     不许拿空列表装没事。
     """
-    path = Path(path) if path else _GUIDE_PATH
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = (json.loads(Path(path).read_bytes()) if path else
+                resource_pack.table("event_guide.json", _GUIDE_PATH))
     except (OSError, ValueError) as exc:
         raise ValueError(f"活动参谋攻略库读不出来：{exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
