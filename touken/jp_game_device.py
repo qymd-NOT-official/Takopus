@@ -164,8 +164,10 @@ class JpGameDevice:
                 _safe_print(f'[JpOCR] OCR 命中: "{text}" (目标: "{expected}") '
                             f'at ({px}, {py}), score={score:.3f}')
                 return Point(px, py)
-        _safe_print(f'[JpOCR] OCR 识别到文字但未匹配: '
-                    f'{[t for t, *_ in tokens]}, expected="{expected}"')
+        # 归来检查会在普通导航中逐帧探测，未命中是常态，不刷屏或打印无关文字。
+        if expected not in ('遠征結果', '帰', '遠征', '強制'):
+            _safe_print(f'[JpOCR] OCR 识别到文字但未匹配: '
+                        f'{[t for t, *_ in tokens]}, expected="{expected}"')
         return None
 
     def exists(self, template: str, roi: Optional[Region] = None,

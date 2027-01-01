@@ -322,7 +322,7 @@ class JpNavigator:
     def _handle_boot_interruption(self, image, screen):
         return False
 
-    def _boot_to_home(self) -> None:
+    def _boot_to_home(self, *, initial=None) -> None:
         """刷新后的启动序列：音量注意 → 标题页「本丸」按钮 → 进本丸。
 
         启动途中会路过白屏/黑屏/读条等认不出的画面，一律只等不点；
@@ -342,7 +342,11 @@ class JpNavigator:
         departed = False                  # 已看到旧画面消失（防刷新前的残留帧被误当「到本丸了」）
         with self.device.relaxed_view():
             while time.monotonic() < deadline:
-                image, screen = self._startup_screen()
+                if initial is not None:
+                    image, screen = initial
+                    initial = None
+                else:
+                    image, screen = self._startup_screen()
                 if screen != 'home':
                     departed = True
                 elif not departed:
@@ -445,6 +449,15 @@ class JpNavigator:
                 continue
             if screen in targets:
                 return screen
+            if screen in ('boot_arrow', 'boot_honmaru') and not progressed and not reloaded:
+                # 独立任务也可能从启动页开始。沿用刚识别的帧，避免动画换相。
+                self.log('正在从日服启动页进入本丸…')
+                self._boot_to_home(initial=(image, screen))
+                progressed = True
+                reloaded = True
+                loading_since = unknown_since = None
+                deadline = time.monotonic() + NAV_TIMEOUT * 5
+                continue
             if screen == 'unknown' and not reloaded and self._reload_updated_data(image):
                 reloaded = True
                 self._boot_to_home()

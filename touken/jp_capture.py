@@ -25,7 +25,7 @@ def capture(label: str) -> dict:
     with jp_browser.JpBrowser() as browser:
         image = browser.screenshot()
         view = browser.base_view or {}
-    if jp_vision.base_size() == jp_vision.FALLBACK_BASE:
+    if not jp_vision._baseline_path().exists():
         jp_vision.lock_base_size(image.width, image.height)
     directory = frames.JP_DATA_DIR / 'debug' / 'frames'
     directory.mkdir(parents=True, exist_ok=True)

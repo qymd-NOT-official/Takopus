@@ -14,7 +14,9 @@ from typing import NamedTuple
 from .runtime_paths import RESOURCE_DIR
 
 TEMPLATE_DIR = RESOURCE_DIR / 'image' / 'jp'
-FALLBACK_BASE = (1280, 720)
+# 日服素材在 1508 宽的运行帧上标定。新安装没有个人采集记录，
+# 必须与模板同宽；高度仍由实际视口按宽度比例换算。
+FALLBACK_BASE = (1508, 1088)
 DEFAULT_THRESHOLD = 0.85
 
 

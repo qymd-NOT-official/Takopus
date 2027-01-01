@@ -241,7 +241,7 @@ Included files:
 {included}
 
 Privacy boundary:
-- Includes text-only startup, recent task, and MaaFramework diagnostic logs, plus an expedition schedule digest (switches, times, map codes, return estimates).
+- Includes text-only startup, recent task, and diagnostic logs, plus an expedition schedule digest (switches, times, map codes, return estimates).
 - Does not include full configuration files, API keys, chat history, screenshots, inventory data, or raw databases.
 - Local user paths and common credential fields are replaced before export.
 """

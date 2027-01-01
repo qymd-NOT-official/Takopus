@@ -361,6 +361,22 @@ def test_notice_board_during_boot_gets_closed(monkeypatch):
     assert any('重新进入本丸' in line for line in logs)
 
 
+@pytest.mark.parametrize("entry", ["boot/volume-arrow", "boot/honmaru-button"])
+def test_direct_task_from_boot_reaches_catalog_without_refresh(entry):
+    from touken.jp_inbox import JpInboxSupplies, _CATALOG_ROUTE
+
+    start = [fake_screen(entry)]
+    if entry == "boot/volume-arrow":
+        start.append(fake_screen("boot/honmaru-button"))
+    home = fake_screen("home/badge", "home/catalog")
+    device = FakeDevice(start + [notice_frame(), home, home, fake_screen("directory/sally")])
+    nav = JpInboxSupplies(device, save_debug=lambda _: None)
+    assert nav._navigate(_CATALOG_ROUTE, {"directory"}, "打开目録") == "directory"
+    assert device.reloads == 0
+    assert len(device.clicks) == len(start) + 2
+    assert click_near(device.clicks, *NOTICE_CLOSE_CLICK)
+
+
 def test_notice_during_march_still_stops():
     """行军途中弹出公告栏：不在白名单里，安全停车，绝不盲点。"""
     frames = happy_frames()[:12] + [notice_frame()]

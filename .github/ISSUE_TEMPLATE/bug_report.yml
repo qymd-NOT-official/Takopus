@@ -50,28 +50,31 @@ body:
     id: project_version
     attributes:
       label: "まあ丸 版本 / まあ丸 Version"
-      placeholder: "例如 / e.g.: v0.1.0"
+      placeholder: "例如 / e.g.: v2.0.0"
     validations:
       required: true
 
-  - type: input
-    id: runtime_version
+  - type: dropdown
+    id: server
     attributes:
-      label: MaaFramework 版本 / MaaFramework Version
-      placeholder: "例如 / e.g.: v5.10.5"
+      label: 游戏区服 / Server
+      options:
+        - 国服 / CN
+        - 日服 / JP
+        - 两服都有或尚未进入游戏 / Both or before launch
     validations:
-      required: false
+      required: true
 
   - type: textarea
     id: environment
     attributes:
       label: 运行环境 / Environment
-      description: 操作系统、控制器、模拟器或设备、分辨率、DPI、运行方式等 / OS, controller, emulator or device, resolution, DPI, launch method, etc.
+      description: 请注明安装版或源码运行。国服请写模拟器或设备，日服请写浏览器和游戏窗口大小。 / Include installation type, emulator or device for CN, browser and game window size for JP.
       placeholder: |
         OS:
-        Controller:
-        Emulator/Device:
-        Resolution/DPI:
+        安装版或源码 / Installer or source:
+        模拟器或浏览器 / Emulator or browser:
+        分辨率与缩放 / Resolution and scaling:
     validations:
       required: true
 
@@ -83,19 +86,16 @@ body:
         请上传完整日志文件，并说明问题出现的大致时间点。
         Please attach complete log files and mention the approximate time when the issue occurred.
 
-        常见位置 / Common locations:
-        - debug/
-        - logs/
-        - 截图/日志目录（程序内「反馈错误」可一键导出）
+        请在任务日志旁点「反馈错误」，上传导出的 ZIP。等上传完成再提交，失败时可在评论里补传。请先检查并遮挡个人信息。
+        Use the feedback button beside the task log and attach the exported ZIP. Check for private information and wait for the upload to finish.
     validations:
       required: true
 
   - type: textarea
     id: task_pipeline
     attributes:
-      label: 相关任务或 Pipeline / Related Task or Pipeline
-      description: 如果问题与任务流程或识别相关，请提供相关 task/pipeline 节点和资源包路径 / If task-flow or recognition related, provide relevant task/pipeline nodes and resource pack paths.
-      render: json
+      label: 相关任务 / Task
+      description: 请注明从哪个入口开始、选择的玩法和卡住的画面。 / Include the entry point, selected task and last screen.
     validations:
       required: false
 
@@ -104,8 +104,8 @@ body:
     attributes:
       label: 截图、录屏或调试图片 / Screenshots, Recordings, or Debug Images
       description: |
-        识别问题请尽量提供原始截图、debug/vision 图片、模板图片路径和 ROI。
-        For recognition issues, provide original screenshots, debug/vision images, template paths, and ROI when possible.
+        请提供完整游戏窗口截图或录屏，注意遮挡个人信息。
+        Include the game window and hide private information.
     validations:
       required: false
 

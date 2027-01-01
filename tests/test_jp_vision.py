@@ -18,6 +18,7 @@ def scene():
     到处都能"匹配"），真实按钮都有边框和文字，这里用红底白条纹模拟。"""
     import numpy as np
     from PIL import Image
+    jp_vision.lock_base_size(1280, 720)
     rng = np.random.default_rng(7)
     noise = rng.integers(0, 40, size=(720, 1280, 3), dtype=np.uint8)
     # 红底白条纹的「按钮」：x 500-620, y 300-360
@@ -94,10 +95,22 @@ def test_near_black_and_base_size_guard():
     from PIL import Image
     assert jp_vision.near_black(Image.new('RGB', (64, 64), (2, 2, 2)))
     assert not jp_vision.near_black(Image.new('RGB', (64, 64), (90, 90, 90)))
-    # 宽度对齐基准（1280）即可，高度是窗口裁剪
-    assert jp_vision.base_size_ok(Image.new('RGB', (1280, 600)))
-    assert jp_vision.base_size_ok(Image.new('RGB', (1290, 1080)))
+    # 无本地标定时对齐日服模板，高度是窗口裁剪
+    assert jp_vision.base_size() == (1508, 1088)
+    assert jp_vision.base_size_ok(Image.new('RGB', (1508, 600)))
+    assert jp_vision.base_size_ok(Image.new('RGB', (1518, 1080)))
     assert not jp_vision.base_size_ok(Image.new('RGB', (1920, 1080)))
+
+
+def test_fresh_install_preserves_standalone_game_templates():
+    from PIL import Image
+    from touken import jp_window
+
+    frame = Image.new("RGB", (jp_window.WIDTH, jp_window.HEIGHT))
+    for name, xy in [("boot/volume-arrow", (700, 500)), ("home/catalog", (1300, 100))]:
+        frame.paste(jp_vision.load_template(name), xy)
+        assert jp_vision.find(frame, name).score > .99
+    assert jp_vision.normalize_frame(frame).size == frame.size
 
 
 def test_mostly_dark_sees_black_game_area_behind_white_page():

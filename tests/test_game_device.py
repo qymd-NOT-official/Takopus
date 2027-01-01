@@ -262,3 +262,14 @@ def test_ocr_no_match_returns_none(device, monkeypatch):
     monkeypatch.setattr(jp_ocr, 'read_tokens',
                         _fake_tokens([('远征', 0.99, 10.0, 10.0)]))
     assert device.ocr('本丸') is None
+
+
+def test_passive_return_checks_do_not_log_unrelated_text(device, monkeypatch):
+    logs = []
+    monkeypatch.setattr(jp_game_device, '_safe_print', logs.append)
+    monkeypatch.setattr(jp_ocr, 'read_tokens', _fake_tokens([('61/61', .99, 10., 10.)]))
+    assert device.ocr('遠征結果') is None
+    assert device.ocr('帰') is None
+    assert logs == []
+    monkeypatch.setattr(jp_ocr, 'read_tokens', _fake_tokens([('遠征結果', .99, 10., 10.)]))
+    assert device.ocr('遠征結果') == Point(10, 10)

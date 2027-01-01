@@ -21,6 +21,7 @@ class FakeBrowser:
 def test_capture_saves_labeled_frame(monkeypatch, tmp_path):
     monkeypatch.setattr(jp_capture.jp_browser, 'JpBrowser', FakeBrowser)
     monkeypatch.setattr(jp_capture.frames, 'JP_DATA_DIR', tmp_path)
+    monkeypatch.setattr(jp_capture.jp_vision, '_baseline_path', lambda: tmp_path / 'vision.json')
     result = jp_capture.capture('home')
     assert result['width'] == 1280 and not result['near_black']
     saved = list((tmp_path / 'debug' / 'frames').glob('home-*.png'))
