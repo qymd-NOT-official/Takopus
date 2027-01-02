@@ -36,6 +36,75 @@ def test_no_pass_no_team_click(monkeypatch):
     device.click.assert_not_called()
 
 
+@pytest.mark.parametrize('slot', range(1, 5))
+def test_same_map_slot_even_when_label_changes(monkeypatch, slot):
+    nav = raid.JpRaid(Mock())
+    nav._wait = Mock()
+    before = Image.new('RGB', (1508, 1003))
+    selected = before.copy()
+    x = 125 + 332 * (slot - 1)
+    selected.paste('lime', (x+20, 537, x+260, 547))
+    nav.device.screenshot.side_effect = [before, selected]
+    monkeypatch.setattr(raid.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(raid, '_passes', lambda _: 1)
+    nav.open_team(slot)
+    assert [call.args[0].x for call in nav.device.click.call_args_list] == [x+152, 1360]
+    nav.device.screenshot.side_effect = [before, before]
+    nav.device.click.reset_mock()
+    with pytest.raises(raid.SallyStop, match='没有核实'):
+        nav.open_team(slot)
+    assert nav.device.click.call_count == 1
+
+
+def test_loop_needs_both_left_knob_and_off_label():
+    frame = Image.new('RGB', (1508, 1003), 'white')
+    switch = raid.jp_vision.load_template('jp-raid/loop-locked')
+    frame.paste(switch, (724, 253))
+    assert raid._loop_off(frame)
+    frame.paste('white', (724, 253, 791, 333))
+    assert raid._loop_off(frame)
+    assert raid._loop_off(frame.resize((1138, 750)).resize(frame.size))
+    for box in [(794, 276, 855, 330), (867, 282, 912, 322)]:
+        partial = frame.copy()
+        partial.paste('white', box)
+        assert not raid._loop_off(partial)
+    frame.paste(switch.transpose(Image.Transpose.FLIP_LEFT_RIGHT), (724, 253))
+    assert not raid._loop_off(frame)
+
+
+def test_unknown_loop_never_requests_march(monkeypatch):
+    nav = raid.JpRaid(Mock(), save_debug=Mock())
+    nav.device.screenshot.return_value = Image.new('RGB', (1508, 1003))
+    nav.classify = Mock(side_effect=['team'] + ['automarch_dialog'] * 5)
+    nav._automarch_active = Mock(return_value=False)
+    nav._click_hit = nav._wait = Mock()
+    nav._click_near = Mock()
+    monkeypatch.setattr(raid.time, 'sleep', lambda _: None)
+    with pytest.raises(raid.SallyStop, match='自動周回'):
+        nav._configure_march(True)
+    nav._click_near.assert_not_called()
+
+
+@pytest.mark.parametrize('changed', [True, False])
+def test_recheck_loop_after_march_request(monkeypatch, changed):
+    nav = raid.JpRaid(Mock(), save_debug=Mock())
+    nav.classify = Mock(side_effect=['team'] + ['automarch_dialog'] * 3)
+    nav._automarch_active = Mock(return_value=False)
+    nav._click_hit = Mock()
+    nav._wait = Mock()
+    nav._click_near = Mock()
+    monkeypatch.setattr(raid.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(raid, '_loop_off', Mock(side_effect=[True, True, not changed]))
+    monkeypatch.setattr(raid, '_read', lambda *_: '依頼する')
+    if changed:
+        with pytest.raises(raid.SallyStop, match='委托后'):
+            nav._configure_march(True)
+        assert nav._click_near.call_count == 1
+    else:
+        nav._configure_march(True)
+        assert nav._click_near.call_count == 2
+
+
 def test_pass_slots_require_positive_empty_evidence(monkeypatch):
     monkeypatch.setattr(raid, "_winter", lambda _: True)
     frame = Image.new("RGB", (1508, 1003))
@@ -71,6 +140,8 @@ def test_only_acknowledge_explicit_empty_warning_once(monkeypatch, allow, warnin
 
 @pytest.mark.parametrize("title,completed", [
     ("難易度・易クリア！", True), ("難易度・超難クリア！", False), ("", False),
+    ("難易度・乱クリア！", True), ("昼戦の乱 クリア！", True),
+    ("難易度・超難 堅牢の乱クリア！", False), ("乱藤四郎", False),
 ])
 def test_completion_needs_selected_clear_and_return(monkeypatch, title, completed):
     nav = Mock()

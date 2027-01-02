@@ -28,6 +28,19 @@ def roster():
             'sword': {'11': row, '12': dict(row, serial_id=12, level=30, protect=1)}}
 
 
+@pytest.mark.parametrize('change,reason', [
+    ({'sword_id': 98765}, '游戏编号 98765'),
+    ({'sword_id': None}, '刀剑编号'),
+    ({'protect': None}, '锁定状态'),
+    ({'serial_id': None}, '个体编号'),
+])
+def test_union_identifies_unsafe_member_before_selection(change, reason):
+    data = roster()
+    data['sword']['11'].update(change)
+    with pytest.raises(flow.SallyStop, match=reason):
+        flow.plans(data, 'union', None)
+
+
 def test_compose_requires_whitelist_and_locked_spare(monkeypatch):
     data = roster()
     data['sword']['13'] = dict(data['sword']['12'], serial_id=13, sword_id=35)

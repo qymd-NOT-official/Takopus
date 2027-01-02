@@ -248,6 +248,21 @@ def test_sixth_position_click_hits_button(monkeypatch):
     assert abs(nav.device.click.call_args.args[0].y - 776) <= 2
 
 
+def test_picker_blank_badge_and_enabled_button_are_independent():
+    frame = Image.new('RGB', (1508, 1003), 'white')
+    frame.paste('#d67808', (1335, 238, 1395, 317))
+    frame.paste('white', (1355, 249, 1375, 291))
+    frame.putpixel((129, 276), (120, 120, 120))
+    frame.paste('gray', (127, 230, 152, 233))
+    assert editor._available_row(frame, 300)
+    badge = frame.copy()
+    badge.paste('black', (132, 263, 147, 265))
+    assert not editor._available_row(badge, 300)
+    for color in ('gray', 'red', 'white'):
+        frame.paste(color, (1335, 238, 1395, 317))
+        assert not editor._available_row(frame, 300)
+
+
 @pytest.mark.parametrize('badge', ['二ノ五', '二ノ六', ''])
 def test_assigned_row_requires_exact_badge(monkeypatch, badge):
     monkeypatch.setattr(editor, '_picker_title', lambda im: True)

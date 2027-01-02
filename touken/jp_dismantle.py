@@ -43,11 +43,18 @@ def checked_groups(data):
         raise SallyStop('部队与刀帐不完整，未选刀')
     grouped = defaultdict(list)
     for serial, row in roster.items():
-        found = sword_db.find_game_sword(row['sword_id'])
-        if (not found or str(row.get('serial_id')) != serial
-                or type(row.get('protect')) is not int or row['protect'] not in (0, 1)):
-            raise SallyStop('有成员身份不明，无法排除重名')
+        sid = row.get('sword_id')
+        if type(sid) is not int or sid <= 0:
+            raise SallyStop('刀帐中有刀剑编号缺失或格式异常，请重新进入结成同步，未选刀')
+        found = sword_db.find_game_sword(sid)
+        if not found:
+            raise SallyStop(f'刀帐资料未收录游戏编号 {sid}，无法排除重名，请更新刀帐资料，未选刀')
         catalog, info, form = found
+        label = info.get('name_zh') or info['name']
+        if str(row.get('serial_id')) != serial:
+            raise SallyStop(f'{label}（游戏编号 {sid}）个体编号不完整，请重新进入结成同步，未选刀')
+        if type(row.get('protect')) is not int or row['protect'] not in (0, 1):
+            raise SallyStop(f'{label}（游戏编号 {sid}）锁定状态不明，请重新进入结成同步，未选刀')
         grouped[info['name']].append((serial, row, catalog, info, form))
     return grouped
 

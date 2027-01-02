@@ -358,15 +358,22 @@ def _picker_numbers(image, y):
 
 
 def _available_row(image, y):
-    # 所属部队列必须空白，決定按钮必须可用，防止误抽其他部队成员。
-    badge = np.asarray(image.crop((127, y-71, 152, y+7)).convert('RGB'))
-    return badge.min() > 170 and _enabled_button(image, y)
+    return _blank_badge(image, y) and _enabled_button(image, y)
+
+
+def _blank_badge(image, y):
+    # 队号在刀名上方约 32 像素。避开行分隔线，容许孤立噪点，但不放过成行的笔画。
+    badge = np.asarray(image.crop((127, y-66, 152, y+3)).convert('L'))
+    ink = badge <= 170
+    return ink.sum() <= 3 and ink.sum(axis=1).max() <= 1 and ink.sum(axis=0).max() <= 1
 
 
 def _enabled_button(image, y):
-    button = np.asarray(image.crop((1338, y-57, 1390, y)).convert('RGB'))
-    return ((button[:, :, 0] > 180) &
-                                  (button[:, :, 2] < 90)).mean() > .55
+    # 決定是橙底白字。左右两边都要有橙底，避免中心白字、折角和缩放影响。
+    button = np.asarray(image.crop((1338, y-57, 1390, y)).convert('RGB'), dtype=np.int16)
+    r, g, b = button.transpose(2, 0, 1)
+    orange = (r > 170) & (r-g > 40) & (g-b > 45)
+    return all(edge.mean() > .75 for edge in (orange[:, :9], orange[:, -9:]))
 
 
 def _picker_candidate(image, name, target):
@@ -401,7 +408,8 @@ def _picker_candidate(image, name, target):
                 if labels != [badge] or not _enabled_button(image, y):
                     raise jp_sally.SallyStop(f'未确认所属位置{badge}或決定按钮')
             elif not _available_row(image, y):
-                raise jp_sally.SallyStop('未确认该行未编队且可选，停止换人')
+                reason = '所属部队栏不为空' if not _blank_badge(image, y) else '未确认橙色「決定」按钮'
+                raise jp_sally.SallyStop(f'{reason}，停止换人')
         hits.append(y)
     if len(hits) > 1:
         raise jp_sally.SallyStop('选刀列表有多振符合条件，停止换人')

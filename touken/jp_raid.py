@@ -14,6 +14,7 @@ from .jp_sally import SallyStop
 # jp-raid 的手形、首圈归来后的第六个空槽、周回锁、说明气泡边缘和箭头均裁自 2026-12-30
 # 日服冬季联队战 JpGameDevice.screenshot(force=True) 原帧 1508×1003。
 DIFFICULTIES = ('易', '普', '難', '超難')
+RAN_TITLES = ('昼戦の乱', '夜戦の乱', '昼夜の乱', '遠戦の乱', '堅牢の乱')
 
 
 def _read(image, box):
@@ -23,7 +24,13 @@ def _read(image, box):
 def _clear_title(image, difficulty):
     title = _read(image, (200, 305, 1300, 475))
     title = ''.join(title.split()).replace('·', '・')
-    return f'難易度・{DIFFICULTIES[difficulty-1]}クリア' in title
+    level = DIFFICULTIES[difficulty-1]
+    if f'難易度・{level}クリア' in title:
+        return True
+    # 乱替代原图位，结算可能只显示乱的名字。若同时标有普通难度，仍须相符。
+    if any(f'難易度・{other}' in title for other in DIFFICULTIES if other != level):
+        return False
+    return any(f'{name}クリア' in title for name in ('難易度・乱', *RAN_TITLES))
 
 
 def _guide(image, *, on_map=False):
@@ -34,12 +41,18 @@ def _guide(image, *, on_map=False):
                for edge in edges)
 
 
-def _difficulty(image, difficulty):
-    # 右上角的「済」不属于难度名。
-    x = 125 + 332 * (difficulty - 1)
-    label = _read(image, (x, 360, x+270, 416))
-    return ('難易度' in label
-            and label.split('難易度')[-1].strip(' ·・') == DIFFICULTIES[difficulty-1])
+def _loop_off(image):
+    # 从同一张实测图中单独核对左侧滑块和右侧「切」。已解锁时锁标会消失，
+    # 开关对比度也会变化；不能只凭锁或按钮底色判断。
+    if image.size != (1508, 1003):
+        return False
+    switch = jp_vision.load_template('jp-raid/loop-locked')
+    area = image.crop((740, 230, 994, 370))
+    knob = jp_vision.match(area, switch.crop((72, 25, 128, 74)), threshold=.90)
+    label = jp_vision.match(area, switch.crop((143, 29, 188, 69)), threshold=.90)
+    return (knob is not None and label is not None
+            and abs((label.nx - knob.nx) * area.width - 65.5) <= 3
+            and abs((label.ny - knob.ny) * area.height) <= 3)
 
 
 def _winter(image):
@@ -103,13 +116,14 @@ class JpRaid(jp_sortie.JpSortie):
         if not _passes(image):
             raise NoPasses
         x = 125 + 332 * (difficulty - 1)
-        if not _difficulty(image, difficulty):
-            raise SallyStop('没认出指定的难度卡片，停止选图')
+        # 普通与乱共用同一图位，点选前后均由 _passes 确认活动页。
         if not _selected(image, difficulty):
             self.device.click(Point(x+152, 445))
             time.sleep(1)
         image = self.device.screenshot(force=True)
-        if not (_passes(image) and _difficulty(image, difficulty) and _selected(image, difficulty)):
+        if not _passes(image):
+            raise NoPasses
+        if [slot for slot in range(1, 5) if _selected(image, slot)] != [difficulty]:
             raise SallyStop('没有核实联队战难度，请先看完活动说明')
         self.device.click(Point(1360, 790))
         self._wait({'team'}, jp_sally.NAV_TIMEOUT, {'loading', 'map', 'unknown'}, '联队战部队选择')
@@ -122,9 +136,18 @@ class JpRaid(jp_sortie.JpSortie):
         self._click_hit('team/automarch-active' if active else 'edo/march-auto',
                         '自动行军设置', image=image)
         self._wait({'automarch_dialog'}, 12, {'loading', 'team'}, '核对自动行军')
-        image = self.device.screenshot(force=True)
-        if not jp_vision.find(image, 'jp-raid/loop-locked', roi=(.44, .23, .22, .14), threshold=.93):
-            raise SallyStop('未能确认自动周回处于锁定关闭状态，停止出阵')
+        # 等弹窗动画结束，连续两帧确认，避免把切换中的滑块当成已关闭。
+        previous_off = False
+        for _ in range(5):
+            image = self.device.screenshot(force=True)
+            off = self.classify(image) == 'automarch_dialog' and _loop_off(image)
+            if off and previous_off:
+                break
+            previous_off = off
+            time.sleep(.3)
+        else:
+            self._save_debug(image)
+            raise SallyStop('未确认自動周回为「切」，请关闭周回后重试，未出阵')
         if not active:
             if _read(image, (790, 711, 1016, 792)) != '依頼する':
                 raise SallyStop('未确认单圈行军委托按钮')
@@ -133,6 +156,9 @@ class JpRaid(jp_sortie.JpSortie):
             time.sleep(1.3)
         image = self.device.screenshot(force=True)
         if self.classify(image) == 'automarch_dialog':
+            if not _loop_off(image):
+                self._save_debug(image)
+                raise SallyStop('委托后未确认自動周回为「切」，停止出阵')
             self._click_near('dialog/automarch-request', jp_sally.DIALOG_CLOSE_OFFSET,
                              '关闭自动行军设置', image=image)
         self._wait({'team'}, 12, {'automarch_dialog', 'loading'}, '返回选队页')

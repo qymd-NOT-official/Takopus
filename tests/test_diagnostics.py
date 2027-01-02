@@ -62,6 +62,22 @@ class ExpeditionScheduleSummaryTests(unittest.TestCase):
 
 
 class DiagnosticBundleTests(unittest.TestCase):
+    def test_excludes_archive_and_redacts_player_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data, logs, debug, program = self._fixture(Path(tmp))
+            archive = debug / "youzu-archive"
+            archive.mkdir()
+            (archive / "history.log").write_text("private-history", encoding="utf-8")
+            (debug / "HttpRequestCollect-old.log").write_text("private-data", encoding="utf-8")
+            (debug / "normal.log").write_text('test?uid=12345678 {"user_id":98765432}', encoding="utf-8")
+            bundle = build_diagnostic_bundle(data_root=data, log_dir=logs, debug_dir=debug,
+                                             bundle_root=program)
+            with zipfile.ZipFile(BytesIO(bundle.content)) as z:
+                combined = b"".join(z.read(name) for name in z.namelist())
+            for value in (b"private-history", b"private-data", b"12345678", b"98765432"):
+                self.assertNotIn(value, combined)
+            self.assertIn(b"test?uid=<REDACTED>", combined)
+
     def _fixture(self, root: Path):
         data = root / "Users" / "Alice" / "AppData" / "Local" / "Maamaru"
         logs = data / "logs"

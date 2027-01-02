@@ -24,7 +24,7 @@ _TEXT_TAIL_BYTES = 512 * 1024
 _DEBUG_FILE_LIMIT = 6
 _PANEL_LOG_LIMIT = 1000
 _SECRET_PATTERN = re.compile(
-    r"(?i)(token|secret|password|passwd|api[_-]?key|access[_-]?key)"
+    r"(?i)(token|secret|password|passwd|api[_-]?key|access[_-]?key|\buid|\buser[_-]?id)"
     r"(\s*[\"']?\s*[:=]\s*[\"']?)([^\s,;\"']+)"
 )
 _BEARER_PATTERN = re.compile(r"(?i)(authorization\s*:\s*bearer\s+)([^\s,;\"']+)")
@@ -99,7 +99,9 @@ def _debug_logs(debug_dir: Path) -> list[tuple[str, str]]:
         return []
     candidates = [
         path for path in debug_dir.rglob("*")
-        if path.is_file() and not path.is_symlink() and path.suffix.lower() in {".log", ".txt"}
+        if "youzu-archive" not in (part.lower() for part in path.relative_to(debug_dir).parts)
+        and not path.name.lower().startswith("httprequestcollect")
+        and path.is_file() and not path.is_symlink() and path.suffix.lower() in {".log", ".txt"}
     ]
     candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
     output = []
