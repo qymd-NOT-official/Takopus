@@ -436,6 +436,8 @@ def start_listener(launch_browser_if_needed: bool = True) -> dict:
         if _listener is None:
             _listener = JpListener(launch=launch_browser_if_needed)
         if launch_browser_if_needed:
+            from .jp_window import follow_window
+            follow_window()  # 已有独立窗口时不再经过 launch_browser，也要恢复排版。
             _listener._launch = True
             _listener._relaunch_requested = True
         _listener.start()

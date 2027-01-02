@@ -15,13 +15,21 @@ _INSTALL = r"""
       !['play.games.dmm.com', 'pc-play.games.dmm.com'].includes(location.hostname) ||
       !/^\/(play|game)\/tohken\/?$/.test(location.pathname)) return false;
   const frame = document.querySelector('iframe#game_frame');
-  if (!frame || !frame.src || frame.offsetWidth !== 1136 || frame.offsetHeight < 640)
+  if (!frame || !frame.src || frame.clientWidth !== 1136 || frame.clientHeight < 640)
     return false;
   const src = new URL(frame.src);
   if (src.protocol !== 'https:' ||
       !['osapi.dmm.com','osapi.games.dmm.com'].includes(src.hostname) ||
       !src.pathname.startsWith('/gadgets/')) return false;
-  if (frame.hasAttribute('data-takopus')) return true;
+  const fit = () => frame.style.setProperty('--takopus-fit',
+      Math.min(innerWidth / 1136, innerHeight / 640));
+  if (frame.hasAttribute('data-takopus') && getComputedStyle(frame).position === 'fixed'
+      && getComputedStyle(frame).transform !== 'none') {
+    const width = Math.min(innerWidth, innerHeight * 1136 / 640);
+    if (Math.abs(frame.getBoundingClientRect().width - width) > 1) fit();
+    return true;
+  }
+  frame.__takopusCleanup?.();
   const style = document.createElement('style');
   style.textContent = `
     html:has(#game_frame[data-takopus]) {overflow:hidden!important}
@@ -36,8 +44,6 @@ _INSTALL = r"""
       clip-path:inset(0 0 calc(100% - 640px) 0)!important;
     }`;
   document.head.append(style);
-  const fit = () => frame.style.setProperty('--takopus-fit',
-      Math.min(innerWidth / 1136, innerHeight / 640));
   fit();
   frame.setAttribute('data-takopus','');
   if (getComputedStyle(frame).position !== 'fixed') {
@@ -55,15 +61,22 @@ _INSTALL = r"""
     document.head.append(icon);
   }
   addEventListener('resize',fit);
-  const observer = new MutationObserver(() => {
-    if (frame.isConnected) return;
+  const cleanup = () => {
     observer.disconnect();
+    delete frame.__takopusCleanup;
+    frame.removeAttribute('data-takopus');
+    frame.style.removeProperty('--takopus-fit');
     icon.remove();
     if (document.title === '刀剣乱舞 ONLINE') document.title = oldTitle;
     removeEventListener('resize',fit);
     style.remove();
+  };
+  frame.__takopusCleanup = cleanup;
+  const observer = new MutationObserver(() => {
+    if (!frame.isConnected || frame.src !== src.href) cleanup();
   });
   observer.observe(document.body,{childList:true,subtree:true});
+  observer.observe(frame,{attributes:true,attributeFilter:['src']});
   return true;
 })()
 """
@@ -74,6 +87,22 @@ MEASURE = """(() => {
   const r = f.getBoundingClientRect();
   return [innerWidth,innerHeight,r.left,r.top,r.width,r.width*640/1136];
 })()"""
+
+
+def _watch_page(socket, install):
+    """页面跳转立即重排，空闲时也检查，兼容原地换框或刷新通知丢失。"""
+    socket.call('Page.enable')
+    while True:
+        installed = socket.call('Runtime.evaluate', {
+            'expression': install, 'returnByValue': True,
+        }).get('result', {}).get('value')
+        if not installed:
+            return
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            event = socket.backlog.pop(0) if socket.backlog else socket.recv()
+            if event is None or event.get('method') == 'Page.frameNavigated':
+                break
 
 
 def _follow_window():
@@ -90,38 +119,34 @@ def _follow_window():
     while True:
         time.sleep(1)
         targets = jp_listener._http_json('/json/list')
-        if not targets:
+        if not targets and not jp_listener.debug_port_alive():
             if time.monotonic() > deadline:
                 return
             continue
-        deadline = time.monotonic() + 5
-        pages = [p for p in targets if jp_browser_probe.is_game_page(p)]
+        deadline = time.monotonic() + 30
+        pages = [p for p in targets or [] if jp_browser_probe.is_game_page(p)]
         if len(pages) != 1:
             continue
         try:
             socket = jp_listener._CdpSocket(pages[0]['webSocketDebuggerUrl'])
             try:
-                socket.call('Page.enable')
-                while True:
-                    installed = socket.call('Runtime.evaluate', {
-                        'expression': install, 'returnByValue': True,
-                    }).get('result', {}).get('value')
-                    if not installed:
-                        time.sleep(1)
-                        break
-                    # 排版由网页随窗口大小调整。只在页面重新加载时再安装。
-                    while True:
-                        event = socket.backlog.pop(0) if socket.backlog else socket.recv()
-                        if event and event.get('method') == 'Page.frameNavigated':
-                            break
+                _watch_page(socket, install)
             finally:
                 socket.close()
         except (RuntimeError, TimeoutError, OSError, WebSocketException):
             continue
 
 
+_watcher = None
+_watch_lock = threading.Lock()
+
+
 def follow_window():
-    threading.Thread(target=_follow_window, name='jp-window', daemon=True).start()
+    global _watcher
+    with _watch_lock:
+        if _watcher is None or not _watcher.is_alive():
+            _watcher = threading.Thread(target=_follow_window, name='jp-window', daemon=True)
+            _watcher.start()
 
 
 # 旧运行帧 1508×1003 中游戏左上角 (35,80)，原图 1420×800。
