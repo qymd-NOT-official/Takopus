@@ -8,6 +8,7 @@ SortieMixin 保留现有国服调用入口；SortieLoopMixin 可与其他服的�
 import time
 
 from ..injury_recovery import recover_injury_stream
+from ..team_state import march_stop_injury
 from ..flow_control import BattleProgress, FlowAborted
 from .report_judge import Verdict, _equip_warning_status, _is_fail
 from .sortie_cn import CnSortieViewMixin, _parse_fragment_counts, _parse_popup_map
@@ -505,9 +506,8 @@ class SortieLoopMixin:
                 # ——刷花实测：_enable_auto_march 会静默失败，不能全指望委托
                 march_button = self._find_march_continue(cfg)
                 if march_button:
-                    field_injury = self._team_injury_status(cfg)
-                    if field_injury and self._injury_reaches_threshold(
-                            field_injury, repair_threshold):
+                    field_injury = march_stop_injury([self._team_injury_status(cfg)], repair_threshold)
+                    if field_injury:
                         yield f"[出阵] 🩹 局内检测到{field_injury}，已达到手入阈值，不再继续行军"
                         if not self._return_home_from_march(cfg):
                             end_loop("sortie.interrupted", "unknown",

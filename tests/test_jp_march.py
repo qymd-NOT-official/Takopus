@@ -635,84 +635,54 @@ def test_result_banner_is_not_formation(monkeypatch):
     assert not jp_march._is_formation_screen(None)
 
 
-def _full_field(monkeypatch, *, texts=('一', '92', '40/40', '三日月宗近'), score=.99):
-    from types import SimpleNamespace
+def _full_field(monkeypatch, *, hp=40, top=211, tokens=()):
     image = Image.new('RGB', (1508, 1003))
-    image.paste((60, 204, 11), (392, 270, 471, 273))
+    image.paste('white', (648, top, 653, top+96))
+    left = 384 if top == 216 else 392
+    if top == 216:
+        image.paste('white', (114, top, 125, top+96))
+    image.paste((60, 204, 11), (left, top+59, left+round(79*hp/40), top+62))
     payload = _injury_payload(40)
-    payload['sword']['101']['level'] = 92
     payload['party']['1']['status'] = 1
-
-    def recognize(areas):
-        assert len(areas) == 4
-        return [(text, score) for text in texts], None
-
-    monkeypatch.setattr(jp_march.jp_ocr, '_get_engine',
-                        lambda: SimpleNamespace(text_rec=recognize))
+    monkeypatch.setattr(jp_march.jp_ocr, 'read_tokens', lambda _: tokens)
+    monkeypatch.setattr(jp_march.jp_ocr, 'read', lambda _: [(f'{hp}/40', .99)])
     return image, payload
 
 
-@pytest.mark.parametrize('texts,score', [
-    (('二', '92', '40/40', '三日月宗近'), .99),
-    (('一', '93', '40/40', '三日月宗近'), .99),
-    (('一', '92', '39/40', '三日月宗近'), .99),
-    (('一', '92', '41/41', '三日月宗近'), .99),
-    (('一', '92', '40/40', '未知'), .99),
-    (('一', '92', '40/40', '三日月宗近'), .85),
+@pytest.mark.parametrize('top', [211, 216])
+def test_field_does_not_require_level_name_or_perfect_bar(monkeypatch, top):
+    image, _ = _full_field(monkeypatch, top=top, tokens=[('???', .55, 90, 90)])
+    image.paste('gray', (462, top+59, 464, top+62))
+    monkeypatch.setattr(jp_march.jp_ocr, 'read', lambda _: pytest.fail('不应逐振读数'))
+    assert jp_march._field_injuries(image, _expected(), 'heavy') == [('第1位', None)]
+
+
+@pytest.mark.parametrize('label,expected', [
+    ('重傷', '重伤'), ('中傷', '中伤'), ('軽傷', '轻伤'), ('重伤', '重伤'),
 ])
-def test_field_rejects_wrong_identity_or_hp(monkeypatch, texts, score):
-    image, payload = _full_field(monkeypatch, texts=texts, score=score)
-    assert not jp_march._field_rows(image, 1, _expected(), payload)
+def test_field_reads_localized_injury_stamps(monkeypatch, label, expected):
+    image, _ = _full_field(monkeypatch, tokens=[(label, .98, 200, 50)])
+    assert jp_march._field_injuries(image, _expected(), 'heavy') == [('第1位', expected)]
 
 
-def test_field_isolated_bar_noise_but_not_missing_column(monkeypatch):
-    image, payload = _full_field(monkeypatch)
-    image.putpixel((470, 271), (180, 180, 180))
-    assert jp_march._field_rows(image, 1, _expected(), payload)
-    image.putpixel((470, 272), (180, 180, 180))
-    with pytest.raises(jp_sally.SallyStop, match='第1位三日月宗近.*血条不完整'):
-        jp_march._verify_field(None, image, None, 1, _expected(), payload, None)
+def test_vertical_heavy_overrides_light(monkeypatch):
+    image, _ = _full_field(monkeypatch, tokens=[
+        ('軽傷', .99, 90, 35), ('重', .97, 212, 37), ('傷', .99, 214, 65)])
+    with pytest.raises(jp_sally.SallyStop, match='重伤'):
+        jp_march._guard_march(jp_march._field_injuries(image, _expected(), 'heavy'), 'heavy')
 
 
-@pytest.mark.parametrize('second,ok', [('４０／４０', True), ('10/40', False)])
-def test_field_retry_only_accepts_same_reading(monkeypatch, second, ok):
-    from types import SimpleNamespace
-    image, payload = _full_field(monkeypatch)
-    sizes = []
-
-    def recognize(areas):
-        sizes.append(areas[0].shape[0])
-        hp = ('40 / 40', .89) if len(sizes) == 1 else (second, .99)
-        return [('一', .99), ('92', .99), hp, ('三日月宗近', .99)], None
-
-    monkeypatch.setattr(jp_march.jp_ocr, '_get_engine', lambda: SimpleNamespace(text_rec=recognize))
-    assert jp_march._field_rows(image, 1, _expected(), payload) is ok
-    assert sizes == [96, 64]
-
-
-@pytest.mark.parametrize('texts,reason', [
-    (('一', '92', '40/40', '五虎退'), '刀名'),
-    (('二', '92', '40/40', '三日月宗近'), '部队编号'),
-    (('一', '91', '40/40', '三日月宗近'), '等级'),
-    (('一', '92', '10/40', '三日月宗近'), '重伤'),
-    (('一', '92', '35/40', '三日月宗近'), '轻伤'),
-])
-def test_field_failure_reports_slot_and_reason(monkeypatch, texts, reason):
-    image, payload = _full_field(monkeypatch, texts=texts)
-    with pytest.raises(jp_sally.SallyStop, match=f'第1位三日月宗近.*{reason}.*停止行军'):
-        jp_march._verify_field(None, image, None, 1, _expected(), payload, None)
-
-
-def test_field_wide_card_uses_actual_hp_bar(monkeypatch):
-    image, payload = _full_field(monkeypatch)
-    image.paste((220, 192, 135), (84, 216, 114, 315))
-    image.paste('white', (114, 216, 125, 315))
-    # 旧位置始终有绿色，不能用它掩盖新位置的缺血。
-    assert not jp_march._field_rows(image, 1, _expected(), payload)
-    image.paste((60, 204, 11), (384, 275, 464, 278))
-    assert jp_march._field_rows(image, 1, _expected(), payload)
-    image.paste('gray', (463, 275, 464, 278))
-    assert not jp_march._field_rows(image, 1, _expected(), payload)
+def test_confirmed_injury_retreats_without_advancing(monkeypatch, templates_ready):
+    host, _, _ = make_host()
+    _scripted(host, ['result', 'field', 'home'])
+    image, payload = _full_field(monkeypatch, tokens=[('重傷', .99, 205, 55)])
+    host.device.screenshot = lambda **k: image.copy()
+    hits = _record_hits(host)
+    _fake_find(monkeypatch, {jp_march.RETREAT_BUTTON_TEMPLATE: _hit()}, [])
+    with pytest.raises(jp_sally.SallyStop, match='重伤.*已撤回本丸'):
+        jp_march.march_stream(host, None, 1, expected_team=_expected(), expected_payload=payload)
+    assert not hits
+    assert len(host.device.clicks) == 2  # 结算翻页、帰城
 
 
 @pytest.mark.parametrize('screens', [
@@ -737,7 +707,7 @@ def test_field_requires_both_frames_and_rechecks_updates(monkeypatch, templates_
     first, payload = _full_field(monkeypatch)
     second = first.copy()
     if problem == 'bar':
-        second.paste((200, 200, 200), (470, 270, 471, 273))
+        second.paste('gray', (392, 270, 471, 273))
     if problem == 'extra':
         second.paste('white', (480, 316, 651, 406))
     frames = iter([first, second, second])
@@ -752,28 +722,16 @@ def test_field_requires_both_frames_and_rechecks_updates(monkeypatch, templates_
     assert not hits
 
 
-@pytest.mark.parametrize('level,ok', [('93', True), ('92', True), ('91', False), ('9?', False)])
-def test_field_after_result_allows_consistent_level_gain(monkeypatch, level, ok):
-    image, payload = _full_field(monkeypatch, texts=('一', level, '40/40', '三日月宗近'))
-    levels = {}
-    for _ in range(2):
-        assert jp_march._field_rows(image, 1, _expected(), payload, battle_levels=levels) is ok
-    if ok:
-        _full_field(monkeypatch, texts=('一', '94', '40/40', '三日月宗近'))
-        assert not jp_march._field_rows(image, 1, _expected(), payload, battle_levels=levels)
-
-
 @pytest.mark.parametrize('hp,threshold,allowed', [
     (39, 'light', True), (36, 'light', True), (35, 'light', False), (35, 'medium', True), (35, 'heavy', True),
     (22, 'medium', False), (22, 'heavy', True), (10, 'heavy', False),
 ])
-@pytest.mark.parametrize('fresh', [True, False])
+@pytest.mark.parametrize('fresh,top', [(True, 211), (False, 211), (False, 216)])
 def test_march_uses_same_injury_limit_for_data_and_screen(monkeypatch, templates_ready,
-                                                          fresh, hp, threshold, allowed):
+                                                          fresh, top, hp, threshold, allowed):
     host, _, _ = make_host()
     _scripted(host, ['result', 'field', 'home'] if fresh else ['result', 'field', 'field', 'home'])
-    image, payload = _full_field(monkeypatch, texts=('一', '93', f'{hp}/40', '三日月宗近'))
-    image.paste('gray', (392+round(79*hp/40), 270, 471, 273))
+    image, payload = _full_field(monkeypatch, hp=hp, top=top)
     host.device.screenshot = lambda **k: image.copy()
     hits = _record_hits(host)
     watch = FakeWatch(_injury_payload(hp)) if fresh else FakeWatch(payload, age=100)
@@ -789,11 +747,28 @@ def test_march_uses_same_injury_limit_for_data_and_screen(monkeypatch, templates
         assert not hits
 
 
-def test_permitted_light_injury_still_needs_consistent_bar_and_frames(monkeypatch):
-    seen = {}
-    for hp, ok in [(35, True), (34, False)]:
-        image, payload = _full_field(monkeypatch, texts=('一', '92', f'{hp}/40', '三日月宗近'))
-        assert not jp_march._field_rows(image, 1, _expected(), payload, injury_threshold='heavy')
-        image.paste('gray', (392+round(79*hp/40), 270, 471, 273))
-        assert jp_march._field_rows(image, 1, _expected(), payload,
-                                    injury_threshold='heavy', readings_seen=seen) is ok
+@pytest.mark.parametrize('values', [[], [('1/40', .6)], [('0/40', .99)], [('41/40', .99)]])
+def test_unclear_damaged_row_stops(monkeypatch, values):
+    image, _ = _full_field(monkeypatch, hp=10)
+    monkeypatch.setattr(jp_march.jp_ocr, 'read', lambda _: values)
+    with pytest.raises(jp_sally.SallyStop, match='第1位.*停止行军'):
+        jp_march._field_injuries(image, _expected(), 'heavy')
+
+
+def test_injury_retreat_never_accepts_unknown_prompt(monkeypatch, templates_ready):
+    host, _, _ = make_host()
+    _scripted(host, ['result', 'field', 'dialog', 'home'])
+    image, payload = _full_field(monkeypatch, tokens=[('軽傷', .99, 205, 55)])
+    host.device.screenshot = lambda **k: image.copy()
+    hits = _record_hits(host)
+    _fake_find(monkeypatch, {jp_march.RETREAT_BUTTON_TEMPLATE: _hit()}, [])
+    with pytest.raises(jp_sally.SallyStop, match='认不出窗的内容'):
+        jp_march.march_stream(host, None, 1, expected_team=_expected(), expected_payload=payload)
+    assert not hits
+
+
+def test_missing_stamp_does_not_hide_unsafe_bar(monkeypatch):
+    image, _ = _full_field(monkeypatch, hp=8)
+    monkeypatch.setattr(jp_march.jp_ocr, 'read', lambda _: [('38/40', .99)])
+    with pytest.raises(jp_sally.SallyStop, match='生存栏与读数不符'):
+        jp_march._field_injuries(image, _expected(), 'heavy')

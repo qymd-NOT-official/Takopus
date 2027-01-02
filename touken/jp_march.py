@@ -36,7 +36,7 @@
 - 王点前撤退只在「下一脚就是王点」判定明确成立时才撤；小地图读不出
   停止行军。判据见 _boss_ahead。
 - 推进前核对战后全员伤势，编制不符或重伤时停止。没有新数据时，
-  连续两帧逐位核对身份、等级、生存和血条，伤势未达所选停止条件才推进。
+  核对我方伤势章和生存栏，画面不明时不推进。
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ import re
 import time
 import unicodedata
 
-from . import jp_ocr, jp_party, jp_sally, jp_vision, sword_db, team_state, youzu_log
+from . import jp_ocr, jp_party, jp_sally, jp_vision, team_state, youzu_log
 from .device_adapter import Point
 
 # 六个阵形按钮模板（formation/xxx 命名空间）。键是面板参数用的中文阵名
@@ -324,13 +324,8 @@ def _check_advance(watch, team_no, expected_team, since, *, injury_threshold='li
             {(m.slot, m.serial_id) for m in expected_team.members} !=
             {(m.slot, m.serial_id) for m in snapshot.members}):
         raise jp_sally.SallyStop('战后编制与出阵成员无法核对，已停止行军')
-    heavy = [m for m in snapshot.members if m.injury == '重伤']
-    if heavy:
-        names = '、'.join(m.name or f'#{m.serial_id}' for m in heavy)
-        raise jp_sally.SallyStop(f'{names}现在是重伤，已停止行军，请先手入或换人')
-    for member in snapshot.members:
-        if member.injury and team_state.injury_reaches_threshold(member.injury, injury_threshold):
-            raise jp_sally.SallyStop(f'{member.name or member.serial_id}已{member.injury}，按伤势条件停止行军')
+    _guard_march([(m.name or f'#{m.serial_id}', m.injury) for m in snapshot.members],
+                 injury_threshold)
     if snapshot.observed_at <= expected_team.observed_at:
         return False
     if jp_party.party_status(latest[1], team_no) != 3:
@@ -341,150 +336,93 @@ def _check_advance(watch, team_no, expected_team, since, *, injury_threshold='li
     return True
 
 
-def _field_text(text):
-    return ''.join(unicodedata.normalize('NFKC', text).split())
+class _InjuryStop(jp_sally.SallyStop):
+    """已确认达到撤退条件，区别于无法确认画面。"""
 
 
-def _field_rows(image, team_no, expected_team, expected_payload, *, battle_levels=None,
-                injury_threshold='light', readings_seen=None, problems=None):
-    """日服 1508 宽行军决策页。逐行比对部队、等级、生存、姓名和整条生存槽。"""
+def _guard_march(observations, threshold):
+    severity = team_state.march_stop_injury((injury for _, injury in observations), threshold)
+    if severity:
+        names = '、'.join(name for name, injury in observations if injury == severity)
+        raise _InjuryStop(f'{names}已{severity}，按伤势条件停止行军')
+
+
+def _field_injuries(image, expected_team, threshold):
+    """只读我方。两种日服布局的状态卡右缘相同，上沿随行距略有变化。"""
     import numpy as np
 
-    def reject(reason):
-        if problems is not None:
-            problems.append(reason)
-        return False
-
-    if not expected_team or expected_team.team_no != team_no or not expected_payload:
-        return reject('缺少出阵时的编队资料')
     image = jp_vision.normalize_frame(image).convert('RGB')
     if image.width != 1508 or image.height < 820:
-        return reject('行军画面尺寸不符')
-    records = jp_party._sword_map(expected_payload)
-    members = {m.slot: m for m in expected_team.members}
-    areas, expected, bars, rows = [], [], {}, []
-    # 同为 1508 宽，日服鸟羽实机的队号金底和白卡分界在 x=114，
-    # 早期 march-cal 帧在 x=128。只按卡片定位，不能挑一条看起来满血的槽。
-    strip = np.asarray(image.crop((85, 219, 96, 309)), dtype=int)
-    gold = ((strip[:, :, 0] > 190) & (strip[:, :, 1] > 165)
-            & (strip[:, :, 2] < 185) & (strip[:, :, 0] - strip[:, :, 2] > 50))
-    white = (np.asarray(image.crop((116, 0, 124, image.height))) > 235).all(2).mean(1) > .8
-    wide = gold.mean() > .6 and white[220:276].all()
-    boxes = (((84, 221, 114, 260), (577, 215, 624, 244),
-              (535, 263, 624, 292), (118, 281, 371, 313)) if wide else
-             ((99, 216, 128, 248), (576, 215, 629, 238),
-              (534, 260, 630, 282), (132, 276, 371, 305)))
-    for slot in range(1, 7):
-        y = round((slot - 1) * 102.2)
-        member = members.get(slot)
-        if member is None:
-            # 未编入的位置不能多出一张白底状态卡。
-            if (np.asarray(image.crop((480, 214+y, 651, 304+y))) > 235).all(2).mean() > .5:
-                return reject(f'第{slot}位原为空位，画面出现了额外成员')
-            continue
-        if wide:
-            # 从每行白卡左边缘找上沿，避免固定行距误差逐行累积。
-            starts = [top for top in range(216+y-15, 216+y+16)
-                      if not white[top-1] and white[top:top+60].all()]
-            if len(starts) != 1:
-                return reject(f'第{slot}位状态卡位置不明')
-            y = starts[0] - 216
-        record = records.get(member.serial_id, {})
-        level = record.get('level')
-        sword_id = record.get('sword_id')
-        info = sword_db.find_game_sword(sword_id) if type(sword_id) is int else None
-        if (type(level) is not int or level < 1 or not info or not info[1].get('name')
-                or not member.hp_max or not member.hp):
-            return reject(f'第{slot}位出阵时的刀名、等级或生存资料不全')
-        rows.append(f"第{slot}位{info[1]['name']}")
-        bar = np.asarray(image.crop((384, 275+y, 464, 278+y) if wide else
-                                    (392, 270+y, 471, 273+y)))
-        bars[len(expected)+2] = (bar, member)
-        expected.extend(['一二三四五'[team_no-1], str(level),
-                         f'{member.hp_max}/{member.hp_max}', info[1]['name']])
-        for left, top, right, bottom in boxes:
-            area = image.crop((left, y+top, right, y+bottom))
-            areas.append(area)
-    # 每块只有一行，直接批量识别，不通过检测框猜行号。
-    def recognize(scale):
-        batch = [np.asarray(a.resize((a.width*scale, a.height*scale))) for a in areas]
-        return jp_ocr._get_engine().text_rec(batch)[0]
+        raise jp_sally.SallyStop('行军画面尺寸不符，已停止行军')
+    # 日服独立窗口及旧页面实机帧。用白卡确认队列完整，避免把空白、遮挡当成无伤。
+    pixels = np.asarray(image)
+    white = (pixels[:, 648:651] > 235).all(2).mean(1) >= .8
+    tops = [y for y in range(198, 779) if not white[y-1] and white[y:y+58].all()]
+    slots = sorted(m.slot for m in expected_team.members)
+    if not slots or len(tops) != len(slots) or any(
+            abs(top - (213 + (slot-1)*103)) > 18 for slot, top in zip(slots, tops)):
+        raise jp_sally.SallyStop('未认全我方状态卡，已停止行军')
 
-    readings = recognize(3)
-    if len(readings) != len(expected):
-        return reject('行军画面读到的项目不全')
-    retry = None
-    for i, ((text, score), target) in enumerate(zip(readings, expected)):
-        who = rows[i//4]
-        field = ('部队编号', '等级', '生存', '刀名')[i % 4]
-        text = _field_text(text)
-        if not score >= .93:
-            # 仅重读不清晰的帧，不用另一结果覆盖有冲突的数字或刀名。
-            if retry is None:
-                retry = recognize(2)
-            if (len(retry) != len(expected) or not retry[i][1] >= .93
-                    or _field_text(retry[i][0]) != text):
-                return reject(f'{who}的{field}未读清')
-        # 只有见过本次结算才允许升级。两帧必须读到相同等级，不能降级。
-        if i % 4 == 1 and battle_levels is not None:
-            if (not text.isascii() or not text.isdigit() or len(text) > 3
-                    or text.startswith('0') or int(text) < int(target)
-                    or battle_levels.setdefault(i, text) != text):
-                return reject(f'{who}的等级与出阵资料或上一帧不符')
-        elif i in bars:
-            bar, member = bars[i]
-            match = re.fullmatch(r'([1-9][0-9]*)/([1-9][0-9]*)', text)
-            if not match or int(match[2]) != member.hp_max:
-                return reject(f'{who}的生存格式或上限不符')
-            hp = int(match[1])
-            if hp > member.hp or (readings_seen is not None and readings_seen.setdefault(i, hp) != hp):
-                return reject(f'{who}的生存与出阵资料或上一帧不符')
-            injury = youzu_log.injury_tier(hp, member.hp_max)
-            if injury and team_state.injury_reaches_threshold(injury, injury_threshold):
-                return reject(f'{who}生存 {hp}/{member.hp_max}，已达{injury}停止条件')
-            # 同一列取三点中的多数，允许孤立杂色，不能忽略整列缺口。
-            green = (bar[:, :, 0] < 125) & (bar[:, :, 1] >= 165) & (bar[:, :, 2] < 100)
-            if hp == member.hp_max:
-                if not (green.sum(axis=0) >= 2).all():
-                    return reject(f'{who}的生存数字显示满血，但血条不完整')
-            else:
-                width = round(bar.shape[1] * hp / member.hp_max)
-                fill = green | ((bar[:, :, 0] > 180) & (bar[:, :, 1] > 150) & (bar[:, :, 2] < 100))
-                columns = fill.sum(axis=0) >= 2
-                if not columns[:max(0, width-2)].all() or columns[width+2:].any() or columns.all():
-                    return reject(f'{who}的血条长度与生存 {hp}/{member.hp_max} 不符')
-        elif text != _field_text(target):
-            return reject(f'{who}的{field}与出阵资料不符')
-    return True
+    # 伤势章位于我方头像一侧，不读等级、刀名或对面的状态。
+    tokens = jp_ocr.read_tokens(image.crop((110, 198, 383, 833)))
+    observations = []
+    for slot, top in zip(slots, tops):
+        label = f'第{slot}位'
+        row = [(text, Point(round(x), round(y))) for text, _, x, y in tokens
+               if top <= y + 198 < top + 98]
+        stamp = team_state.injury_from_ocr_tokens(row)
+        if team_state.march_stop_injury([stamp], threshold):
+            return [(label, stamp)]
+        # 日服没有同源伤势章模板。没有清晰满槽时只补读这行的生存，不要求逐像素吻合。
+        left = 384 if (pixels[top+10:top+50, 116:124] > 235).all(2).mean() > .8 else 392
+        bar = pixels[top+59:top+62, left:left+79]
+        green = (bar[:, :, 0] < 125) & (bar[:, :, 1] >= 165) & (bar[:, :, 2] < 100)
+        if green.mean() >= .95:
+            observations.append((label, stamp))
+            continue
+        values = jp_ocr.read(image.crop((532, top+46, 632, top+78)))
+        hp_values = []
+        for text, score in values:
+            match = re.fullmatch(r'([0-9]{1,3})/([1-9][0-9]{0,2})',
+                                 ''.join(unicodedata.normalize('NFKC', text).split()))
+            if match and score >= .93:
+                hp_values.append(tuple(map(int, match.groups())))
+        if len(hp_values) != 1:
+            raise jp_sally.SallyStop(f'{label}生存未读清，已停止行军')
+        hp, maximum = hp_values[0]
+        if not 0 < hp <= maximum:
+            raise jp_sally.SallyStop(f'{label}生存数值异常，已停止行军')
+        injury = youzu_log.injury_tier(hp, maximum)
+        if team_state.march_stop_injury([injury], threshold):
+            return [(label, injury)]
+        yellow = (bar[:, :, 0] > 180) & (bar[:, :, 1] > 150) & (bar[:, :, 2] < 100)
+        if abs((green | yellow).mean() - hp / maximum) > .10:
+            raise jp_sally.SallyStop(f'{label}生存栏与读数不符，已停止行军')
+        observations.append((label, max((stamp, injury), key=team_state.INJURY_RANK.get)))
+    return observations
 
 
 def _verify_field(nav, image, watch, team_no, expected_team, expected_payload, since,
                   injury_threshold='light'):
     if _check_advance(watch, team_no, expected_team, since, injury_threshold=injury_threshold):
         return image
-    if not expected_payload:
+    if not expected_payload or not expected_team or expected_team.team_no != team_no:
         raise jp_sally.SallyStop('战后伤势尚未更新，缺少出阵时的编队资料，已停止行军')
-    readings_seen = {}
-    battle_levels = {} if since is not None else None
     for index in range(2):
         if index:
             time.sleep(.4)
             image = nav.device.screenshot(force=True)
             if nav.classify(image) != 'field':
                 raise jp_sally.SallyStop('行军画面已变化，已停止行军')
-        problems = []
         try:
-            verified = _field_rows(image, team_no, expected_team, expected_payload,
-                                   battle_levels=battle_levels, injury_threshold=injury_threshold,
-                                   readings_seen=readings_seen, problems=problems)
+            observations = _field_injuries(image, expected_team, injury_threshold)
+        except jp_sally.SallyStop:
+            raise
         except (RuntimeError, ValueError, TypeError, ImportError, AttributeError) as exc:
             raise jp_sally.SallyStop('行军画面识别异常，已停止行军') from exc
-        if not verified:
-            reason = problems[0] if problems else '未确认全员伤势'
-            raise jp_sally.SallyStop(f'{reason}，已停止行军')
-    # OCR 期间若有更新，再检查一次，不能用画面掩盖伤势或换人。
+        _guard_march(observations, injury_threshold)
     _check_advance(watch, team_no, expected_team, since, injury_threshold=injury_threshold)
-    nav.log('连续两次核对出阵成员、等级和生存，未达到伤势停止条件')
+    nav.log('已核对我方伤势，未达到停止条件')
     return image
 
 
@@ -536,7 +474,7 @@ def _retreat_home(nav) -> None:
     if not hit:
         nav._save_debug(image)
         raise jp_sally.SallyStop(
-            '想按约定在王点前撤退，但认不出帰城按钮，已停止；'
+            '撤退时认不出帰城按钮，已停止；'
             '请人工查看游戏（截图已存到 debug）')
     _click_match(nav, image, hit)
     nav.log('已点本丸へ帰城，等返程确认弹窗…')
@@ -607,7 +545,7 @@ def march_stream(nav, watch, team_no: int, formation_mode: str = 'manual',
         watch: PartyWatch 队伍数据通道，无新数据时须两帧确认生存。
         injury_threshold: 与出发前使用相同的伤势停止条件。
         expected_team: 出阵时的成员快照，用于核对全员身份。
-        expected_payload: 出阵时的成员详情，提供等级和姓名。
+        expected_payload: 出阵时的编队资料。
         team_no: 部队编号（1-5），查队伍数据用。
         formation_mode: 'manual' 点固定阵形；'auto' 优先点游戏标的
             「有利」阵形，没标就落兜底。
@@ -738,6 +676,13 @@ def march_stream(nav, watch, team_no: int, formation_mode: str = 'manual',
                     raise jp_sally.SallyStop('未确认本次战斗结算，已停止行军')
                 image = _verify_field(nav, image, watch, team_no, expected_team,
                                       expected_payload, result_since, injury_threshold)
+            except _InjuryStop as exc:
+                nav.log(str(exc))
+                if not _find_optional(image, RETREAT_BUTTON_TEMPLATE):
+                    nav._save_debug(image)
+                    raise
+                _retreat_home(nav)
+                raise jp_sally.SallyStop(f'{exc}，已撤回本丸') from exc
             except jp_sally.SallyStop:
                 nav._save_debug(image)
                 raise

@@ -27,6 +27,12 @@ def injury_reaches_threshold(injury, threshold):
     return rank >= {"light": 1, "medium": 2, "heavy": 3}.get(str(threshold or "light"), 1)
 
 
+def march_stop_injury(injuries, threshold):
+    """手动行军共用。只接收已确认的观察，画面未知由调用方停车。"""
+    worst = max((i for i in injuries if i), key=INJURY_RANK.__getitem__, default=None)
+    return worst if worst and injury_reaches_threshold(worst, threshold) else None
+
+
 def injury_from_ocr_tokens(tokens):
     """从 OCR token（(文字, 中心点) 序列）里认伤势章文字，认不出返回 None。
 
@@ -36,7 +42,9 @@ def injury_from_ocr_tokens(tokens):
     推断等级。竖排章可能被拆成两个 token：只拼同一窄列里上下相邻的
     「重/中/轻」+「伤」。多个级别同屏时按重伤→中伤→轻伤返回最高级。
     """
-    texts = [str(text).replace(" ", "") for text, _ in tokens]
+    table = str.maketrans("軽傷", "轻伤")
+    tokens = [(''.join(str(text).split()).translate(table), point) for text, point in tokens]
+    texts = [text for text, _ in tokens]
     for severity in ("重伤", "中伤", "轻伤"):
         if any(severity in text for text in texts):
             return severity
