@@ -665,6 +665,44 @@ def test_field_rejects_wrong_identity_or_hp(monkeypatch, texts, score):
     assert not jp_march._field_rows(image, 1, _expected(), payload)
 
 
+def test_field_isolated_bar_noise_but_not_missing_column(monkeypatch):
+    image, payload = _full_field(monkeypatch)
+    image.putpixel((470, 271), (180, 180, 180))
+    assert jp_march._field_rows(image, 1, _expected(), payload)
+    image.putpixel((470, 272), (180, 180, 180))
+    with pytest.raises(jp_sally.SallyStop, match='第1位三日月宗近.*血条不完整'):
+        jp_march._verify_field(None, image, None, 1, _expected(), payload, None)
+
+
+@pytest.mark.parametrize('second,ok', [('４０／４０', True), ('10/40', False)])
+def test_field_retry_only_accepts_same_reading(monkeypatch, second, ok):
+    from types import SimpleNamespace
+    image, payload = _full_field(monkeypatch)
+    sizes = []
+
+    def recognize(areas):
+        sizes.append(areas[0].shape[0])
+        hp = ('40 / 40', .89) if len(sizes) == 1 else (second, .99)
+        return [('一', .99), ('92', .99), hp, ('三日月宗近', .99)], None
+
+    monkeypatch.setattr(jp_march.jp_ocr, '_get_engine', lambda: SimpleNamespace(text_rec=recognize))
+    assert jp_march._field_rows(image, 1, _expected(), payload) is ok
+    assert sizes == [96, 64]
+
+
+@pytest.mark.parametrize('texts,reason', [
+    (('一', '92', '40/40', '五虎退'), '刀名'),
+    (('二', '92', '40/40', '三日月宗近'), '部队编号'),
+    (('一', '91', '40/40', '三日月宗近'), '等级'),
+    (('一', '92', '10/40', '三日月宗近'), '重伤'),
+    (('一', '92', '35/40', '三日月宗近'), '轻伤'),
+])
+def test_field_failure_reports_slot_and_reason(monkeypatch, texts, reason):
+    image, payload = _full_field(monkeypatch, texts=texts)
+    with pytest.raises(jp_sally.SallyStop, match=f'第1位三日月宗近.*{reason}.*停止行军'):
+        jp_march._verify_field(None, image, None, 1, _expected(), payload, None)
+
+
 def test_field_wide_card_uses_actual_hp_bar(monkeypatch):
     image, payload = _full_field(monkeypatch)
     image.paste((220, 192, 135), (84, 216, 114, 315))
