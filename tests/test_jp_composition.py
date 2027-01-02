@@ -71,13 +71,14 @@ def test_ordinary_union_excludes_whole_ambiguous_group(change):
     assert not flow.plans(data, 'union', None, ordinary_union=True)
 
 
-def test_union_filter_requires_clear_state(monkeypatch):
+@pytest.mark.parametrize('dx,dy', [(0, 0), (-11, 5)])
+def test_union_filter_requires_clear_state(monkeypatch, dx, dy):
     off = Image.new('RGB', (1508, 1003), 'white')
     assert flow.union_filter(off) is None
-    off.paste('black', (191, 196, 220, 197))
+    off.paste('black', (191+dx, 196+dy, 220+dx, 197+dy))
     assert flow.union_filter(off) is False
     on = off.copy()
-    on.paste('red', (201, 175, 212, 185))
+    on.paste('red', (201+dx, 175+dy, 212+dx, 185+dy))
     assert flow.union_filter(on) is True
     nav = Mock()
     monkeypatch.setattr(flow.time, 'sleep', lambda _: None)
@@ -86,7 +87,7 @@ def test_union_filter_requires_clear_state(monkeypatch):
     monkeypatch.setattr(flow, 'locate', Mock(return_value=('base', 294)))
     monkeypatch.setattr(flow, 'row_matches', Mock(return_value=True))
     assert flow.scan(nav, 'union', [], ordinary_union=True) == ('base', 294)
-    nav.device.click.assert_called_once_with(flow.Point(206, 182))
+    nav.device.click.assert_called_once_with(flow.Point(200, 185))
 
 
 @pytest.mark.parametrize('multiple', [False, True])
@@ -104,6 +105,43 @@ def test_ordinary_union_never_confirms_extra_selection(monkeypatch, multiple):
         flow.submit(nav, 'union', data, plan, 294, None)
     nav.device.click.assert_called_once_with(
         flow.Point(1210, 260) if multiple else flow.Point(1354, 540))
+
+
+def test_union_level_preview_only_accepts_blue_single_level_after_selection(monkeypatch):
+    base = flow.Member('前田藤四郎', '前田藤四郎', '12', 15, 5, '29/29', True)
+    im = Image.new('RGB', (1508, 1003), 'white')
+    im.paste('black', (180, 201, 210, 202))
+    labels = {(293, 333, 580, 375): base.name, (470, 378, 570, 412): 'Lv.15',
+              (470, 411, 570, 445): 'Lv.6'}
+    monkeypatch.setattr(flow, 'matches', lambda im, box, text, *_: labels.get(box) == text)
+    assert not flow.base_matches(im, 'union', base, selected=True)
+    im.paste('blue', (535, 418, 546, 434))
+    assert not flow.base_matches(im, 'union', base)
+    assert flow.base_matches(im, 'union', base, selected=True)
+    labels[470, 411, 570, 445] = 'Lv.7'
+    assert not flow.base_matches(im, 'union', base, selected=True)
+
+
+def test_close_ranbu_result_requires_title_and_button(monkeypatch):
+    nav, im = Mock(), Mock()
+    monkeypatch.setattr(flow, 'matches', Mock(side_effect=[False, True, True]))
+    monkeypatch.setattr(flow.jp_vision, 'find', Mock(side_effect=[None, True]))
+    assert not flow.close_ranbu_result(nav, im)
+    with pytest.raises(flow.SallyStop):
+        flow.close_ranbu_result(nav, im)
+    nav._click_hit.assert_not_called()
+    assert flow.close_ranbu_result(nav, im)
+    nav._click_hit.assert_called_once_with('notice/close', '关闭乱舞等级提示', image=im)
+
+
+def test_confirm_both_levels_in_same_layout(monkeypatch):
+    plan, = flow.plans(roster(), 'union', None, ordinary_union=True)
+    rows = {330, 345}
+    monkeypatch.setattr(flow, 'matches', lambda im, box, label, *_:
+                        label != 'Lv.1' or box[1] in rows)
+    assert not flow.confirm_matches(None, 'union', plan)
+    rows.add(354)
+    assert flow.confirm_matches(None, 'union', plan)
 
 
 def test_compose_requires_whitelist_and_locked_spare(monkeypatch):

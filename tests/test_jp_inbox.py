@@ -65,6 +65,13 @@ def test_supplies_detects_sword_all_setting_even_when_every_sword_type_is_dark()
     assert jp_inbox._active_filters(image) == {*jp_inbox._SUPPLIES, (916, 490)}
 
 
+def test_inbox_filter_bottom_row_in_standalone_window():
+    image = Image.new('RGB', (1508, 1003), (45, 45, 45))
+    image.putpixel((847, 476), (130, 174, 20))
+    image.putpixel((856, 654), (130, 170, 21))
+    assert jp_inbox._active_filters(image) == {(916, 490), (916, 654)}
+
+
 def test_empty_supplies_requires_blank_list_and_disabled_receive(monkeypatch):
     image = Image.new('RGB', (1508, 1003), (221, 220, 214))
     image.putpixel((165, 243), (226, 224, 217))

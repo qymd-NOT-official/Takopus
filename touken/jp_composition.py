@@ -183,7 +183,7 @@ def enter(nav, kind):
 def row_matches(im, kind, member, y, material, selected=False):
     union = kind == 'union'
     if not material:
-        x, left, right, hp = 1340, 240, 475, 689
+        x, left, right, hp = 1340, 220 if union else 240, 475, 689
         level_boxes = [(679, y-82, 760, y-56), (679, y-56, 760, y-34)]
         hp_right = 761
         gold = sum(r > 170 and 120 < g < 215 and b < 90
@@ -194,6 +194,8 @@ def row_matches(im, kind, member, y, material, selected=False):
         x, left, right = 1178, (800 if union else 520), (1040 if union else 770)
         hp, hp_right = (1114, 1182) if union else (826, 903)
         l, r = (1104, 1179) if union else (820, 906)
+        if union and union_box(im) == (180, 201):
+            l, r = 1113, 1190
         level_boxes = [(l, y-82, r, y-56), (l, y-56, r, y-34)]
     if not matches(im, (left, y-19, right, y+19), member.name, .96):
         return False
@@ -208,26 +210,36 @@ def row_matches(im, kind, member, y, material, selected=False):
     return matches(im, (x, y-78, x+69, y+15), '選択')
 
 
-def base_matches(im, kind, base):
+def base_matches(im, kind, base, *, selected=False):
     if kind == 'union':
         name, level, ranbu = (293, 333, 580, 375), (477, 373, 568, 406), (477, 405, 568, 433)
+        if union_box(im) == (180, 201):
+            level, ranbu = (470, 378, 570, 412), (470, 411, 570, 445)
     else:
         name, level, ranbu = (180, 332, 440, 374), (357, 366, 444, 393), (357, 392, 444, 417)
-    return (matches(im, name, base.name, .96)
-            and matches(im, level, f'Lv.{base.level}', .89, True)
-            and matches(im, ranbu, f'Lv.{base.ranbu}', .89, True))
+    if not (matches(im, name, base.name, .96)
+            and matches(im, level, f'Lv.{base.level}', .89, True)):
+        return False
+    if matches(im, ranbu, f'Lv.{base.ranbu}', .89, True):
+        return True
+    # 勾选后左侧会用蓝字预告本次习合升一级，实际成长仍以结成复核为准。
+    return (kind == 'union' and selected
+            and sum(b > r+60 and b > g for r, g, b in im.crop(ranbu).getdata()) >= 20
+            and matches(im, ranbu, f'Lv.{base.ranbu+1}', .89, True))
 
 
 def check_list(im, kind, base=None, count=0):
     if not matches(im, HEADER, header(kind, base is not None)):
         raise SallyStop('强化列表发生变化')
-    if base and not (matches(im, COUNT, f'{count}/30', .85) and base_matches(im, kind, base)):
+    box = (1270, 347, 1455, 410) if kind == 'union' and union_box(im) == (180, 201) else COUNT
+    if base and not (matches(im, box, f'{count}/30', .85)
+                     and base_matches(im, kind, base, selected=count == 1)):
         raise SallyStop('本体或勾选数量不符，已停止')
 
 
 def locate(im, kind, candidates, base=None):
     check_list(im, kind, base)
-    left = (800 if kind == 'union' else 520) if base else 240
+    left = (800 if kind == 'union' else 520) if base else (220 if kind == 'union' else 240)
     by_name = {m.name: m for m in candidates}
     for name, score, _, cy in jp_ocr.read_tokens(im.crop((left, 210, left+235, 818))):
         member = by_name.get(name)
@@ -240,11 +252,21 @@ def locate(im, kind, candidates, base=None):
     return None
 
 
+def union_box(im):
+    # JpGameDevice 实测，独立窗口与旧版页面的边框位置不同。
+    for left, bottom in ((191, 196), (180, 201)):
+        if all(max(im.getpixel((x, bottom))) <= 150 for x in range(left+2, left+27, 4)):
+            return left, bottom
+    return None
+
+
 def union_filter(im):
     # 日服习合两张列表共用同一勾选框。边框或底色不明时不切换。
-    if any(max(im.getpixel((x, 196))) > 150 for x in range(193, 218, 4)):
+    box = union_box(im)
+    if box is None:
         return None
-    pixels = list(im.crop((194, 171, 218, 194)).getdata())
+    left, bottom = box
+    pixels = list(im.crop((left+3, bottom-25, left+27, bottom-2)).getdata())
     red = sum(r > g + 60 and r > b + 60 for r, g, b in pixels)
     if red >= 70:
         return True
@@ -262,7 +284,7 @@ def scan(nav, kind, candidates, base=None, *, ordinary_union=False):
             check_list(im, kind, base)
             if previous is not None or union_filter(im) is not False:
                 raise SallyStop('未确认习合筛选状态，未选刀')
-            nav.device.click(Point(206, 182))
+            nav.device.click(Point(200, 185))
             time.sleep(.8)
             im = screen(nav)
             if union_filter(im) is not True:
@@ -297,10 +319,14 @@ QUESTION = (250, 203, 1220, 281)
 
 
 def confirm_matches(im, kind, plan):
+    levels = [(450, 322, 345)]
+    if kind == 'union':
+        levels.append((446, 330, 354))
     return (matches(im, QUESTION, prompt(kind))
             and matches(im, (1229, 222, 1387, 271), '1/30', .82)
             and matches(im, (150, 386, 396, 418), plan.material.name, .97)
-            and all(matches(im, (450, y, 531, y+24), 'Lv.1', .89) for y in (322, 345))
+            and any(all(matches(im, (x, y, 531, y+24), 'Lv.1', .89) for y in (first, second))
+                    for x, first, second in levels)
             and matches(im, (790, 729, 1012, 798), 'はい', .97))
 
 
@@ -309,7 +335,17 @@ def selected_matches(im, kind, plan, y):
     r, g, b = im.getpixel((1300, 720))
     return (b > 125 and b > r + 80 and b > g
             and matches(im, (1294, 723, 1419, 792), TITLES[kind], .8)
-            and row_matches(im, kind, plan.material, y, True, selected=True))
+            and any(row_matches(im, kind, plan.material, y+dy, True, selected=True)
+                    for dy in (0, -1, 1, -2, 2)))
+
+
+def close_ranbu_result(nav, im):
+    if not matches(im, (500, 134, 993, 195), '乱舞レベル達成'):
+        return False
+    if not jp_vision.find(im, 'notice/close'):
+        raise SallyStop('习合后未认出乱舞等级提示的关闭按钮，请核对刀帐，勿重复习合')
+    nav._click_hit('notice/close', '关闭乱舞等级提示', image=im)
+    return True
 
 
 def submit(nav, kind, data, plan, y, config_path, *, before_confirm=None):
@@ -343,9 +379,13 @@ def submit(nav, kind, data, plan, y, config_path, *, before_confirm=None):
     nav.device.click(Point(904, 763))
     # 弹窗退场时旧列表会短暂露出，等选中状态清空再离开。最后一振用完时显示横线。
     end = time.monotonic() + 45
+    closed = False
     while time.monotonic() < end:
         time.sleep(.8)
         im = screen(nav)
+        if kind == 'union' and not closed and close_ranbu_result(nav, im):
+            closed = True
+            continue
         if (matches(im, HEADER, header(kind, True))
                 and not matches(im, COUNT, '1/30', .8)
                 and max(im.getpixel((1300, 720))) - min(im.getpixel((1300, 720))) < 20

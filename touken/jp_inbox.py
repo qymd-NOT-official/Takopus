@@ -253,7 +253,9 @@ _FILTER_POINTS = {
 
 
 def _active_filters(image):
-    return {point for point in _FILTER_POINTS if _green(image.getpixel((point[0]-69, point[1]-14)))}
+    # 独立窗口底排按钮略低，旧采样点可能落在边缘。补查文字左侧的按钮底色。
+    return {(x, y) for x, y in _FILTER_POINTS
+            if _green(image.getpixel((x-69, y-14))) or _green(image.getpixel((x-60, y)))}
 
 
 def _clean_label(label):
