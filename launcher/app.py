@@ -361,6 +361,9 @@ async function resourceAction(apply){
  }catch{info.textContent='操作未完成，请重新检查资源。'}
  finally{check.disabled=false}
 }
+function downloadSize(bytes,total){
+ return total<1048576 ? Math.ceil(bytes/1024)+' KB' : (bytes/1048576).toFixed(1)+' MB';
+}
 async function update(full=false){
  setState('','正在检查更新','正在向 Takopus 的 GitHub 发布页确认最新版。','…');const r=await pywebview.api.check_update(full);
  if(r.update_available&&r.download_ready){
@@ -372,13 +375,13 @@ async function update(full=false){
    for(;;){
     await new Promise(resolve=>setTimeout(resolve,500));
     d=await pywebview.api.download_progress();
-    if(d.total>0){setProgress(d.downloaded/d.total);document.querySelector('#stateCopy').textContent=`已下载 ${(d.downloaded/1048576).toFixed(1)} / ${(d.total/1048576).toFixed(1)} MB，下载后还会校验大小和 SHA-256。`}
+    if(d.total>0){setProgress(d.downloaded/d.total);document.querySelector('#stateCopy').textContent=`已下载 ${downloadSize(d.downloaded,d.total)} / ${downloadSize(d.total,d.total)}，下载后还会校验大小和 SHA-256。`}
     if(!d.active)break;
    }
    d=d.result||{ok:false,message:'下载没有完成，请重试。'};
    alert(d.message);
-   if(d.ok&&confirm('更新文件已经校验完成。\n\n要关闭 Takopus 并开始更新吗？轻量更新会在检查通过后重新打开，完整更新会打开安装向导。')){const a=await pywebview.api.apply_update();if(!a.ok)alert(a.message)}
-   if(!d.ok&&r.light_update&&confirm('轻量更新下载未完成。要改用完整安装包吗？'))await update(true)
+   if(d.ok&&confirm('更新文件已经校验完成。\n\n要关闭 Takopus 并开始更新吗？增量和轻量更新会在检查通过后重新打开，完整更新会打开安装向导。')){const a=await pywebview.api.apply_update();if(!a.ok)alert(a.message)}
+   if(!d.ok&&r.light_update&&confirm('更新包下载未完成。要改用完整安装包吗？'))await update(true)
   }
  }else if(r.update_available&&r.url){if(confirm(r.message+'\n\n暂时无法自动下载，要打开发布页面吗？'))await pywebview.api.open_url(r.url)}else{alert(r.message)}
  await refresh();
@@ -631,7 +634,11 @@ class Api:
                     from .updater import select_installer
                     self._pending_update = select_installer(data) if (full or self._prefer_full_update) else select_update(data, _program_dir())
                     kind = '轻量更新' if self._pending_update.get('kind') == 'light' else '完整安装包'
-                    message += f"\n{kind} · {self._pending_update['size'] / 1024 / 1024:.1f} MB"
+                    if self._pending_update.get("base_version"):
+                        kind = "增量补丁"
+                    size = self._pending_update["size"]
+                    display = f"{size / 1024 / 1024:.1f} MB" if size >= 1048576 else f"{(size + 1023) // 1024} KB"
+                    message += f"\n{kind} · {display}"
                 except UpdateError as exc:
                     message += f"\n自动下载暂不可用：{exc}"
             elif comparison == 0:

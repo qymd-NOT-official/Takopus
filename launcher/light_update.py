@@ -129,6 +129,93 @@ def verify_files(program: Path, data: dict, kind: str | None = None) -> None:
             raise ValueError(f"程序文件校验失败：{row['path']}")
 
 
+PATCH = "patch.json"
+
+
+def patch_name(base: dict, version: str) -> str:
+    return f"maamaru-patch-v{base['version']}-to-v{version}-{base['runtime']}.zip"
+
+
+def _identity(data: dict) -> str:
+    # A previous light update may have re-serialized the installed manifest.
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def _changed(base: dict, target: dict) -> dict:
+    old = {r["path"]: r for r in base["files"]}
+    return {r["path"]: r for r in target["files"]
+            if r["kind"] == "app" and old.get(r["path"]) != r}
+
+
+def _blocks(payload: bytes):
+    # Content-defined boundaries resynchronize after insertions in the frozen EXE.
+    anchor = re.compile(rb"[\x00-\x03]\x00")
+    start = 0
+    while start < len(payload):
+        limit = min(start + 65536, len(payload))
+        match = anchor.search(payload, start + 4096, limit)
+        end = match.end() if match else limit
+        yield start, payload[start:end]
+        start = end
+
+
+def _exe_delta(old: bytes, new: bytes):
+    offsets = {block: offset for offset, block in _blocks(old)}
+    literals = bytearray()
+    instructions = []
+    for _, block in _blocks(new):
+        offset = offsets.get(block, -1)
+        if offset == -1:
+            literals.extend(block)
+        instructions.append([offset, len(block)])
+    return instructions, literals
+
+
+def build_patch(previous: Path, current: Path, output: Path) -> Path | None:
+    """Compare two verified light archives. No old program is executed."""
+    with zipfile.ZipFile(previous) as source, zipfile.ZipFile(current) as target:
+        base = validate_manifest(json.loads(source.read(MANIFEST)))
+        data = validate_manifest(json.loads(target.read(MANIFEST)))
+        if (base["runtime"] != data["runtime"] or
+                tuple(map(int, base["version"].split("."))) >= tuple(map(int, data["version"].split(".")))):
+            return None
+        output.mkdir(parents=True, exist_ok=True)
+        path = output / patch_name(base, data["version"])
+        control = {"format": 1, "base": _identity(base), "blocks": []}
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as patch:
+            patch.writestr(MANIFEST, target.read(MANIFEST))
+            for name in _changed(base, data):
+                payload = target.read(name)
+                if name == EXE:
+                    blocks, literals = _exe_delta(source.read(name), payload)
+                    if len(literals) < len(payload):
+                        control["blocks"] = blocks
+                        payload = literals
+                patch.writestr(name, payload)
+            patch.writestr(PATCH, json.dumps(control))
+        return path
+
+
+def _restore_exe(source, output, old: Path, blocks: list, size: int, literals: int):
+    with old.open("rb") as base:
+        for offset, length in blocks:
+            if (type(offset) is not int or type(length) is not int or offset < -1
+                    or not 0 < length <= min(size, 65536)):
+                raise ValueError("增量补丁分块无效")
+            if offset == -1:
+                literals -= length
+                chunk = source.read(length)
+            else:
+                base.seek(offset)
+                chunk = base.read(length)
+            if len(chunk) != length:
+                raise ValueError("增量补丁分块缺失")
+            output.write(chunk)
+            size -= length
+    if size or literals:
+        raise ValueError("增量补丁大小不符")
+
+
 def stage(package: Path, program: Path, candidate: Path, version: str) -> dict:
     previous = installed_manifest(program)
     if previous is None:
@@ -145,13 +232,27 @@ def stage(package: Path, program: Path, candidate: Path, version: str) -> dict:
         if data["version"] != version or data["runtime"] != previous["runtime"]:
             raise ValueError("更新包与当前运行环境不兼容，请使用完整安装包")
         expected = {r["path"]: r for r in data["files"] if r["kind"] == "app"}
-        if set(names) != set(expected) | {MANIFEST}:
+        blocks = []
+        extra = {MANIFEST}
+        if PATCH in names:
+            if (package.name != patch_name(previous, version)
+                    or archive.getinfo(PATCH).file_size > 1024 * 1024
+                    or tuple(map(int, previous["version"].split("."))) >= tuple(map(int, version.split(".")))):
+                raise ValueError("增量补丁与当前版本不符")
+            control = json.loads(archive.read(PATCH))
+            blocks = control.get("blocks")
+            expected = _changed(previous, data)
+            if (control.get("format") != 1 or control.get("base") != _identity(previous)
+                    or not isinstance(blocks, list) or (blocks and EXE not in expected)):
+                raise ValueError("增量补丁与原版清单不符")
+            extra.add(PATCH)
+        if set(names) != set(expected) | extra:
             raise ValueError("更新包文件与清单不一致")
-        verify_files(program, data, "runtime")
+        verify_files(program, previous, None if PATCH in names else "runtime")
         # A fresh candidate contains only managed files plus installer bookkeeping.
         candidate.mkdir()
         for row in data["files"]:
-            if row["kind"] == "runtime":
+            if row["path"] not in expected:
                 dest = candidate / row["path"]
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(program / row["path"], dest)
@@ -160,12 +261,17 @@ def stage(package: Path, program: Path, candidate: Path, version: str) -> dict:
                 shutil.copy2(path, candidate / path.name)
         for name, row in expected.items():
             info = archive.getinfo(name)
-            if info.file_size != row["size"] or stat.S_ISLNK(info.external_attr >> 16):
+            delta = name == EXE and blocks
+            if ((info.file_size > row["size"] if delta else info.file_size != row["size"])
+                    or stat.S_ISLNK(info.external_attr >> 16)):
                 raise ValueError("更新包文件大小或类型无效")
             dest = candidate / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(info) as source, dest.open("wb") as output:
-                shutil.copyfileobj(source, output)
+                if delta:
+                    _restore_exe(source, output, program / EXE, blocks, row["size"], info.file_size)
+                else:
+                    shutil.copyfileobj(source, output)
         (candidate / MANIFEST).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     verify_files(candidate, data)
     return data

@@ -193,3 +193,90 @@ def test_failed_light_update_next_check_uses_full_installer():
         assert api.check_update()['download_ready']
     full.assert_called_once()
     light_select.assert_not_called()
+
+
+def delta_pair(tmp_path):
+    import random
+    payload = random.Random(18).randbytes(512 * 1024)
+    old = program(tmp_path / "old", payload)
+    new = program(tmp_path / "new", payload)
+    (old / "_internal/panel/removed").write_bytes(b"obsolete")
+    (new / "_internal/panel/added").write_bytes(b"added")
+    (new / light.EXE).write_bytes(payload[:12000] + b"inserted" + payload[12000:])
+    first = light.build_package(old, tmp_path, "1.0.0")
+    second = light.build_package(new, tmp_path, "1.0.1")
+    delta = light.build_patch(first, second, tmp_path)
+    return old, new, first, second, delta
+
+
+def test_patch_reuses_blocks_and_handles_added_removed_files(tmp_path):
+    old, new, first, second, delta = delta_pair(tmp_path)
+    assert delta.stat().st_size < second.stat().st_size // 4
+    assert light.build_patch(second, first, tmp_path) is None
+    with zipfile.ZipFile(delta) as archive:
+        assert set(archive.namelist()) == {light.MANIFEST, light.EXE, light.PATCH, "_internal/panel/added"}
+    # A light upgrade rewrites whitespace in the base manifest.
+    (old / light.MANIFEST).write_text(json.dumps(light.installed_manifest(old)))
+    candidate = tmp_path / "candidate"
+    light.stage(delta, old, candidate, "1.0.1")
+    light.verify_files(candidate, light.installed_manifest(new))
+    assert not (candidate / "_internal/panel/removed").exists()
+
+
+@pytest.mark.parametrize("damage", ["identity", "block", "literal", "local", "version"])
+def test_invalid_patch_keeps_old_program(tmp_path, damage):
+    old, _, _, _, delta = delta_pair(tmp_path)
+    with zipfile.ZipFile(delta) as archive:
+        files = {n: archive.read(n) for n in archive.namelist()}
+    control = json.loads(files[light.PATCH])
+    if damage == "identity":
+        control["base"] = "0" * 64
+    elif damage == "block":
+        control["blocks"][0][1] = -1
+    elif damage == "literal":
+        files[light.EXE] = b"!" + files[light.EXE][1:]
+    elif damage == "local":
+        (old / "_internal/panel/static/index.html").write_bytes(b"modified")
+    else:
+        delta = tmp_path / delta.name.replace("v1.0.0", "v0.9.0")
+    files[light.PATCH] = json.dumps(control).encode()
+    with zipfile.ZipFile(delta, "w") as archive:
+        for name, payload in files.items():
+            archive.writestr(name, payload)
+    before = light.digest(old / light.EXE)
+    with pytest.raises(ValueError):
+        light.stage(delta, old, tmp_path / "candidate", "1.0.1")
+    assert light.digest(old / light.EXE) == before
+
+
+def test_patch_release_generation_selection_download_and_fallback(tmp_path):
+    from io import BytesIO
+    from scripts.build_patch import generate
+    old, new, first, second, delta = delta_pair(tmp_path)
+
+    def asset(path, tag):
+        return {"name": path.name, "size": path.stat().st_size, "digest": "sha256:" + light.digest(path),
+                "browser_download_url": f"https://github.com/{updater.REPOSITORY}/releases/download/{tag}/{path.name}"}
+
+    prior = {"tag_name": "v1.0.0", "assets": [asset(first, "v1.0.0")]}
+    # Use an empty output directory so the test must generate the patch.
+    output = tmp_path / "release"
+    output.mkdir()
+    shutil.copy2(second, output)
+    with patch.object(updater.urllib.request, "urlopen", side_effect=[
+            BytesIO(json.dumps(prior).encode()), BytesIO(first.read_bytes())]):
+        generate(new, output, tmp_path / "scratch")
+    release = {"tag_name": "v1.0.1", "assets": [asset(output / delta.name, "v1.0.1"), asset(second, "v1.0.1")]}
+    selected = updater.select_update(release, old)
+    assert selected["base_version"] == "1.0.0"
+    with patch.object(updater.urllib.request, "urlopen", return_value=BytesIO((output / delta.name).read_bytes())):
+        result = updater.download_installer(selected, tmp_path / "downloads")
+    light.stage(Path(result["path"]), old, tmp_path / "candidate", "1.0.1")
+    release["assets"][0]["size"] = second.stat().st_size
+    assert updater.select_update(release, old)["name"] == second.name
+    release["assets"][0]["size"] = 123
+    release["assets"][0]["browser_download_url"] = "https://example.org/bad"
+    assert updater.select_update(release, old)["name"] == second.name
+    release["assets"][0] = asset(delta, "v1.0.1")
+    (old / light.EXE).write_bytes(b"local change")
+    assert updater.select_update(release, old)["name"] == second.name

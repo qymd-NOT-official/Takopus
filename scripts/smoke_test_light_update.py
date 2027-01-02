@@ -27,12 +27,18 @@ def main(package: Path):
         probe(old)
         apply_package(asset, old, root / "backups/before-success", "99.0.1")
         assert (old / "_internal/panel/static/update-smoke.txt").read_bytes() == b"new program content"
+        marker.write_bytes(b"patched content")
+        next_asset = build_package(new, root / "assets", "99.0.2")
+        delta = light_update.build_patch(asset, next_asset, root / "assets")
+        assert delta.stat().st_size < next_asset.stat().st_size
+        apply_package(delta, old, root / "backups/before-patch", "99.0.2")
+        assert (old / marker.relative_to(new)).read_bytes() == b"patched content"
         before = {p.relative_to(old): digest(p) for p in old.rglob('*') if p.is_file()}
         # A damaged executable passes package-integrity checks but must fail startup.
         (new / EXE).write_bytes(b"invalid Windows executable")
-        broken = build_package(new, root / "assets", "99.0.2")
+        broken = build_package(new, root / "assets", "99.0.3")
         try:
-            apply_package(broken, old, root / "backups/before-failure", "99.0.2")
+            apply_package(broken, old, root / "backups/before-failure", "99.0.3")
         except (OSError, ValueError):
             pass
         else:
@@ -41,6 +47,7 @@ def main(package: Path):
         # Also force an actual startup failure after the directory switch.
         shutil.copy2(old / EXE, new / EXE)
         valid = build_package(new, root / 'assets', '99.0.3')
+        valid = light_update.build_patch(next_asset, valid, root / "assets")
         calls = 0
         def fail_after_switch(candidate):
             nonlocal calls
@@ -62,7 +69,7 @@ def main(package: Path):
         print(json.dumps({"startup": True, "upgrade": True, "failed_update_preserved_old": True,
                           "post_switch_rollback": True,
                           "user_data_preserved": True, "program_bytes": full_size,
-                          "update_bytes": asset.stat().st_size}))
+                          "patch_bytes": delta.stat().st_size, "update_bytes": asset.stat().st_size}))
 
 
 if __name__ == "__main__":

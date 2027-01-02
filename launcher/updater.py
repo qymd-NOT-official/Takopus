@@ -51,19 +51,23 @@ def _select_asset(release: dict, expected_name: str) -> dict:
 
 
 def select_update(release: dict, program_dir: Path) -> dict:
-    from .light_update import installed_manifest, verify_files
+    from .light_update import installed_manifest, patch_name, verify_files
     current = installed_manifest(program_dir)
     if current:
         try:
             verify_files(program_dir, current, "runtime")
             version = str(release.get("tag_name", "")).removeprefix("v")
             name = f"maamaru-update-v{version}-{current['runtime']}.zip"
-            # Reuse the official source/size/digest checks from installer selection.
-            for asset in release.get("assets") or []:
-                if asset.get("name") == name:
-                    selected = _select_asset(release, name)
-                    selected.update(name=name, kind="light")
-                    return selected
+            light = _select_asset(release, name)
+            light["kind"] = "light"
+            try:
+                delta = _select_asset(release, patch_name(current, version))
+                if delta["size"] < light["size"]:
+                    verify_files(program_dir, current, "app")
+                    return dict(delta, kind="light", base_version=current["version"])
+            except (OSError, ValueError, UpdateError):
+                pass  # Missing patch or modified app files can use the full light archive.
+            return light
         except (OSError, ValueError, KeyError, UpdateError):
             pass
     return select_installer(release)
@@ -81,9 +85,14 @@ def download_installer(asset: dict, updates_dir: Path = UPDATES_DIR, progress=No
     expected_size = int(asset["size"])
     version = str(asset["version"])
     name = Path(str(asset["name"])).name
+    light_pattern = rf"maamaru-update-v{re.escape(version)}-[0-9a-f]{{64}}\.zip"
+    if "base_version" in asset:
+        base = asset["base_version"]
+        if not re.fullmatch(r"\d+\.\d+\.\d+", base) or asset.get("kind") != "light":
+            raise UpdateError("增量补丁版本无效")
+        light_pattern = rf"maamaru-patch-v{re.escape(base)}-to-v{re.escape(version)}-[0-9a-f]{{64}}\.zip"
     if (name != asset["name"] or not re.fullmatch(r"\d+\.\d+\.\d+", version)
-            or (asset.get("kind") == "light" and not re.fullmatch(
-                rf"maamaru-update-v{re.escape(version)}-[0-9a-f]{{64}}\.zip", name))
+            or (asset.get("kind") == "light" and not re.fullmatch(light_pattern, name))
             or (asset.get("kind") != "light" and name != f"maamaru-setup-v{version}.exe")):
         raise UpdateError("安装包文件名无效")
 
