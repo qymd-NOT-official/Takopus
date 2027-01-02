@@ -37,10 +37,11 @@ class Plan:
     material: Member
     # 同名同面板时只有全部符合素材规则才放行，完成后核对实际减少的一振。
     pool: frozenset[str]
+    ordinary_union: bool = False
 
 
-def plans(data, kind, config_path):
-    groups = guard.checked_groups(data)
+def plans(data, kind, config_path, *, ordinary_union=False):
+    groups = guard.checked_groups(data, union_only=ordinary_union and kind == 'union')
     assigned = set(jp_formation_preset._teams(data).values())
     allowed = guard.whitelist(config_path) if kind == 'compose' else None
     bases, materials = [], {}
@@ -77,12 +78,13 @@ def plans(data, kind, config_path):
                for serial, row, _, _, form in group if serial != target.serial):
             continue
         materials[name] = (others[0], frozenset(m.serial for m in others))
-    return [Plan(base, material, pool) for base in bases for material, pool in materials.values()
+    return [Plan(base, material, pool, ordinary_union) for base in bases for material, pool in materials.values()
             if (base.name == material.name) == (kind == 'union')]
 
 
 def verify(before, after, plan, kind):
-    guard.checked_groups(after)
+    if not plan.ordinary_union:
+        guard.checked_groups(after)
     old, fresh = map(jp_party._sword_map, (before, after))
     lost = set(old) - set(fresh)
     if len(lost) != 1 or not lost <= plan.pool:
@@ -238,16 +240,40 @@ def locate(im, kind, candidates, base=None):
     return None
 
 
-def scan(nav, kind, candidates, base=None):
+def union_filter(im):
+    # 日服习合两张列表共用同一勾选框。边框或底色不明时不切换。
+    if any(max(im.getpixel((x, 196))) > 150 for x in range(193, 218, 4)):
+        return None
+    pixels = list(im.crop((194, 171, 218, 194)).getdata())
+    red = sum(r > g + 60 and r > b + 60 for r, g, b in pixels)
+    if red >= 70:
+        return True
+    if not red and all(min(p) > 180 for p in pixels):
+        return False
+    return None
+
+
+def scan(nav, kind, candidates, base=None, *, ordinary_union=False):
     time.sleep(.8)  # 列表标题会先于行内容出现
     previous = None
     for _ in range(40):
         im = screen(nav)
+        if ordinary_union and union_filter(im) is not True:
+            check_list(im, kind, base)
+            if previous is not None or union_filter(im) is not False:
+                raise SallyStop('未确认习合筛选状态，未选刀')
+            nav.device.click(Point(206, 182))
+            time.sleep(.8)
+            im = screen(nav)
+            if union_filter(im) is not True:
+                raise SallyStop('未确认只显示可习合的刀剑，未选刀')
         hit = locate(im, kind, candidates, base)
         if hit:
             member, y = hit
             current = screen(nav)
             check_list(current, kind, base)
+            if ordinary_union and union_filter(current) is not True:
+                raise SallyStop('习合筛选状态变化，未选刀')
             if not row_matches(current, kind, member, y, base is not None):
                 raise SallyStop('强化候选行变化，已停止')
             return hit
@@ -291,7 +317,12 @@ def submit(nav, kind, data, plan, y, config_path, *, before_confirm=None):
     check_list(im, kind, plan.base)
     if not row_matches(im, kind, plan.material, y, True):
         raise SallyStop('素材行发生变化')
-    nav.device.click(Point(1210, y-34))
+    if plan.ordinary_union and union_filter(im) is not True:
+        raise SallyStop('习合筛选状态变化，未选刀')
+    # 多振时逐行选，确保单次只消耗一振。
+    single = (plan.ordinary_union and len(plan.pool) == 1
+              and matches(im, (1270, 490, 1440, 591), '一括選択'))
+    nav.device.click(Point(1354, 540) if single else Point(1210, y-34))
     time.sleep(1)
     if not selected_matches(screen(nav), kind, plan, y):
         raise SallyStop('未确认选中的唯一素材，未继续')
@@ -301,7 +332,8 @@ def submit(nav, kind, data, plan, y, config_path, *, before_confirm=None):
         time.sleep(.4)
         if not confirm_matches(screen(nav), kind, plan):
             raise SallyStop('未确认弹窗内唯一素材，未点确认')
-    if plan not in plans(data, kind, config_path) or (kind == 'compose' and done_today()):
+    options = plans(data, kind, config_path, ordinary_union=plan.ordinary_union)
+    if plan not in options or (kind == 'compose' and done_today()):
         raise SallyStop('白名单或今日合成状态已变化，未点确认')
     if before_confirm is not None:
         before_confirm()
@@ -325,14 +357,15 @@ def submit(nav, kind, data, plan, y, config_path, *, before_confirm=None):
 
 
 def strengthen(nav, watch, data, kind, config_path, preview, *, allowed=None, before_confirm=None):
-    options = plans(data, kind, config_path)
+    ordinary = kind == 'union' and allowed is None and before_confirm is None
+    options = plans(data, kind, config_path, ordinary_union=ordinary)
     if allowed is not None:
         options = [p for p in options if p.pool <= allowed and p.base.serial in allowed]
     if not options:
         nav._go_home()
         return None
     enter(nav, kind)
-    hit = scan(nav, kind, [p.base for p in options])
+    hit = scan(nav, kind, [p.base for p in options], ordinary_union=ordinary)
     if not hit:
         leave(nav)
         raise SallyStop('刀帐中有候选，但列表未找到可确认的本体')
@@ -340,7 +373,7 @@ def strengthen(nav, watch, data, kind, config_path, preview, *, allowed=None, be
     nav.device.click(Point(1373, y-34))
     wait(nav, HEADER, header(kind, True))
     options = [p for p in options if p.base == base]
-    hit = scan(nav, kind, [p.material for p in options], base)
+    hit = scan(nav, kind, [p.material for p in options], base, ordinary_union=ordinary)
     if not hit:
         leave(nav)
         raise SallyStop('未找到可确认的素材，未执行强化')
@@ -366,7 +399,7 @@ def slots(nav, data):
     wait(nav, (830, 364, 990, 430), '鍛刀')
     nav.device.click(Point(900, 398))
     wait(nav, (1028, 140, 1153, 187), '所持刀剣')
-    count = len(jp_party._sword_map(data))
+    count = len(guard.checked_roster(data))
     from .jp_forge import capacity
     previous = None
     for _ in range(8):
@@ -433,19 +466,18 @@ class SwordInbox(jp_inbox.JpInboxSupplies):
 
 
 def verify_mail(data, fresh, names):
-    guard.checked_groups(fresh)
-    old, new = map(jp_party._sword_map, (data, fresh))
+    old, new = map(guard.checked_roster, (data, fresh))
     added = new.keys() - old.keys()
     if (not old.keys() <= new.keys() or len(added) != len(names)
             or jp_formation_preset._teams(data) != jp_formation_preset._teams(fresh)):
         raise SallyStop('领取后刀帐或编队变化与预期不符')
-    found = [sword_db.find_game_sword(new[sid]['sword_id']) for sid in added]
+    found = [sword_db.find_game_sword(new[sid]['sword_id']) for sid in added
+             if type(new[sid].get('sword_id')) is int]
     if not all(found) or sorted(s[1]['name'] for s in found) != sorted(names):
         raise SallyStop('领取后的刀剑与邮件不符')
 
 
 def sugar(nav, watch, data, preview, config_path):
-    guard.checked_groups(data)
     free = slots(nav, data)
     box = SwordInbox(nav.device)
     claimed = fed = 0

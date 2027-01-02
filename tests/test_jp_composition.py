@@ -4,6 +4,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
+from PIL import Image
 
 from touken import jp_composition as flow, jp_daily, jp_ledger, sword_db
 from touken.netlog import Transaction
@@ -34,11 +35,75 @@ def roster():
     ({'protect': None}, '锁定状态'),
     ({'serial_id': None}, '个体编号'),
 ])
-def test_union_identifies_unsafe_member_before_selection(change, reason):
+def test_forge_union_identifies_unsafe_member_before_selection(change, reason):
     data = roster()
     data['sword']['11'].update(change)
     with pytest.raises(flow.SallyStop, match=reason):
         flow.plans(data, 'union', None)
+
+
+@pytest.mark.parametrize('extra', [
+    {}, {'sword_id': 98765}, {'sword_id': 5, 'protect': None},
+    {'sword_id': 5, 'serial_id': None, 'protect': 0},
+])
+def test_ordinary_union_skips_unrelated_unknown_through_receipts(extra):
+    data = roster()
+    data['sword']['13'] = {'serial_id': 13, **extra}
+    plan, = flow.plans(data, 'union', None, ordinary_union=True)
+    after = deepcopy(data)
+    del after['sword']['11']
+    after['sword']['12']['ranbu_exp'] += 1
+    flow.verify(data, after, plan, 'union')
+    flow.verify_mail(after, data, [plan.material.name])
+    with pytest.raises(flow.SallyStop):
+        flow.plans(data, 'union', None)
+    del after['sword']['13']
+    with pytest.raises(flow.SallyStop):
+        flow.verify(data, after, plan, 'union')
+
+
+@pytest.mark.parametrize('change', [
+    {'protect': None}, {'serial_id': None}, {'level': 2}, {'item_id': 1},
+])
+def test_ordinary_union_excludes_whole_ambiguous_group(change):
+    data = roster()
+    data['sword']['13'] = {**data['sword']['11'], 'serial_id': 13, **change}
+    assert not flow.plans(data, 'union', None, ordinary_union=True)
+
+
+def test_union_filter_requires_clear_state(monkeypatch):
+    off = Image.new('RGB', (1508, 1003), 'white')
+    assert flow.union_filter(off) is None
+    off.paste('black', (191, 196, 220, 197))
+    assert flow.union_filter(off) is False
+    on = off.copy()
+    on.paste('red', (201, 175, 212, 185))
+    assert flow.union_filter(on) is True
+    nav = Mock()
+    monkeypatch.setattr(flow.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(flow, 'screen', Mock(side_effect=[off, on, on]))
+    monkeypatch.setattr(flow, 'check_list', Mock())
+    monkeypatch.setattr(flow, 'locate', Mock(return_value=('base', 294)))
+    monkeypatch.setattr(flow, 'row_matches', Mock(return_value=True))
+    assert flow.scan(nav, 'union', [], ordinary_union=True) == ('base', 294)
+    nav.device.click.assert_called_once_with(flow.Point(206, 182))
+
+
+@pytest.mark.parametrize('multiple', [False, True])
+def test_ordinary_union_never_confirms_extra_selection(monkeypatch, multiple):
+    data = roster()
+    if multiple:
+        data['sword']['13'] = dict(data['sword']['11'], serial_id=13)
+    plan, = flow.plans(data, 'union', None, ordinary_union=True)
+    nav = Mock()
+    monkeypatch.setattr(flow.time, 'sleep', lambda _: None)
+    for name in ('check_list', 'screen', 'row_matches', 'union_filter', 'matches'):
+        monkeypatch.setattr(flow, name, Mock(return_value=True))
+    monkeypatch.setattr(flow, 'selected_matches', Mock(return_value=False))
+    with pytest.raises(flow.SallyStop, match='唯一素材'):
+        flow.submit(nav, 'union', data, plan, 294, None)
+    nav.device.click.assert_called_once_with(
+        flow.Point(1210, 260) if multiple else flow.Point(1354, 540))
 
 
 def test_compose_requires_whitelist_and_locked_spare(monkeypatch):
@@ -146,6 +211,7 @@ def test_preview_never_selects_material(monkeypatch):
     nav = Mock()
     data = roster()
     plan, = flow.plans(data, 'union', None)
+    data['sword']['13'] = dict(serial_id=13, sword_id=98765)
     for name in ('enter', 'leave', 'wait'):
         monkeypatch.setattr(flow, name, Mock())
     monkeypatch.setattr(flow, 'scan', Mock(side_effect=[(plan.base, 294), (plan.material, 294)]))
@@ -161,7 +227,7 @@ def test_final_frame_mismatch_or_late_receipt_stops(monkeypatch, ledger):
     monkeypatch.setattr(flow.time, 'sleep', lambda _: None)
     for name in ('check_list', 'screen', 'row_matches', 'selected_matches', 'wait'):
         monkeypatch.setattr(flow, name, Mock(return_value=True))
-    monkeypatch.setattr(flow, 'plans', lambda *_: [plan])
+    monkeypatch.setattr(flow, 'plans', lambda *_, **kwargs: [plan])
     monkeypatch.setattr(flow, 'confirm_matches', Mock(side_effect=[True, False, True, True]))
     for attempt in range(2):
         if attempt:

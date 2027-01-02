@@ -471,8 +471,10 @@ def test_sugar_uses_split_capacity_on_two_full_frames(monkeypatch):
     monkeypatch.setattr(c, 'screen', Mock(return_value=im))
     monkeypatch.setattr(c, 'matches', lambda *_: True)
     monkeypatch.setattr(f, 'matches', lambda *_: True)
-    monkeypatch.setattr(c.jp_party, '_sword_map', lambda *_: range(150))
+    data = {'party': {'1': {'slot': {'1': {'serial_id': 1}}}},
+            'sword': {str(i): {'serial_id': i, 'sword_id': 3} for i in range(1, 151)}}
+    del data['sword']['150']['sword_id']
     monkeypatch.setattr(c.jp_ocr, 'read', lambda crop: [('150/ 150', .904)] if crop.width == 165
                         else [('150', .99)])
-    assert c.slots(Mock(), {}) == 0
+    assert c.slots(Mock(), data) == 0
     assert c.screen.call_count == 2

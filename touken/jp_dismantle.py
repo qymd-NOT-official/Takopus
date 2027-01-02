@@ -34,28 +34,49 @@ def whitelist(config_path):
     return result
 
 
-def checked_groups(data):
+def checked_roster(data):
     assigned = set(jp_formation_preset._teams(data).values())
-    roster = jp_party._sword_map(data)
     raw = data.get('sword') or {}
-    if (not roster or len(roster) != len(raw.get('sword', raw))
+    rows = raw.get('sword', raw) if isinstance(raw, dict) else {}
+    if not isinstance(rows, dict):
+        raise SallyStop('刀帐不完整，未选刀')
+    roster = {str(row.get('serial_id') or key): row for key, row in rows.items()
+              if isinstance(row, dict)}
+    if (not roster or len(roster) != len(rows)
             or not assigned.issubset(roster)):
         raise SallyStop('部队与刀帐不完整，未选刀')
+    return roster
+
+
+def checked_groups(data, *, union_only=False):
+    roster = checked_roster(data)
     grouped = defaultdict(list)
+    excluded = set()
     for serial, row in roster.items():
         sid = row.get('sword_id')
         if type(sid) is not int or sid <= 0:
+            if union_only:
+                continue
             raise SallyStop('刀帐中有刀剑编号缺失或格式异常，请重新进入结成同步，未选刀')
         found = sword_db.find_game_sword(sid)
         if not found:
+            if union_only:
+                continue
             raise SallyStop(f'刀帐资料未收录游戏编号 {sid}，无法排除重名，请更新刀帐资料，未选刀')
         catalog, info, form = found
         label = info.get('name_zh') or info['name']
-        if str(row.get('serial_id')) != serial:
+        bad_serial = not row.get('serial_id') or str(row['serial_id']) != serial
+        bad_lock = type(row.get('protect')) is not int or row['protect'] not in (0, 1)
+        if union_only and (bad_serial or bad_lock):
+            excluded.add(info['name'])
+            continue
+        if bad_serial:
             raise SallyStop(f'{label}（游戏编号 {sid}）个体编号不完整，请重新进入结成同步，未选刀')
-        if type(row.get('protect')) is not int or row['protect'] not in (0, 1):
+        if bad_lock:
             raise SallyStop(f'{label}（游戏编号 {sid}）锁定状态不明，请重新进入结成同步，未选刀')
         grouped[info['name']].append((serial, row, catalog, info, form))
+    for name in excluded:
+        grouped.pop(name, None)
     return grouped
 
 
@@ -243,11 +264,11 @@ def done_today():
 
 
 def verify(before, after, serial):
-    old = jp_party._sword_map(before)
-    fresh = jp_party._sword_map(after)
+    old = checked_roster(before)
+    fresh = checked_roster(after)
     if (serial not in old or set(old) - {serial} != set(fresh)
             or jp_formation_preset._teams(before) != jp_formation_preset._teams(after)
-            or any(old[k]['sword_id'] != fresh[k]['sword_id'] for k in fresh)):
+            or any(old[k].get('sword_id') != fresh[k].get('sword_id') for k in fresh)):
         raise SallyStop('操作后名单变化与预期不符，停止且不补点')
 
 
